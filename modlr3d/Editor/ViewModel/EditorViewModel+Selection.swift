@@ -318,7 +318,7 @@ extension EditorViewModel {
         let current: BodyRef
         switch node.kind {
         case let .mirror(body, _, _): current = body
-        case let .pattern(body, _): current = body
+        case let .pattern(body, _, _): current = body
         case let .transform(body, _): current = body
         default: return false
         }

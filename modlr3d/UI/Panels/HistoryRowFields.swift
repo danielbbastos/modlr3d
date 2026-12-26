@@ -119,7 +119,7 @@ struct HistoryRowFields: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             }
 
-            if row.isPattern {
+            if row.showsPatternFields {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
                         Text("Count")
@@ -150,7 +150,7 @@ struct HistoryRowFields: View {
                                 get: { Int(countText) ?? row.patternCount ?? 1 },
                                 set: { countText = String($0); onEditPatternCount($0) }
                             ),
-                            in: 1...999
+                            in: 1...row.patternMaxCount
                         )
                         .labelsHidden()
                         .accessibilityIdentifier("PatternCountStepper-\(row.name)")
@@ -264,7 +264,9 @@ struct HistoryRowFields: View {
     private func commitCount() {
         // Accept plain integers and simple arithmetic; round to nearest int.
         guard let value = ExpressionEvaluator.evaluate(countText) else { return }
-        onEditPatternCount(Int(value.rounded()))
+        let count = row.acceptedPatternCount(value)
+        countText = String(count)
+        onEditPatternCount(count)
     }
 
     private func commitSpacing() {

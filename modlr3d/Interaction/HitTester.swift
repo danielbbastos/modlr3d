@@ -21,7 +21,7 @@ nonisolated enum HitTester {
 
     static func pickBody(ray: Ray, in scene: ViewportScene) -> PickHit? {
         var best: PickHit?
-        for drawable in scene.bodies where !drawable.isTranslucent {
+        for drawable in scene.bodies where !drawable.isTranslucent && drawable.isPickable {
             let inverse = simd_inverse(drawable.modelMatrix)
             let localRay = ray.transformed(by: inverse)
             let aabb = drawable.renderMesh.localAABB
@@ -59,11 +59,21 @@ nonisolated enum HitTester {
         return best
     }
 
+    /// True when a preview copy (`isPickable` false) is the nearest thing
+    /// under the ray, so a tap on it is neither a body nor empty space.
+    static func previewIsNearest(ray: Ray, in scene: ViewportScene) -> Bool {
+        var previews = ViewportScene()
+        previews.bodies = scene.bodies.filter { !$0.isPickable }
+        for i in previews.bodies.indices { previews.bodies[i].isPickable = true }
+        guard let preview = pickBody(ray: ray, in: previews) else { return false }
+        return preview.distance < (pickBody(ray: ray, in: scene)?.distance ?? .infinity)
+    }
+
     /// Select Through (plan §B13, spec §8.3): every body under the ray —
     /// the nearest hit per body — sorted front→back by world distance.
     static func pickAllBodies(ray: Ray, in scene: ViewportScene) -> [PickHit] {
         var hits: [PickHit] = []
-        for drawable in scene.bodies where !drawable.isTranslucent {
+        for drawable in scene.bodies where !drawable.isTranslucent && drawable.isPickable {
             let inverse = simd_inverse(drawable.modelMatrix)
             let localRay = ray.transformed(by: inverse)
             let aabb = drawable.renderMesh.localAABB
@@ -104,7 +114,7 @@ nonisolated enum HitTester {
     /// Callers group triangles into topology faces before presenting choices.
     static func pickAllSurfaces(ray: Ray, in scene: ViewportScene) -> [PickHit] {
         var hits: [PickHit] = []
-        for drawable in scene.bodies where !drawable.isTranslucent {
+        for drawable in scene.bodies where !drawable.isTranslucent && drawable.isPickable {
             let localRay = ray.transformed(by: simd_inverse(drawable.modelMatrix))
             let mesh = drawable.renderMesh
             let bounds = mesh.localAABB

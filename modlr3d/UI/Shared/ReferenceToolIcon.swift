@@ -74,6 +74,8 @@ struct ReferenceIconScene {
         case line([P], width: Double, gap: Double = 0, dash: [CGFloat] = [])
         /// A four-pointed star, placed in glyph points.
         case spark(CGPoint, radius: Double)
+        /// An ink disc with a cross cut out of it, sized in glyph points.
+        case badge(P, radius: Double)
     }
 
     var scale: Double
@@ -447,6 +449,21 @@ private struct ReferenceIconPainter {
             star.addQuadCurve(to: place(CGPoint(x: c.x, y: c.y - r)), control: place(CGPoint(x: c.x - q, y: c.y - q)))
             star.closeSubpath()
             ctx.fill(star, with: .color(ink))
+        case let .badge(p, r):
+            let c = scene.project(p), k = r * 0.38
+            func disc(_ r: Double) -> Path {
+                let corner = place(CGPoint(x: c.x - r, y: c.y - r))
+                return Path(ellipseIn: CGRect(x: corner.x, y: corner.y, width: 2 * r * s, height: 2 * r * s))
+            }
+            var clear = ctx; clear.blendMode = .destinationOut
+            clear.fill(disc(r + 1.5), with: .color(.black))
+            ctx.fill(disc(r), with: .color(ink))
+            var cross = Path()
+            for side in [-1.0, 1.0] {
+                cross.move(to: place(CGPoint(x: c.x - k, y: c.y - side * k)))
+                cross.addLine(to: place(CGPoint(x: c.x + k, y: c.y + side * k)))
+            }
+            erase(around: cross, 1.9)
         }
     }
 }

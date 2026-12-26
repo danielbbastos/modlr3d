@@ -588,10 +588,12 @@ nonisolated enum AgentRouter {
 
     /// The three-way split described in this file's header.
     private static func classify(_ id: String) -> AgentRoute {
-        guard CommandRegistry.command(inCatalog: id) != nil else {
+        guard let command = CommandRegistry.command(inCatalog: id) else {
             return .reply(status: 400, error: "unknown_command",
                           message: "No command with id '\(id)'. GET /v1/commands for the list.")
         }
+        // An alias runs as the command it stands for.
+        let id = command.id
         guard CommandRegistry.routableIDs.contains(id) else {
             // The catalog is deliberately wider than the routing table: it also
             // names commands whose editor entry points do not exist yet, and

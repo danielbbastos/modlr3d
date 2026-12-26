@@ -6,6 +6,7 @@ enum ModifyToolIconKind: CaseIterable, Hashable {
     case extrude, offsetFace, revolve, sweep, loft
     case chamfer, fillet, shell, replaceFace, deleteFace, imprintEdge
     case union, subtract, intersect
+    case patternLinear, patternCircular
 
     init(_ boolean: BooleanKind) {
         switch boolean {
@@ -57,13 +58,20 @@ extension ReferenceIconScene {
                 .plane(wave(y: -0.06) + wave(y: 1.06).reversed()),
             ])
         case .deleteFace:
-            // The cross's arms run along the face's edges.
-            modify(17, 22, 20.81, [
-                .box(min: P(0, 0, 0), max: P(1, 1, 0.86), reference: .top),
-                .line([P(0.5, 0.2, 0.86), P(0.5, 0.8, 0.86)], width: 2.7),
-                .line([P(0.2, 0.5, 0.86), P(0.8, 0.5, 0.86)], width: 2.7),
+            modify(17, 22, 22, [
+                .box(min: P(0, 0, 0), max: P(1, 1, 1)),
+                .face(upright(x: 1, y: 0...1, z: 0...1), .ink),
+                .badge(P(1, 0, 1.02), radius: 6.2),
             ])
         case .imprintEdge: imprintEdge
+        case .patternLinear:
+            cubes(scale: 17, side: 0.56, height: 0.56,
+                  at: (0..<3).map { SIMD2(0.28 + 0.78 * Double($0), 0.48) })
+        case .patternCircular:
+            cubes(scale: 12.6, side: 0.62, height: 0.55, at: [225.0, 135, 315, 45].map { degrees in
+                let a = degrees * .pi / 180
+                return SIMD2(0.5 + 0.9 * cos(a), 0.5 + 0.9 * sin(a))
+            }, original: 3)
         case .union:
             coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .ink)])
         case .subtract: subtract
@@ -79,6 +87,24 @@ extension ReferenceIconScene {
     }
 
     // MARK: Glyphs
+
+    /// Cubes centred on `centers` (back to front): the `original` one gray,
+    /// the copies with ink tops. Centred in the glyph.
+    private static func cubes(scale: Double, side: Double, height: Double,
+                              at centers: [SIMD2<Double>], original: Int = 0) -> ReferenceIconScene {
+        let h = side / 2
+        var parts: [Part] = []
+        for (i, c) in centers.enumerated() {
+            parts.append(.box(min: P(c.x - h, c.y - h, 0), max: P(c.x + h, c.y + h, height)))
+            if i != original {
+                parts.append(.face([P(c.x - h, c.y - h, height), P(c.x + h, c.y - h, height),
+                                    P(c.x + h, c.y + h, height), P(c.x - h, c.y + h, height)], .ink))
+            }
+        }
+        let xs = centers.map(\.x), ys = centers.map(\.y)
+        let mid = P((xs.min()! + xs.max()!) / 2, (ys.min()! + ys.max()!) / 2, height / 2)
+        return ReferenceIconScene(scale: scale, at: CGPoint(x: 22, y: 22), center: mid, parts: parts)
+    }
 
     /// A thick ring around its axis, clear of it, with the near quarter open
     /// so the revolved profile shows on both cuts.
@@ -99,19 +125,25 @@ extension ReferenceIconScene {
         ])
     }
 
-    /// A pipe that turns from upright to level, its profile on the near end.
+    /// A pipe lying along an S-shaped path: the path drawn on it, its
+    /// profile on the near end.
     private static var sweep: ReferenceIconScene {
-        let radius = 0.3, bend = 0.62, top = 1.3, end = 1.15
-        let turn = steps(12, from: 0, to: .pi / 2).map { a -> P in
-            P(bend - bend * cos(a), 0.5, bend - bend * sin(a))
+        let radius = 0.27, start = 1.05, end = 0.1, bend = 0.42
+        let away = steps(10, from: 0, to: .pi / 2).map { a -> P in
+            P(bend * sin(a) - 0.1, start - bend * (1 - cos(a)), 0)
         }
-        let cap = steps(36, from: 0, to: 2 * .pi).map { a -> P in
-            P(end, 0.5 + radius * cos(a), radius * sin(a))
+        let back = steps(10, from: 0, to: .pi / 2).map { a -> P in
+            P(2 * bend - 0.1 - bend * cos(a), end + bend * (1 - sin(a)), 0)
         }
-        return modify(14.86, 21.83, 22.76, [
-            .tube([P(0, 0.5, top)] + turn + [P(end, 0.5, 0)], radius: radius),
-            .face(circle(radius, top, x: 0), .top),
-            .face(cap, .ink),
+        func cap(x: Double, y: Double) -> [P] {
+            steps(36, from: 0, to: 2 * .pi).map { a -> P in P(x, y + radius * cos(a), radius * sin(a)) }
+        }
+        let path = [P(-0.5, start, 0)] + away + back
+        return modify(12.28, 23.86, 16.01, [
+            .tube(path + [P(1.3, end, 0)], radius: radius),
+            .face(cap(x: -0.5, y: start), .left, gap: 0),
+            .line(path, width: 1.9),
+            .face(cap(x: 1.3, y: end), .ink),
         ])
     }
 

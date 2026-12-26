@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import simd
 
 struct BodyToolOptionsForm: View {
     @Bindable var viewModel: EditorViewModel
@@ -381,22 +382,15 @@ struct BodyToolOptionsForm: View {
     /// instances preview live as ghosts in the viewport.
     @ViewBuilder
     private var patternOptions: some View {
-        if let state = viewModel.patternState {
+        if let linear = viewModel.linearPattern {
+            linearPatternOptions(linear)
+        } else if let state = viewModel.patternState {
             let axisChoices: [EditorViewModel.PatternState.Axis] = {
                 guard state.isSketchPattern else { return [.x, .y, .z] }
                 // Sketch patterns are in-plane: X/Y only; circular needs no axis.
                 return state.kind == .linear ? [.x, .y] : []
             }()
             VStack(alignment: .leading, spacing: 12) {
-                Picker("Type", selection: Binding(
-                    get: { viewModel.patternState?.kind ?? .linear },
-                    set: { viewModel.patternState?.kind = $0 }
-                )) {
-                    ForEach(EditorViewModel.PatternState.Kind.allCases, id: \.self) { kind in
-                        Text(LKey(kind.rawValue)).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
                 OptionGroup {
                     if !viewModel.session.document.axes.isEmpty || !axisChoices.isEmpty {
                         OptionRow(L("Axis")) { patternAxisPicker(axisChoices) }
@@ -406,9 +400,10 @@ struct BodyToolOptionsForm: View {
                         ExpressionValueField(
                             placeholder: L("Count"),
                             value: Binding(get: { Double(viewModel.patternState?.count ?? 3) },
-                                           set: { viewModel.patternState?.count = Int($0.rounded()) }),
-                            // A reopened step allows what its History field did.
-                            kind: .plain, clamp: viewModel.bodyStepEdit == nil ? 1...64 : 1...999,
+                                           set: { viewModel.patternState?.count = PatternKit.quantity($0) }),
+                            // A reopened step allows what its History field does.
+                            kind: .plain, clamp: viewModel.bodyStepEdit == nil ? 1...64
+                                : 1...Double(viewModel.openPatternStepMaxCount),
                             width: 90, identifier: "PatternCount")
                     }
                     if state.kind == .linear {
@@ -432,6 +427,96 @@ struct BodyToolOptionsForm: View {
                 }
             }
         }
+    }
+
+    // MARK: Pattern – Linear
+
+    /// The sources as removable chips, then one section per direction.
+    private func linearPatternOptions(_ state: LinearPatternState) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OptionGroup {
+                VStack(alignment: .leading, spacing: 0) {
+                    OptionRow(L("Bodies")) {
+                        if state.sources.isEmpty {
+                            Text(L("None")).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("PatternBodiesEmpty")
+                        }
+                    }
+                    if !state.sources.isEmpty {
+                        OptionChipList(names: state.sources.map(viewModel.linearPatternBodyName),
+                                       clear: L("Remove body"), identifier: "PatternBodyChip") { index in
+                            guard state.sources.indices.contains(index) else { return }
+                            viewModel.linearPattern?.toggleSource(state.sources[index])
+                        }
+                    }
+                }
+            }
+            ForEach(0..<3, id: \.self) { i in
+                OptionSection(title: L("Direction \(i + 1)")) {
+                    OptionGroup { linearDirectionRows(i, state) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func linearDirectionRows(_ i: Int, _ state: LinearPatternState) -> some View {
+        let direction = state.directions[i]
+        if !viewModel.session.document.axes.isEmpty || !state.hasDefaultAxes {
+            OptionRow(L("Axis")) { linearAxisMenu(i, direction) }
+        }
+        OptionPickerRow(L("Distance Type"), "PatternDistanceType\(i + 1)", selection: Binding(
+            get: { viewModel.linearPattern?.directions[i].distanceType ?? .spacing },
+            set: { viewModel.setLinearPatternDistanceType(i, $0) }),
+                        choices: [.spacing, .total], name: Self.distanceTypeName)
+        OptionRow(L("Distance")) {
+            OptionStepper(prefix: "PatternDistance\(i + 1)", decrease: L("Decrease distance"),
+                          increase: L("Increase distance"),
+                          step: { viewModel.stepLinearPatternDistance(i, up: $0) }) {
+                ExpressionValueField(placeholder: unit.symbol, value: Binding(
+                    get: { viewModel.linearPattern?.directions[i].distance ?? 0 },
+                    set: { viewModel.setLinearPatternDistance(i, $0) }),
+                                     clamp: nil, width: 80, identifier: "PatternDistance\(i + 1)")
+            }
+        }
+        OptionRow(L("Quantity")) {
+            OptionStepper(prefix: "PatternQuantity\(i + 1)", decrease: L("Decrease quantity"),
+                          increase: L("Increase quantity"),
+                          step: { viewModel.stepLinearPatternCount(i, up: $0) }) {
+                ExpressionValueField(placeholder: L("Quantity"), value: Binding(
+                    get: { Double(viewModel.linearPattern?.directions[i].count ?? 1) },
+                    set: { viewModel.setLinearPatternCount(i, PatternKit.quantity($0)) }),
+                                     kind: .plain, clamp: 1...Double(state.maxQuantity(i)), width: 60,
+                                     identifier: "PatternQuantity\(i + 1)")
+            }
+        }
+    }
+
+    nonisolated static func distanceTypeName(_ type: PatternDirection.DistanceType) -> String {
+        type == .spacing ? L("Spacing") : L("Total")
+    }
+
+    /// X, Y, Z and any construction axes; a recorded line shows as such.
+    private func linearAxisMenu(_ i: Int, _ direction: LinearPatternState.Direction) -> some View {
+        let names = ["X", "Y", "Z"]
+        let world = LinearPatternState.worldAxes.firstIndex { simd_distance($0, direction.axis) < 1e-9 }
+        let title: String = {
+            if let id = direction.constructionAxisID,
+               let axis = viewModel.session.document.axes.first(where: { $0.id == id }) { return axis.name }
+            if let world { return names[world] }
+            return L("Recorded")
+        }()
+        return Menu {
+            ForEach(0..<3, id: \.self) { k in
+                Button(names[k]) { viewModel.setLinearPatternAxis(i, world: LinearPatternState.worldAxes[k]) }
+            }
+            ForEach(viewModel.session.document.axes) { axis in
+                Button(axis.name) { viewModel.setLinearPatternAxis(i, construction: axis.id) }
+            }
+        } label: {
+            OptionMenuLabel(title: title, symbol: "line.diagonal.arrow")
+        }
+        .accessibilityIdentifier("PatternAxisMenu\(i + 1)")
     }
 
     /// World axes, plus any construction axes in a menu (a segmented control

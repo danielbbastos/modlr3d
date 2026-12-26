@@ -1711,8 +1711,17 @@ extension EditorViewModel {
     /// pattern (the three panel edit APIs all rebuild from this base spec).
     func patternSpec(of id: FeatureID) -> PatternSpec? {
         guard let node = session.document.features.node(id),
-              case let .pattern(_, spec) = node.kind else { return nil }
+              case let .pattern(_, spec, _) = node.kind else { return nil }
         return spec
+    }
+
+    /// The largest count a one-direction or circular step may take, so its
+    /// bodies × positions stay within the pattern limit.
+    func patternMaxCount(_ id: FeatureID) -> Int {
+        guard case let .pattern(_, _, extras)? = session.document.features.node(id)?.kind else {
+            return PatternKit.maxPatternResult
+        }
+        return PatternKit.maxQuantity(forDirection: 0, of: [], bodyCount: 1 + (extras?.count ?? 0))
     }
 
     /// History-panel edit: change a pattern's total instance count (incl. the
@@ -1721,8 +1730,9 @@ extension EditorViewModel {
     /// outputBodyIDs (grow/shrink) and rebuilds every downstream mesh in one
     /// undo step. No-op unless `id` is a pattern.
     func editPatternCount(_ id: FeatureID, _ count: Int) {
-        guard var spec = patternSpec(of: id) else { return }
-        let clamped = max(1, count)
+        // A multi-direction step is edited in its tool, not inline.
+        guard var spec = patternSpec(of: id), spec.directions == nil else { return }
+        let clamped = min(max(1, count), patternMaxCount(id))
         guard clamped != spec.count else { return }
         spec.count = clamped
         prepareForHistoryChange()
@@ -1734,7 +1744,7 @@ extension EditorViewModel {
     /// History-panel edit: change a linear pattern's adjacent-center spacing.
     /// No-op unless `id` is a pattern.
     func editPatternSpacing(_ id: FeatureID, _ v: Double) {
-        guard var spec = patternSpec(of: id) else { return }
+        guard var spec = patternSpec(of: id), spec.directions == nil else { return }
         guard v != spec.spacing else { return }
         spec.spacing = v
         prepareForHistoryChange()
@@ -1794,7 +1804,7 @@ extension EditorViewModel {
         case .loft: return L("Loft")
         case .transform: return L("Move")
         case .mirror: return L("Mirror")
-        case let .pattern(_, spec): return L("Pattern ×\(spec.count)")
+        case let .pattern(_, spec, _): return L("Pattern ×\(spec.instanceCount)")
         case let .chamfer(_, edges, setback):
             return LCount(edges.count, one: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edge)", other: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edges)")
         case let .fillet(_, edges, radius):

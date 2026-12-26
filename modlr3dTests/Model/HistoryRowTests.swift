@@ -80,6 +80,16 @@ final class HistoryRowTests: XCTestCase {
                                       boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
                                       elevation: nil)), "90°")
         XCTAssertEqual(value(.pattern(body: body, spec: PatternSpec(kind: .linear, count: 4))), "×4")
+        let grid = PatternSpec(kind: .linear, directions: [
+            PatternDirection(axis: SIMD3(1, 0, 0), distance: 10, count: 3),
+            PatternDirection(axis: SIMD3(0, 0, 1), distance: 10, count: 2)])
+        XCTAssertEqual(value(.pattern(body: body, spec: grid)), "×6", "a grid counts every position")
+        var row = EditorViewModel.FeatureRow(id: FeatureID(), name: "P", kindLabel: "", suppressed: false,
+                                             hasError: false, errorText: nil)
+        row.patternSpec = PatternSpec(kind: .linear, count: 4, spacing: 5)
+        XCTAssertTrue(row.showsPatternFields, "an old-style row keeps its inline fields")
+        row.patternSpec = grid
+        XCTAssertFalse(row.showsPatternFields, "a step with directions opens in its tool instead")
         XCTAssertNil(value(.boolean(kind: .union, target: body, tools: [body])))
         XCTAssertNil(value(.transform(body: body, delta: .identity)))
         XCTAssertNil(value(.mirror(body: body, plane: PlaneRef(source: .ground), keepOriginal: false)))

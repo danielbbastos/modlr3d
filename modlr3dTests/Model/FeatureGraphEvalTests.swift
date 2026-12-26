@@ -1063,7 +1063,7 @@ final class FeatureGraphEvalTests: XCTestCase {
             afterOutputs: [copyA, copyB, copyC])          // grown to 3 copies
 
         func spec(_ d: DesignDocument) -> PatternSpec? {
-            if case let .pattern(_, s)? = d.features.node(patternFeature)?.kind { return s }
+            if case let .pattern(_, s, _)? = d.features.node(patternFeature)?.kind { return s }
             return nil
         }
 
@@ -1352,5 +1352,93 @@ final class FeatureGraphEvalTests: XCTestCase {
                                radius: 5, pitch: 2, turns: 1, startAngle: .pi / 2, leftHanded: true)
         XCTAssertEqual(angled.point(at: angled.startAngle).z, 0, accuracy: 1e-12)
         XCTAssertEqual(angled.sampledSpine(perTurn: 24).last?.z ?? -1, 2, accuracy: 1e-9)
+    }
+}
+
+// MARK: - Linear pattern: several bodies, several directions
+
+extension FeatureGraphEvalTests {
+
+    private func twoBoxPattern(spec: PatternSpec, outputs: [BodyID],
+                               boxA: BodyID, boxB: BodyID, fa: FeatureID, fb: FeatureID,
+                               pattern: FeatureID) -> FeatureGraph {
+        FeatureGraph(nodes: [
+            FeatureNode(id: fa, name: "A", kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                                            placement: .identity), outputBodyIDs: [boxA]),
+            FeatureNode(id: fb, name: "B", kind: .primitive(spec: .cylinder(radius: 2, height: 4),
+                                                            placement: .identity), outputBodyIDs: [boxB]),
+            FeatureNode(id: pattern, name: "Pattern", kind: .pattern(
+                body: BodyRef(producer: fa, bodyID: boxA),
+                spec: spec, extraBodies: [BodyRef(producer: fb, bodyID: boxB)]), outputBodyIDs: outputs),
+        ])
+    }
+
+    func testOldPatternJSONDecodesAndEvaluatesAsBefore() throws {
+        let boxFeature = FeatureID(), patternFeature = FeatureID(), boxID = BodyID()
+        let copies = [BodyID(), BodyID()]
+        let spec = PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 10)
+        let graph = FeatureGraph(nodes: [
+            FeatureNode(id: boxFeature, name: "Box", kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                                                       placement: .identity), outputBodyIDs: [boxID]),
+            FeatureNode(id: patternFeature, name: "Pattern",
+                        kind: .pattern(body: BodyRef(producer: boxFeature, bodyID: boxID), spec: spec),
+                        outputBodyIDs: copies),
+        ])
+        let data = try JSONEncoder().encode(graph)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains("extraBodies"), "an old-shape step writes no extraBodies key")
+        XCTAssertFalse(text.contains("directions"))
+        let decoded = try JSONDecoder().decode(FeatureGraph.self, from: data)
+        guard case let .pattern(_, back, extras)? = decoded.node(patternFeature)?.kind else { return XCTFail() }
+        XCTAssertNil(extras); XCTAssertNil(back.directions)
+        let result = decoded.evaluate(sketches: [], planes: [], naming: SignatureNaming(),
+                                      nextRevision: RevisionSource().next)
+        XCTAssertNil(result.errors[patternFeature])
+        XCTAssertEqual(copies.compactMap { id in result.bodies.first { $0.id == id }?.transform.translation.x },
+                       [10, 20])
+    }
+
+    func testMultiBodyGridOutputOrderAndSharedBrep() throws {
+        let fa = FeatureID(), fb = FeatureID(), pf = FeatureID(), a = BodyID(), b = BodyID()
+        let spec = PatternSpec(kind: .linear, directions: [
+            PatternDirection(axis: SIMD3(1, 0, 0), distance: 20, count: 2),
+            PatternDirection(axis: SIMD3(0, 0, 1), distanceType: .total, distance: 40, count: 3)])
+        let outputs = (0..<10).map { _ in BodyID() }   // 2 sources × 5 copies
+        let result = twoBoxPattern(spec: spec, outputs: outputs, boxA: a, boxB: b, fa: fa, fb: fb, pattern: pf)
+            .evaluate(sketches: [], planes: [], naming: SignatureNaming(), nextRevision: RevisionSource().next)
+        XCTAssertNil(result.errors[pf], "\(result.errors)")
+        func body(_ id: BodyID) throws -> Body { try XCTUnwrap(result.bodies.first { $0.id == id }) }
+        let expected: [SIMD3<Double>] = [SIMD3(20, 0, 0), SIMD3(0, 0, 20), SIMD3(20, 0, 20),
+                                         SIMD3(0, 0, 40), SIMD3(20, 0, 40)]
+        let sourceA = try body(a), sourceB = try body(b)
+        for (n, id) in outputs.enumerated() {
+            let copy = try body(id)
+            let source = n < 5 ? sourceA : sourceB
+            let offset = copy.transform.translation - source.transform.translation
+            XCTAssertLessThan(simd_length(offset - expected[n % 5]), 1e-9, "copy \(n)")
+            XCTAssertTrue(copy.brep === source.brep, "a copy shares its source's solid")
+        }
+        XCTAssertEqual(volume(try body(outputs[0])), 1000, accuracy: 1e-3)
+    }
+
+    func testMissingExtraBodyIsABrokenRef() {
+        let fa = FeatureID(), pf = FeatureID(), a = BodyID()
+        let graph = FeatureGraph(nodes: [
+            FeatureNode(id: fa, name: "A", kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                                            placement: .identity), outputBodyIDs: [a]),
+            FeatureNode(id: pf, name: "Pattern", kind: .pattern(
+                body: BodyRef(producer: fa, bodyID: a), spec: PatternSpec(kind: .linear, count: 2, spacing: 20),
+                extraBodies: [BodyRef(producer: FeatureID(), bodyID: BodyID())]), outputBodyIDs: [BodyID(), BodyID()]),
+        ])
+        let result = graph.evaluate(sketches: [], planes: [], naming: SignatureNaming(),
+                                    nextRevision: RevisionSource().next)
+        guard case .brokenRef? = result.errors[pf] else { return XCTFail("\(result.errors)") }
+    }
+
+    func testExtraBodiesAreOperands() {
+        let a = BodyRef(producer: FeatureID(), bodyID: BodyID()), b = BodyRef(producer: FeatureID(), bodyID: BodyID())
+        let node = FeatureNode(name: "P", kind: .pattern(body: a, spec: PatternSpec(), extraBodies: [b]),
+                               outputBodyIDs: [])
+        XCTAssertEqual(node.consumedBodyIDs, [a.bodyID, b.bodyID])
     }
 }

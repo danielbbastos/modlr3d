@@ -754,10 +754,8 @@ struct ToolPaletteView: View {
                        active: isMode { if case .pickingSplitCutter = $0 { return true }; return false },
                        enabled: viewModel.selection.count == 1,
                        begin: { viewModel.beginSplitCutterPick() }, cancel: { viewModel.cancelSplitCutterPick() }),
-            toggleItem(L("Pattern"), ToolGlyphs.pattern, "PatternButton",
-                       active: isMode { if case .patterning = $0 { return true }; return false },
-                       enabled: viewModel.canBeginPattern,
-                       begin: { viewModel.beginPattern() }, cancel: { viewModel.cancelPattern() }),
+            patternItem(.linear),
+            patternItem(.circular),
         ], iconKind: .railTransform)
     }
 
@@ -976,6 +974,21 @@ struct ToolPaletteView: View {
     }
 
     private func isMode(_ predicate: (EditorMode) -> Bool) -> Bool { predicate(viewModel.mode) }
+
+    /// Pattern – Linear or Pattern – Circular, each its own tool. Lit only
+    /// while its own kind is open.
+    private func patternItem(_ kind: EditorViewModel.PatternState.Kind) -> ToolItem {
+        let linear = kind == .linear
+        let active = isMode { if case .patterning = $0 { return true }; return false }
+            && viewModel.openPatternKind == kind
+        var item = toggleItem(linear ? L("Pattern – Linear") : L("Pattern – Circular"), ToolGlyphs.pattern,
+                              linear ? "PatternLinearButton" : "PatternCircularButton",
+                              glyph: linear ? .patternLinear : .patternCircular,
+                              active: active, enabled: viewModel.canBeginPattern(kind),
+                              begin: { viewModel.beginPattern(kind) }, cancel: { viewModel.cancelPattern() })
+        item.caption = (L("Pattern"), linear ? L("linear") : L("circular"))
+        return item
+    }
 
     // MARK: - Second column
 

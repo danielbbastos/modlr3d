@@ -126,7 +126,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         let window = app.windows.firstMatch
 
         // Pattern bar with ghost previews
-        tapPaletteTool(app, group: "Transform", id: "PatternButton")
+        tapPaletteTool(app, group: "Transform", id: "PatternLinearButton")
         XCTAssertTrue(app.buttons["PatternApply"].waitForExistence(timeout: 3))
         snap("13-pattern-bar-ghosts")
         app.buttons["Cancel"].firstMatch.tap()
@@ -235,7 +235,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         let window = app.windows.firstMatch
 
         // Pattern the seeded box so the marquee has several targets.
-        tapPaletteTool(app, group: "Transform", id: "PatternButton")
+        tapPaletteTool(app, group: "Transform", id: "PatternLinearButton")
         XCTAssertTrue(app.buttons["PatternApply"].waitForExistence(timeout: 3))
         app.buttons["PatternApply"].tap()
         fitView(app)

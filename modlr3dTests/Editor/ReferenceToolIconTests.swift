@@ -36,7 +36,7 @@ final class ReferenceToolIconTests: XCTestCase {
             case let .floor(points), let .edge(points), let .curve(points), let .arc(points), let .guide(points):
                 return points.map(scene.project)
             case let .axis(a, b, _), let .arrow(a, b): return [a, b].map(scene.project)
-            case let .dot(p, radius):
+            case let .dot(p, radius), let .badge(p, radius):
                 let c = scene.project(p)
                 return [CGPoint(x: c.x - radius, y: c.y - radius), CGPoint(x: c.x + radius, y: c.y + radius)]
             case let .spark(c, radius):

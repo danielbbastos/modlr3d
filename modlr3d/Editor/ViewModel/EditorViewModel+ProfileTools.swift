@@ -174,13 +174,19 @@ extension EditorViewModel {
         }
         let ref = BodyRef(producer: owner.id, bodyID: hit.bodyID)
         let after: FeatureKind
+        var patternSources: [BodyRef]?
+        var replacedSource: BodyID?
         switch node.kind {
         case let .mirror(body, plane, keepOriginal):
             guard body != ref else { cancelFeatureBodyPick(); return }
             after = .mirror(body: ref, plane: plane, keepOriginal: keepOriginal)
-        case let .pattern(body, spec):
+        case let .pattern(body, spec, extras):
             guard body != ref else { cancelFeatureBodyPick(); return }
-            after = .pattern(body: ref, spec: spec)
+            // Keep the other sources; one equal to the new body would be a duplicate.
+            let kept = (extras ?? []).filter { $0.bodyID != ref.bodyID }
+            patternSources = [ref] + kept
+            replacedSource = body.bodyID
+            after = .pattern(body: ref, spec: spec, extraBodies: kept.isEmpty ? nil : kept)
         case let .transform(body, delta):
             guard body != ref else { cancelFeatureBodyPick(); return }
             after = .transform(body: ref, delta: delta)
@@ -193,7 +199,7 @@ extension EditorViewModel {
         let hitBodyID = hit.bodyID
         // The selection follows only if nothing moved the editor on meanwhile.
         let modeAtCall = mode
-        session.editFeature(featureID, to: after) { [weak self] in
+        let done: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.session.save()
             if self.mode == modeAtCall {
@@ -202,6 +208,14 @@ extension EditorViewModel {
                     self.mode = .selected(hitBodyID)
                 }
             }
+        }
+        // A pattern's ids are keyed by source body: the new one takes over
+        // the old one's, so its copies stay the same bodies.
+        if let patternSources, case let .pattern(_, spec, _) = after {
+            session.editPatternFeature(featureID, spec: spec, sources: patternSources,
+                                       replacing: replacedSource, then: done)
+        } else {
+            session.editFeature(featureID, to: after, then: done)
         }
     }
 

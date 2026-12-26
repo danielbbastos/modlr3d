@@ -64,6 +64,194 @@ nonisolated enum PatternKit {
         return result
     }
 
+    /// Most bodies a single pattern step may produce (sources × positions).
+    /// Shared by the tool and the assistant so neither can exceed the other.
+    static let maxPatternResult = 1000
+
+    /// Every instance transform for `spec`; element 0 is identity. Linear
+    /// varies the first direction fastest, then the second, then the third.
+    /// Silly stored values (count ≤ 0, zero or NaN axis, NaN distance) fall
+    /// back to "no step" rather than producing bad placements.
+    static func transforms(for spec: PatternSpec) -> [Transform3D] {
+        switch spec.kind {
+        case .circular:
+            let angle = spec.totalAngle.isFinite ? spec.totalAngle : 0
+            return circularTransforms(
+                center: finiteOrZero(spec.center), axis: spec.axis, count: clampedCount(spec.count),
+                totalAngle: angle, rotateInstances: spec.rotateInstances)
+        case .linear:
+            let dirs = Array(spec.linearDirections.prefix(3))
+            let counts = gridCounts(dirs)
+            func axis(_ i: Int) -> SIMD3<Double>? { i < dirs.count ? dirs[i].axis : nil }
+            func step(_ i: Int) -> Double {
+                guard i < dirs.count else { return 0 }
+                let s = dirs[i].step
+                return s.isFinite ? s : 0
+            }
+            func count(_ i: Int) -> Int { counts[i] }
+            return linearTransforms(
+                direction: axis(0) ?? SIMD3(1, 0, 0), spacing: step(0), count: count(0),
+                secondDirection: axis(1), secondSpacing: step(1), secondCount: count(1),
+                thirdDirection: axis(2), thirdSpacing: step(2), thirdCount: count(2))
+        }
+    }
+
+    /// Grid index (i, j, k) of each element of `transforms(for:)` — the key
+    /// that lets a copy keep its id when quantities change. Circular uses i.
+    static func gridKeys(for spec: PatternSpec) -> [SIMD3<Int>] {
+        switch spec.kind {
+        case .circular:
+            return (0..<clampedCount(spec.count)).map { SIMD3($0, 0, 0) }
+        case .linear:
+            let counts = gridCounts(Array(spec.linearDirections.prefix(3)))
+            func count(_ i: Int) -> Int { counts[i] }
+            var keys: [SIMD3<Int>] = []
+            for k in 0..<count(2) { for j in 0..<count(1) { for i in 0..<count(0) { keys.append(SIMD3(i, j, k)) } } }
+            return keys
+        }
+    }
+
+    /// Output ids for a pattern step after an edit, so each copy keeps its id
+    /// while its (source body, grid position) survives. Output order is: for
+    /// each source, its instances 1..<instanceCount. Directions pair up as
+    /// `matchedDirections` says; a new key gets a fresh id. Circular matches
+    /// by instance index.
+    static func remappedOutputIDs(
+        oldSpec: PatternSpec, oldSources: [BodyID], oldOutputs: [BodyID],
+        newSpec: PatternSpec, newSources: [BodyID],
+        makeID: () -> BodyID = { BodyID() }
+    ) -> [BodyID] {
+        struct Key: Hashable { var source: BodyID; var index: SIMD3<Int> }
+        // Old outputs keyed by (source, grid position).
+        let oldKeys = gridKeys(for: oldSpec)
+        var oldByKey: [Key: BodyID] = [:]
+        var cursor = 0
+        for source in oldSources {
+            for key in oldKeys.dropFirst() {
+                guard cursor < oldOutputs.count else { break }
+                oldByKey[Key(source: source, index: key)] = oldOutputs[cursor]
+                cursor += 1
+            }
+        }
+        // Which old direction slot feeds each new slot (nil = new direction).
+        var slotMap: [Int?] = [nil, nil, nil]
+        if oldSpec.kind == .linear, newSpec.kind == .linear {
+            slotMap = matchedDirections(old: Array(oldSpec.linearDirections.prefix(3)),
+                                        new: Array(newSpec.linearDirections.prefix(3)))
+        } else if oldSpec.kind == newSpec.kind {
+            slotMap[0] = 0
+        }
+        // An old direction no new slot takes stays at index 0: only copies
+        // that sat at its start survive.
+        var result: [BodyID] = []
+        for source in newSources {
+            for key in gridKeys(for: newSpec).dropFirst() {
+                var old = SIMD3<Int>(0, 0, 0)
+                var valid = true
+                for n in 0..<3 {
+                    let v = key[n]
+                    if let o = slotMap[n] { old[o] = v } else if v != 0 { valid = false }
+                }
+                if valid, let id = oldByKey[Key(source: source, index: old)] {
+                    result.append(id)
+                } else {
+                    result.append(makeID())
+                }
+            }
+        }
+        return result
+    }
+
+    /// For each of three new direction slots, the old one its copies come
+    /// from. Only directions with copies (a quantity above 1) pair up: an
+    /// unused one has no ids to pass on, and must not stand in the way of
+    /// one that has. Best match first: the same axis in the same slot, the
+    /// same axis, the same slot (its axis was changed), then what is left in
+    /// order.
+    private static func matchedDirections(old: [PatternDirection], new: [PatternDirection]) -> [Int?] {
+        var result: [Int?] = [nil, nil, nil]
+        var free = old.indices.filter { old[$0].count > 1 }
+        let rules: [(Int, Int) -> Bool] = [
+            { $0 == $1 && sameAxis(old[$0].axis, new[$1].axis) },
+            { sameAxis(old[$0].axis, new[$1].axis) },
+            { $0 == $1 },
+            { _, _ in true },
+        ]
+        for matches in rules {
+            for n in new.indices where new[n].count > 1 && result[n] == nil {
+                guard let at = free.firstIndex(where: { matches($0, n) }) else { continue }
+                result[n] = free.remove(at: at)
+            }
+        }
+        return result
+    }
+
+    /// Largest quantity direction `index` may take so sources × positions
+    /// stays within `maxPatternResult`, given the other directions' counts.
+    static func maxQuantity(forDirection index: Int, of directions: [PatternDirection], bodyCount: Int) -> Int {
+        let others = directions.enumerated().filter { $0.offset != index }.map { max(1, $0.element.count) }
+        return max(1, maxPatternResult / saturatingProduct(others + [max(1, bodyCount)]))
+    }
+
+    /// A typed number as a quantity in 1...maxPatternResult. `Int(_:)` traps
+    /// on a value too large for it, or not a number.
+    static func quantity(_ typed: Double) -> Int {
+        guard !typed.isNaN else { return 1 }
+        return Int(min(max(1, typed.rounded()), Double(maxPatternResult)))
+    }
+
+    /// A tidy default spacing for a body `extent` wide: extent × 1.2, rounded
+    /// up to tenths of its leading power of ten, so copies never touch.
+    static func defaultSpacing(extent: Double) -> Double {
+        guard extent.isFinite, extent > 0 else { return 10 }
+        let raw = extent * 1.2
+        let unit = pow(10, floor(log10(raw))) / 10
+        var tidy = (raw / unit - 1e-9).rounded(.up) * unit
+        if tidy <= extent { tidy += unit }
+        return tidy
+    }
+
+    /// Product that stops at `Int.max` instead of trapping on overflow.
+    static func saturatingProduct(_ values: [Int]) -> Int {
+        var result = 1
+        for v in values {
+            let (p, overflow) = result.multipliedReportingOverflow(by: v)
+            if overflow { return Int.max }
+            result = p
+        }
+        return result
+    }
+
+    /// Per-direction counts actually built, for three slots: each in
+    /// 1...maxPatternResult and the whole grid within it too, so a damaged
+    /// file cannot ask for a billion copies. Later directions give way first.
+    /// `transforms(for:)` and `gridKeys(for:)` both use this, so ids still
+    /// match positions.
+    static func gridCounts(_ dirs: [PatternDirection]) -> [Int] {
+        var counts: [Int] = []
+        var used = 1
+        for i in 0..<3 {
+            let wanted = i < dirs.count ? clampedCount(dirs[i].count) : 1
+            let c = max(1, min(wanted, maxPatternResult / used))
+            counts.append(c)
+            used *= c
+        }
+        return counts
+    }
+
+    private static func sameAxis(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Bool {
+        let ua = unitOrZero(a), ub = unitOrZero(b)
+        guard simd_length(ua) > 0.5, simd_length(ub) > 0.5 else { return false }
+        return simd_length(ua - ub) < 1e-9
+    }
+
+    /// Stored counts may be anything; keep them in 1...maxPatternResult.
+    private static func clampedCount(_ n: Int) -> Int { min(max(1, n), maxPatternResult) }
+
+    private static func finiteOrZero(_ v: SIMD3<Double>) -> SIMD3<Double> {
+        v.x.isFinite && v.y.isFinite && v.z.isFinite ? v : .zero
+    }
+
     /// Circular pattern about `axis` through `center` (spec §5.7). If
     /// `totalAngle` is a full turn the step is `totalAngle / count` so the
     /// last instance doesn't coincide with the first; otherwise `totalAngle`

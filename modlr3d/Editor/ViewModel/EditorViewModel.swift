@@ -672,6 +672,8 @@ final class EditorViewModel {
         // selection tint, so the preview reads as the result.
         let approxNeutralBodyID: BodyID? = approxSource?.source.id
             ?? (blendEditingFeature == nil ? approxBlendSource?.source.id : nil)
+        // Pattern – Linear lights the bodies it copies, not the selection.
+        let highlighted = isLinearPatternOpen ? Set(linearPattern?.sources ?? []) : selection
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -685,7 +687,7 @@ final class EditorViewModel {
             && !booleanHidden.contains(body.id)
             && (isolatedBodyIDs?.contains(body.id) ?? true) {
             var selectionState = SelectionStateNone.rawValue
-            if selection.contains(body.id), body.id != approxNeutralBodyID {
+            if highlighted.contains(body.id), body.id != approxNeutralBodyID {
                 selectionState = SelectionStateSelected.rawValue
             }
             // A face selection highlights just the face (bright blue overlay
@@ -1455,20 +1457,25 @@ final class EditorViewModel {
         // Pattern ghost preview (plan §B5): translucent body instances, or
         // accent-blue entity copies for sketch-profile patterns.
         if case .patterning = mode, let state = patternState {
-            if state.bodyID != nil, let body = patternSourceBody(state) {
-                for transform in patternTransforms(state).dropFirst() {
-                    scene.bodies.append(BodyDrawable(
-                        id: body.id,
-                        renderMesh: body.render,
-                        edges: body.edges,
-                        meshRevision: body.meshRevision,
-                        modelMatrix: Self.composedPatternTransform(
-                            transform, base: body.transform
-                        ).matrixFloat,
-                        baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                        selectionState: SelectionStatePreview.rawValue,
-                        isTranslucent: true
-                    ))
+            if state.linear != nil {
+                appendLinearPatternGhosts(to: &scene)
+            } else if state.bodyID != nil, let body = patternSourceBody(state) {
+                let transforms = patternTransforms(state).dropFirst()
+                for body in [body] + state.extraSources {
+                    for transform in transforms {
+                        scene.bodies.append(BodyDrawable(
+                            id: body.id,
+                            renderMesh: body.render,
+                            edges: body.edges,
+                            meshRevision: body.meshRevision,
+                            modelMatrix: Self.composedPatternTransform(
+                                transform, base: body.transform
+                            ).matrixFloat,
+                            baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                            selectionState: SelectionStatePreview.rawValue,
+                            isTranslucent: true
+                        ))
+                    }
                 }
             } else if let sketchID = state.sketchID,
                       let sketch = session.document.sketches.first(where: { $0.id == sketchID }) {
@@ -1608,9 +1615,7 @@ final class EditorViewModel {
             // Caps: each body's cut drawn solid, in its own color (a distinct
             // hue while it still has the default color), red where bodies
             // overlap. Nudged to the kept side like the rectangle.
-            let cutBodies = scene.bodies.filter {
-                !$0.isTranslucent && session.document.body(with: $0.id) != nil
-            }
+            let cutBodies = sectionCutBodies(of: scene)
             let caps = sectionCaps(plane: plane, bodies: cutBodies)
             let interfering = SectionCapKit.interfering(caps.map(\.cap.regions))
             let nudge = SIMD3<Float>(keep * 2e-3)
@@ -1651,9 +1656,7 @@ final class EditorViewModel {
             )
             var capPlane = plane
             capPlane.origin += cut.keep * 0.02
-            let cutBodies = scene.bodies.filter {
-                !$0.isTranslucent && session.document.body(with: $0.id) != nil
-            }
+            let cutBodies = sectionCutBodies(of: scene)
             for (i, entry) in sectionCaps(plane: capPlane, bodies: cutBodies).enumerated()
             where !entry.cap.outline.isEmpty && !entry.cap.triangles.isEmpty {
                 var color: SIMD4<Float>
@@ -3246,6 +3249,8 @@ final class EditorViewModel {
         var totalAngle = 360.0
         /// Body being patterned; nil for a sketch-profile pattern.
         var bodyID: BodyID?
+        /// A reopened circular step's further bodies, as they were before it.
+        var extraSources: [Body] = []
         /// Sketch-profile pattern (armed from extrude mode): source sketch
         /// plus the profile's entities.
         var sketchID: SketchID?
@@ -3263,17 +3268,39 @@ final class EditorViewModel {
             var center: SIMD3<Double>
         }
 
-        var isSketchPattern: Bool { bodyID == nil }
+        var isSketchPattern: Bool { bodyID == nil && linear == nil }
+
+        /// Linear on bodies: the three-direction tool (`EditorViewModel+LinearPattern`).
+        var linear: LinearPatternState?
+        /// What it opened with, so an unchanged Apply on a step does nothing.
+        var linearOpened: LinearPatternState?
+        /// A reopened step's sources as they were before it.
+        var linearBefore: [BodyID: Body] = [:]
+        var linearDrag: LinearPatternDrag?
+        /// The badge value being typed.
+        var linearEditing: LinearPatternField?
     }
 
     var patternState: PatternState? {
-        didSet { fitCameraToPatternGhosts() }
+        didSet {
+            // The rail reads only this, so a drag never rebuilds it (#139).
+            let kind = patternState?.kind
+            if openPatternKind != kind { openPatternKind = kind }
+            fitCameraToPatternGhosts()
+        }
     }
 
-    /// True when the palette Pattern action applies: one body selected, or a
+    /// The kind of the open pattern tool, if any.
+    var openPatternKind: PatternState.Kind?
+
+    /// True when Pattern – Circular applies: one body selected, or a
     /// sketch profile armed in the extrude tool.
-    var canBeginPattern: Bool {
-        if selection.count == 1 { return true }
+    var canBeginPattern: Bool { canBeginPattern(.circular) }
+
+    /// Linear takes one or more bodies, Circular exactly one; either takes
+    /// an armed sketch profile.
+    func canBeginPattern(_ kind: PatternState.Kind) -> Bool {
+        if kind == .linear ? !selection.isEmpty : selection.count == 1 { return true }
         // The outline, not `toolContext`: the palette reads this, and must
         // not be rebuilt on every step of an arrow drag (#139).
         if case .extruding = mode, let outline = toolOutline, outline.kind == .extrude, outline.hasSketch {
@@ -3674,15 +3701,19 @@ final class EditorViewModel {
     /// another body's (spec §16.1 interference highlighting).
     var sectionInterferingBodyIDs: Set<BodyID> {
         guard let section = sectionState else { return [] }
-        let bodies = sceneBodiesForSection
+        let bodies = sectionCutBodies(of: scene)
         let caps = sectionCaps(plane: section.plane, bodies: bodies)
         let hits = SectionCapKit.interfering(caps.map(\.cap.regions))
         return Set(hits.map { caps[$0].id })
     }
 
     /// The document's visible, opaque bodies as drawn — what a section cuts.
-    private var sceneBodiesForSection: [BodyDrawable] {
-        scene.bodies.filter { !$0.isTranslucent && session.document.body(with: $0.id) != nil }
+    /// A tool's preview copies (not pickable) carry their source's id but are
+    /// not document bodies, so they get no cap and never count as overlaps.
+    private func sectionCutBodies(of scene: ViewportScene) -> [BodyDrawable] {
+        scene.bodies.filter {
+            !$0.isTranslucent && $0.isPickable && session.document.body(with: $0.id) != nil
+        }
     }
 
     /// A finger tap in a selecting mode that Settings ▸ Finger Taps Select
@@ -7496,6 +7527,8 @@ final class EditorViewModel {
         /// spacing for linear, angle for circular). `angleDegrees` re-exposes
         /// `spec.totalAngle` (radians) in the panel's degree units.
         var patternSpec: PatternSpec?
+        /// The largest Count the step may take (`patternMaxCount`).
+        var patternMaxCount: Int = PatternKit.maxPatternResult
         /// The node's editable scalar parameters in display order — distance,
         /// angle, radius, thickness, factor, draft — empty for kinds with none
         /// (G8: every scalar a feature has is editable in its History row).
@@ -7526,8 +7559,16 @@ final class EditorViewModel {
 
         /// True when this row edits a linear/circular pattern.
         var isPattern: Bool { patternSpec != nil }
+        /// The inline count / spacing / angle fields. Not for a step with
+        /// several directions: it opens in its tool instead.
+        var showsPatternFields: Bool { isPattern && patternSpec?.directions == nil }
         /// Total instance count (incl. original), or nil for non-pattern rows.
         var patternCount: Int? { patternSpec?.count }
+        /// A typed Count as the step will take it, so the field never shows
+        /// a number the pattern does not have.
+        func acceptedPatternCount(_ typed: Double) -> Int {
+            min(PatternKit.quantity(typed), patternMaxCount)
+        }
         /// Adjacent-center spacing (linear patterns), or nil otherwise.
         var patternSpacing: Double? { patternSpec?.spacing }
         /// First→last sweep in DEGREES (circular patterns), or nil otherwise.
@@ -7683,7 +7724,7 @@ final class EditorViewModel {
         return nodes.enumerated().map { index, node in
             let error = session.lastEvalErrors[node.id]
             let patternSpec: PatternSpec?
-            if case let .pattern(_, spec) = node.kind { patternSpec = spec } else { patternSpec = nil }
+            if case let .pattern(_, spec, _) = node.kind { patternSpec = spec } else { patternSpec = nil }
             let opens = Self.reopensInTool(node.kind) && !node.suppressed && index < cut
                 && historyToolRefused != node.id
             return FeatureRow(
@@ -7697,6 +7738,7 @@ final class EditorViewModel {
                 isRolledBack: index >= cut,
                 matchesFilter: historyFilterMatches(node),
                 patternSpec: patternSpec,
+                patternMaxCount: patternSpec == nil ? PatternKit.maxPatternResult : patternMaxCount(node.id),
                 // A step open in its tool: the window has these.
                 scalars: editing == node.id ? [] : Self.scalars(of: node.kind),
                 options: editing == node.id ? [] : Self.options(of: node.kind),

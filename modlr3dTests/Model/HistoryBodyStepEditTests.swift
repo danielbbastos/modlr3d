@@ -552,7 +552,7 @@ final class HistoryBodyStepEditTests: XCTestCase {
     }
 
     private func spec(_ vm: EditorViewModel, _ id: FeatureID) -> PatternSpec? {
-        guard case let .pattern(_, spec)? = kind(vm, id) else { return nil }
+        guard case let .pattern(_, spec, _)? = kind(vm, id) else { return nil }
         return spec
     }
 
@@ -564,10 +564,12 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(vm.mode, .patterning)
         XCTAssertEqual(vm.activeBodyTool, .pattern)
         XCTAssertTrue(vm.showToolOptions)
-        XCTAssertEqual(vm.patternState?.count, 3)
-        XCTAssertEqual(vm.patternState?.spacing, 5)
-        XCTAssertEqual(vm.patternState?.axis, .z)
-        XCTAssertNil(vm.patternState?.recordedAxis)
+        // A linear step opens in Pattern – Linear, in the Z slot.
+        let z = try XCTUnwrap(vm.linearPattern?.directions[2])
+        XCTAssertEqual(z.count, 3)
+        XCTAssertEqual(z.distance, 5)
+        XCTAssertEqual(z.axis, SIMD3(0, 0, 1))
+        XCTAssertEqual(vm.linearPattern?.directions[0].count, 1)
         XCTAssertTrue(vm.sceneBodies.allSatisfy { !copies.contains($0.id) }, "its copies are taken away")
         XCTAssertEqual(vm.scene.bodies.filter { $0.id == f.body }.count, 3, "the body and two ghosts")
     }
@@ -577,7 +579,7 @@ final class HistoryBodyStepEditTests: XCTestCase {
         let vm = f.vm
         let count = nodes(vm), undo = undos(vm)
         vm.selectHistoryRow(f.pattern)
-        vm.patternState?.count = 5
+        vm.setLinearPatternCount(0, 5)
         vm.applyBodyTool()
         settle(vm)
         XCTAssertNil(vm.bodyStepEdit)
@@ -587,7 +589,7 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(vm.session.document.features.node(f.pattern)?.outputBodyIDs.count, 4)
         XCTAssertEqual(vm.session.document.bodies.count, 5)
         vm.selectHistoryRow(f.pattern)
-        vm.patternState?.count = 2
+        vm.setLinearPatternCount(0, 2)
         vm.applyBodyTool()
         settle(vm)
         XCTAssertEqual(vm.session.document.bodies.count, 2)
@@ -613,12 +615,128 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(spec(vm, f.pattern), expected, "axis, centre, angle and rotation exactly as recorded")
     }
 
+    /// Boxes 40 apart along X, all in one pattern step.
+    private func patternedBodies(_ n: Int, _ spec: PatternSpec) throws
+        -> (vm: EditorViewModel, bodies: [BodyID], pattern: FeatureID) {
+        let vm = try makeViewModel()
+        let boxes = (0..<n).map { box(Double($0) * 40, size: 2) }
+        record(vm, boxes.map(\.node))
+        let extras = boxes.dropFirst().map(\.ref)
+        let pattern = FeatureNode(
+            name: "Pattern", kind: .pattern(body: boxes[0].ref, spec: spec, extraBodies: extras.isEmpty ? nil : extras),
+            outputBodyIDs: (0..<n * (spec.count - 1)).map { _ in BodyID() })
+        record(vm, [pattern])
+        return (vm, boxes.map(\.body), pattern.id)
+    }
+
+    func testACircularStepOfSeveralBodiesPreviewsThemAll() throws {
+        let f = try patternedBodies(2, PatternSpec(kind: .circular, axis: SIMD3(0, 1, 0), count: 3))
+        f.vm.selectHistoryRow(f.pattern)
+        XCTAssertEqual(f.vm.mode, .patterning)
+        for id in f.bodies {
+            XCTAssertEqual(f.vm.scene.bodies.filter { $0.id == id }.count, 3, "the body and two ghosts")
+        }
+        f.vm.cancelBodyTool()
+        XCTAssertEqual(f.vm.scene.bodies.filter { $0.id == f.bodies[1] }.count, 1)
+    }
+
+    func testAPatternStepsCountStopsAtTheLimitForItsBodies() throws {
+        let f = try patternedBodies(3, PatternSpec(kind: .circular, axis: SIMD3(0, 1, 0), count: 2))
+        XCTAssertEqual(f.vm.patternMaxCount(f.pattern), 333)
+        // The row's field and stepper stop there too.
+        let row = try XCTUnwrap(f.vm.historyRows.first { $0.id == f.pattern })
+        XCTAssertEqual(row.patternMaxCount, 333)
+        XCTAssertEqual(row.acceptedPatternCount(5000), 333)
+        XCTAssertEqual(row.acceptedPatternCount(4), 4)
+        XCTAssertEqual(row.acceptedPatternCount(0), 1)
+        let one = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 2, spacing: 5))
+        XCTAssertEqual(one.vm.patternMaxCount(one.pattern), PatternKit.maxPatternResult)
+        f.vm.editPatternCount(f.pattern, 5000)
+        settle(f.vm)
+        XCTAssertEqual(spec(f.vm, f.pattern)?.count, 333)
+        XCTAssertEqual(f.vm.session.document.bodies.count, 999)
+        f.vm.selectHistoryRow(f.pattern)
+        XCTAssertEqual(f.vm.openPatternStepMaxCount, 333)
+        f.vm.patternState?.count = 900
+        f.vm.applyBodyTool()
+        settle(f.vm)
+        XCTAssertEqual(spec(f.vm, f.pattern)?.count, 333)
+    }
+
+    func testRePickingAPatternsBodyKeepsItsCopiesIDs() throws {
+        for recorded in [PatternSpec(kind: .linear, axis: SIMD3(0, 0, 1), count: 3, spacing: 9),
+                         PatternSpec(kind: .circular, axis: SIMD3(0, 1, 0), center: SIMD3(0, 0, 50), count: 3)] {
+            let vm = try makeViewModel()
+            let a = box(0, size: 2), b = box(40, size: 2)
+            record(vm, [a.node, b.node])
+            let copies = [BodyID(), BodyID()]
+            let pattern = FeatureNode(name: "Pattern", kind: .pattern(body: a.ref, spec: recorded), outputBodyIDs: copies)
+            record(vm, [pattern])
+            let move = FeatureNode(name: "Move", kind: .transform(
+                body: BodyRef(producer: pattern.id, bodyID: copies[1]), delta: shift(0, 7)), outputBodyIDs: [copies[1]])
+            record(vm, [move])
+
+            XCTAssertTrue(vm.beginReferenceEdit(pattern.id))
+            vm.handle(.tap(ray: Ray(origin: SIMD3(40, 30, 0), direction: SIMD3(0, -1, 0))))
+            settle(vm)
+            guard case let .pattern(body, _, _)? = kind(vm, pattern.id) else { return XCTFail("pattern kept") }
+            XCTAssertEqual(body.bodyID, b.body)
+            XCTAssertEqual(vm.session.document.features.node(pattern.id)?.outputBodyIDs, copies)
+            XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, "the later Move still finds its copy")
+        }
+    }
+
+    func testRePickingABodyThatIsAlreadyInThePatternKeepsItsOwnCopies() throws {
+        let f = try patternedBodies(2, PatternSpec(kind: .linear, axis: SIMD3(0, 0, 1), count: 3, spacing: 9))
+        let before = try XCTUnwrap(f.vm.session.document.features.node(f.pattern)?.outputBodyIDs)
+        XCTAssertTrue(f.vm.beginReferenceEdit(f.pattern))
+        f.vm.handle(.tap(ray: Ray(origin: SIMD3(40, 30, 0), direction: SIMD3(0, -1, 0))))
+        settle(f.vm)
+        XCTAssertEqual(f.vm.session.document.features.node(f.pattern)?.outputBodyIDs, Array(before.suffix(2)))
+    }
+
+    func testADoubleTapKeepsLinearPatternOpenWithItsValues() throws {
+        let vm = try makeViewModel()
+        let b = box(0, size: 2)
+        record(vm, [b.node])
+        vm.selection = [b.body]
+        XCTAssertTrue(vm.prefersImmediatePointerClick)
+        vm.beginPattern(.linear)
+        XCTAssertFalse(vm.prefersImmediatePointerClick, "a double-click must not send its first click alone")
+        vm.setLinearPatternDistance(0, 17)
+        let opened = vm.linearPattern
+        for input in [TapInputKind.finger, .pencil, .pointer] {
+            for x: Float in [0, 17, 300] { // the body, a copy, empty space
+                vm.tapInput = input
+                vm.handle(.doubleTap(ray: Ray(origin: SIMD3(x, 30, 0), direction: SIMD3(0, -1, 0))))
+                XCTAssertEqual(vm.mode, .patterning, "\(input) at \(x)")
+                XCTAssertEqual(vm.linearPattern, opened)
+            }
+        }
+    }
+
+    func testPreviewCopiesAreNotCutByASection() throws {
+        let vm = try makeViewModel()
+        let b = box(0, size: 2)
+        record(vm, [b.node])
+        vm.sectionState = EditorViewModel.SectionState(basePlane: .worldXY)
+        let caps = vm.scene.profileFills.count
+        XCTAssertGreaterThan(caps, 0, "the section cuts the body")
+        XCTAssertTrue(vm.sectionInterferingBodyIDs.isEmpty)
+        vm.selection = [b.body]
+        vm.beginPattern(.linear)
+        vm.setLinearPatternDistance(0, 1) // copies overlap the body
+        XCTAssertEqual(vm.scene.bodies.filter { !$0.isPickable }.count, 2)
+        XCTAssertTrue(vm.sectionInterferingBodyIDs.isEmpty)
+        XCTAssertEqual(vm.scene.profileFills.count, caps)
+    }
+
     func testAPatternCancelOrNoChangeAndAFreshPatternLater() throws {
         let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 5))
         let vm = f.vm
         let before = encoded(vm, f.pattern), undo = undos(vm)
         vm.selectHistoryRow(f.pattern)
-        vm.patternState?.spacing = 9
+        vm.setLinearPatternDistance(0, 9)
         vm.cancelBodyTool()
         XCTAssertNil(vm.patternState)
         XCTAssertNil(vm.bodyStepEdit)
@@ -629,9 +747,9 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(undos(vm), undo)
         // A refused Apply (too few) keeps the step open and adds nothing.
         vm.selectHistoryRow(f.pattern)
-        vm.patternState?.count = 1
+        vm.setLinearPatternCount(0, 1)
+        XCTAssertFalse(vm.canApplyBodyTool, "every quantity 1: Apply is off")
         vm.applyBodyTool()
-        XCTAssertNotNil(vm.errorMessage)
         XCTAssertNotNil(vm.bodyStepEdit)
         vm.undo()
         settle(vm)
@@ -648,22 +766,6 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(vm.patternAxisChoice(for: PatternSpec(kind: .circular, axis: SIMD3(0, 0, 1),
                                                              center: SIMD3(1, 0, 0))), .recorded)
         XCTAssertEqual(vm.patternAxisChoice(for: PatternSpec(kind: .circular, axis: SIMD3(0, 0, -1))), .recorded)
-    }
-
-    func testAPatternTurnedCircularTurnsAboutTheLineItShowed() throws {
-        // A linear step made along a construction axis that is gone: its centre is off the origin.
-        let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(0, 1, 0), center: SIMD3(50, 0, 0),
-                                          count: 3, spacing: 5))
-        let vm = f.vm
-        vm.selectHistoryRow(f.pattern)
-        vm.patternState?.kind = .circular
-        let shown = vm.patternAxisLine(try XCTUnwrap(vm.patternState))
-        vm.applyBodyTool()
-        settle(vm)
-        let written = try XCTUnwrap(spec(vm, f.pattern))
-        XCTAssertEqual(written.kind, .circular)
-        XCTAssertEqual(written.center, shown.center, "what the preview turned about")
-        XCTAssertEqual(written.axis, shown.direction)
     }
 
     // MARK: Mirror and Pattern rows
@@ -687,9 +789,9 @@ final class HistoryBodyStepEditTests: XCTestCase {
         vm.selectHistoryRow(pattern.id)
         XCTAssertEqual(vm.mode, .patterning)
         XCTAssertNil(vm.mirrorStep)
-        vm.patternState?.count = 6
+        vm.setLinearPatternCount(2, 6)
         vm.selectHistoryRow(pattern.id)
-        XCTAssertEqual(vm.patternState?.count, 6, "kept")
+        XCTAssertEqual(vm.linearPattern?.directions[2].count, 6, "kept")
         vm.selectHistoryRow(f.mirror)
         XCTAssertEqual(vm.mode, .editingMirrorStep(f.mirror))
         XCTAssertNil(vm.patternState)
@@ -740,7 +842,7 @@ final class HistoryBodyStepEditTests: XCTestCase {
                 plane.origin = SIMD3(-5, 0, 0)
                 vm.setMirrorStepPlane(plane)
             } else {
-                vm.patternState?.spacing = 30
+                vm.setLinearPatternDistance(2, 30)
             }
             vm.applyBodyTool()
             settle(vm)

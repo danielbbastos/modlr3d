@@ -86,7 +86,8 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     case revolve(sketch: SketchID, seed: SIMD2<Double>, axis: RevolveAxis,
                  angleDegrees: Double, boolean: BooleanIntent.Op, targets: [BodyID],
                  elevation: Double)
-    case pattern(body: BodyID, spec: PatternSpec)
+    /// `extraBodies` are patterned alongside `body` (from `bodyIDs`).
+    case pattern(body: BodyID, spec: PatternSpec, extraBodies: [BodyID] = [])
     case mirror(body: BodyID, plane: SketchPlane, keepOriginal: Bool)
     /// Move a body in place (same id): a rigid delta, rotation already folded
     /// about its centre. Scale is never set here.
@@ -420,40 +421,109 @@ nonisolated enum AgentExec {
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
     }
 
-    /// Upper bound on pattern instance count so an agent typo cannot stall the kernel.
-    static let maxPatternCount = 1000
+    /// Upper bound on bodies one pattern may make, so an agent typo cannot
+    /// stall the kernel. Same limit as the tool.
+    static let maxPatternCount = PatternKit.maxPatternResult
 
     private static func parsePattern(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {
         do {
-            let body = BodyID(raw: try uuid(a, "bodyID"))
+            let bodies = try patternBodies(a)
             let kindName = a["kind"] as? String ?? "circular"
             guard let kind = PatternSpec.Kind(rawValue: kindName) else {
                 return .failure(.init(code: "unknown_pattern_kind",
                                       message: "\"kind\" must be linear or circular, not '\(kindName)'."))
             }
-            let count = a["count"] as? Int ?? 0
-            guard count >= 1 else {
-                return .failure(.init(code: "bad_count",
-                                      message: "\"count\" is the TOTAL number of instances including the original, so it must be >= 1."))
+            var spec: PatternSpec
+            if a["directions"] != nil {
+                guard kind == .linear else {
+                    return .failure(.init(code: "bad_directions",
+                                          message: "\"directions\" is for kind linear only."))
+                }
+                spec = PatternSpec(kind: .linear, directions: try patternDirections(a))
+            } else {
+                let count = a["count"] as? Int ?? 0
+                guard count >= 1 else {
+                    return .failure(.init(code: "bad_count",
+                                          message: "\"count\" is the TOTAL number of instances including the original, so it must be >= 1."))
+                }
+                guard count <= maxPatternCount else {
+                    return .failure(.init(code: "bad_count",
+                                          message: "\"count\" must be <= \(maxPatternCount) (got \(count)); larger patterns can stall the kernel."))
+                }
+                let axis = try vector3(a, "axis", default: SIMD3(0, 1, 0))
+                guard simd_length(axis) > 1e-9 else {
+                    return .failure(.init(code: "degenerate_axis", message: "\"axis\" must be non-zero."))
+                }
+                spec = PatternSpec(
+                    kind: kind,
+                    axis: simd_normalize(axis),
+                    center: try vector3(a, "center", default: .zero),
+                    count: count,
+                    spacing: try optionalDouble(a, "spacing") ?? 0,
+                    totalAngle: (try angleDegrees(a, "totalAngleDegrees", default: 360)) * .pi / 180,
+                    rotateInstances: a["rotateInstances"] as? Bool ?? true)
+            }
+            let total = PatternKit.saturatingProduct([bodies.count, spec.instanceCount])
+            guard total <= maxPatternCount else {
+                return .failure(.init(code: "pattern_too_large",
+                                      message: "\(bodies.count) bodies × \(spec.instanceCount) instances = \(total), over the limit of \(maxPatternCount); larger patterns can stall the kernel."))
+            }
+            return .success(.pattern(body: bodies[0], spec: spec, extraBodies: Array(bodies.dropFirst())))
+        } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
+    }
+
+    /// `bodyID`, or `bodyIDs` (a non-empty list without repeats).
+    private static func patternBodies(_ a: [String: Any]) throws -> [BodyID] {
+        guard let raw = a["bodyIDs"] else { return [BodyID(raw: try uuid(a, "bodyID"))] }
+        guard a["bodyID"] == nil else {
+            throw AgentExecError(code: "bad_bodyIDs", message: "Give either args.bodyID or args.bodyIDs, not both.")
+        }
+        guard let list = raw as? [String], !list.isEmpty else {
+            throw AgentExecError(code: "missing_bodyIDs",
+                                 message: "args.bodyIDs must be a non-empty array of body ids from /v1/state.")
+        }
+        var ids: [BodyID] = []
+        for s in list {
+            guard let u = UUID(uuidString: s) else {
+                throw AgentExecError(code: "bad_uuid",
+                                     message: "args.bodyIDs entry '\(s)' is not a UUID. Ids come from /v1/state.")
+            }
+            guard !ids.contains(BodyID(raw: u)) else {
+                throw AgentExecError(code: "bad_bodyIDs", message: "args.bodyIDs lists '\(s)' twice.")
+            }
+            ids.append(BodyID(raw: u))
+        }
+        return ids
+    }
+
+    /// 1 to 3 `{axis, distance, count, distanceType}` entries.
+    private static func patternDirections(_ a: [String: Any]) throws -> [PatternDirection] {
+        guard let list = a["directions"] as? [[String: Any]], (1...3).contains(list.count) else {
+            throw AgentExecError(code: "bad_directions",
+                                 message: "args.directions must be an array of 1 to 3 {axis, distance, count, distanceType} objects.")
+        }
+        return try list.enumerated().map { index, d in
+            let axis = try vector3(d, "axis", default: .zero)
+            guard simd_length(axis) > 1e-9 else {
+                throw AgentExecError(code: "degenerate_axis",
+                                     message: "args.directions[\(index)].axis must be a non-zero [x, y, z].")
+            }
+            guard let count = d["count"] as? Int, count >= 1 else {
+                throw AgentExecError(code: "bad_count",
+                                     message: "args.directions[\(index)].count is the number of instances along it including the original, so it must be >= 1.")
             }
             guard count <= maxPatternCount else {
-                return .failure(.init(code: "bad_count",
-                                      message: "\"count\" must be <= \(maxPatternCount) (got \(count)); larger patterns can stall the kernel."))
+                throw AgentExecError(code: "bad_count",
+                                     message: "args.directions[\(index)].count must be <= \(maxPatternCount) (got \(count)); larger patterns can stall the kernel.")
             }
-            let axis = try vector3(a, "axis", default: SIMD3(0, 1, 0))
-            guard simd_length(axis) > 1e-9 else {
-                return .failure(.init(code: "degenerate_axis", message: "\"axis\" must be non-zero."))
+            let distance = try optionalDouble(d, "distance") ?? 0
+            let typeName = d["distanceType"] as? String ?? "spacing"
+            guard let type = PatternDirection.DistanceType(rawValue: typeName) else {
+                throw AgentExecError(code: "bad_distanceType",
+                                     message: "args.directions[\(index)].distanceType must be spacing or total, not '\(typeName)'.")
             }
-            let spec = PatternSpec(
-                kind: kind,
-                axis: simd_normalize(axis),
-                center: try vector3(a, "center", default: .zero),
-                count: count,
-                spacing: try optionalDouble(a, "spacing") ?? 0,
-                totalAngle: (try angleDegrees(a, "totalAngleDegrees", default: 360)) * .pi / 180,
-                rotateInstances: a["rotateInstances"] as? Bool ?? true)
-            return .success(.pattern(body: body, spec: spec))
-        } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
+            return PatternDirection(axis: simd_normalize(axis), distanceType: type, distance: distance, count: count)
+        }
     }
 
     private static func parseMirror(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {

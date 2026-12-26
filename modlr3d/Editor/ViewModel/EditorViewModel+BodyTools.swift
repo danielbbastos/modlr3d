@@ -35,7 +35,7 @@ extension EditorViewModel {
         case .axis: canCommitAxis
         case .plane: canCommitPlane
         case .rotate: rotateAxisState?.hasAxis == true
-        case .pattern: patternState != nil
+        case .pattern: patternState.map { $0.linear?.canApply ?? true } ?? false
         case .move, .mirror: bodyStepEdit != nil
         case .scale, .primitive: true
         case .union, .subtract, .intersect: canCommitBooleanTool

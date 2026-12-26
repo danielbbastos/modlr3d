@@ -813,43 +813,51 @@ extension DocumentSession {
     /// instance bodies the node owns (its `count`), so this resizes the node's
     /// `outputBodyIDs` alongside the spec:
     ///
-    /// - `desiredCopies = max(0, spec.count - 1)` (the original is the source body,
-    ///   not an emitted copy — see `evalPattern`, which emits ids `1..<count`).
-    /// - GROW: append fresh `BodyID()`s to the node's current `outputBodyIDs` until
-    ///   it holds `desiredCopies`. The extra ids aren't in the live graph's owned
-    ///   set, so `performRebuild`'s diff sees them only in the produced bodies →
-    ///   `AddBody`.
-    /// - SHRINK: `prefix(desiredCopies)` the current ids; the dropped tail ids stay
-    ///   in the live node's `outputBodyIDs`, so `performRebuild` unions them into
-    ///   `ownedIDs`, finds the replay no longer produces them → `DeleteBodies`.
+    /// - Ids come from `PatternKit.remappedOutputIDs`: every copy is keyed by
+    ///   (source body, grid position), a surviving key keeps its id, a new key
+    ///   gets a fresh `BodyID()` (seen only in the produced bodies → `AddBody`).
+    /// - Dropped ids stay in the live node's `outputBodyIDs`, so `performRebuild`
+    ///   unions them into `ownedIDs`, finds the replay no longer produces them →
+    ///   `DeleteBodies`.
     ///
     /// The `EditFeatureOutputsCommand` (swapping BOTH kind and outputBodyIDs) rides
     /// the SAME `performRebuild` as the mesh diff — so one undo reverts the spec,
     /// the ownership change, and every instance mesh. The graph copy handed to
     /// `performRebuild` has both the new spec and the resized ids, so `evaluate`
-    /// has exactly enough ids to emit `desiredCopies` instances. No-op unless the
+    /// has exactly enough ids for every instance. No-op unless the
     /// node exists and is a `.pattern`.
     @discardableResult
-    func editPatternFeature(_ id: FeatureID, spec: PatternSpec, mode: RebuildMode = .detached,
+    func editPatternFeature(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil,
+                            replacing: BodyID? = nil,
+                            mode: RebuildMode = .detached,
                             then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
         enqueueRebuild(mode, then: then) { [weak self] in
-            self?.patternEditRequest(id, spec: spec)
+            self?.patternEditRequest(id, spec: spec, sources: sources, replacing: replacing)
         }
     }
 
-    func patternEditRequest(_ id: FeatureID, spec: PatternSpec) -> RebuildRequest? {
+    /// `sources` (body, then extras) replaces the step's bodies when given.
+    /// Ids are remapped by (source, grid position) so a surviving copy keeps
+    /// its id; the rebuild diff deletes ids no longer produced. `replacing` is
+    /// the old source the first of `sources` stands in for: its copies pass
+    /// their ids on, so later steps, names and materials follow the new body.
+    /// A body that was already a source keeps its own copies' ids instead.
+    func patternEditRequest(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil,
+                            replacing: BodyID? = nil) -> RebuildRequest? {
         guard let node = document.features.node(id),
-              case let .pattern(bodyRef, _) = node.kind else { return nil }
-
-        let desiredCopies = max(0, spec.count - 1)
-        var afterOutputs = node.outputBodyIDs
-        if afterOutputs.count > desiredCopies {
-            afterOutputs = Array(afterOutputs.prefix(desiredCopies))
-        } else {
-            while afterOutputs.count < desiredCopies { afterOutputs.append(BodyID()) }
+              case let .pattern(bodyRef, oldSpec, oldExtras) = node.kind else { return nil }
+        let oldSources = [bodyRef] + (oldExtras ?? [])
+        let newSources = (sources?.isEmpty == false) ? sources! : oldSources
+        var oldSourceIDs = oldSources.map(\.bodyID)
+        if let replacing, let i = oldSourceIDs.firstIndex(of: replacing), !oldSourceIDs.contains(newSources[0].bodyID) {
+            oldSourceIDs[i] = newSources[0].bodyID
         }
-
-        return outputsEditRequest(node, to: .pattern(body: bodyRef, spec: spec), outputs: afterOutputs)
+        let afterOutputs = PatternKit.remappedOutputIDs(
+            oldSpec: oldSpec, oldSources: oldSourceIDs, oldOutputs: node.outputBodyIDs,
+            newSpec: spec, newSources: newSources.map(\.bodyID))
+        let extras = Array(newSources.dropFirst())
+        let kind = FeatureKind.pattern(body: newSources[0], spec: spec, extraBodies: extras.isEmpty ? nil : extras)
+        return outputsEditRequest(node, to: kind, outputs: afterOutputs)
     }
 
     private func outputsEditRequest(_ node: FeatureNode, to newKind: FeatureKind, outputs: [BodyID]) -> RebuildRequest {

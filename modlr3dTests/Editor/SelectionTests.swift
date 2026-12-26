@@ -543,6 +543,17 @@ final class SelectionTests: XCTestCase {
 
         // Consistency with the single-hit picker: same nearest body.
         XCTAssertEqual(HitTester.pickBody(ray: ray, in: scene)?.bodyID, boxB.id)
+
+        // A preview copy is never picked, but it is not empty space either.
+        XCTAssertFalse(HitTester.previewIsNearest(ray: ray, in: scene))
+        var previewed = scene
+        previewed.bodies[1].isPickable = false
+        XCTAssertEqual(HitTester.pickBody(ray: ray, in: previewed)?.bodyID, boxA.id)
+        XCTAssertEqual(HitTester.pickAllBodies(ray: ray, in: previewed).map(\.bodyID), [boxA.id])
+        XCTAssertTrue(HitTester.previewIsNearest(ray: ray, in: previewed))
+        previewed.bodies[1].isPickable = true
+        previewed.bodies[0].isPickable = false
+        XCTAssertFalse(HitTester.previewIsNearest(ray: ray, in: previewed), "the body in front wins")
     }
 
     // MARK: - Non-blocking measurement cache & deferred save (Step 1 Slice 5)

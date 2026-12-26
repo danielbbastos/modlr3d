@@ -214,7 +214,8 @@ nonisolated struct CommandRegistry: Sendable {
         AppCommand(id: "transform.scaleNonUniform", title: L("Scale - Non-uniform"),
                    category: .transform, chord: nil),
         AppCommand(id: "transform.mirror", title: L("Mirror Bodies"), category: .transform, chord: nil),
-        AppCommand(id: "transform.pattern", title: L("Pattern"), category: .transform, chord: nil),
+        AppCommand(id: "transform.patternLinear", title: L("Pattern – Linear"), category: .transform, chord: nil),
+        AppCommand(id: "transform.patternCircular", title: L("Pattern – Circular"), category: .transform, chord: nil),
 
         // Construction geometry — the spec's "p3" example lives here.
         AppCommand(id: "plane.offset", title: L("Add Plane - Offset"), category: .modeling, chord: nil),

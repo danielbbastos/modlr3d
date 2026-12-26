@@ -471,7 +471,10 @@ extension EditorViewModel {
         case .patterning:
             // The pattern source (body or sketch) may have been undone away.
             let valid: Bool
-            if let bodyID = patternState?.bodyID {
+            if patternState?.linear != nil {
+                pruneLinearPattern(live: liveIDs)
+                valid = true
+            } else if let bodyID = patternState?.bodyID {
                 valid = liveIDs.contains(bodyID)
             } else if let sketchID = patternState?.sketchID {
                 valid = session.document.sketches.contains { $0.id == sketchID }

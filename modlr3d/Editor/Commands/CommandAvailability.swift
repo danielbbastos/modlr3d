@@ -53,6 +53,7 @@ nonisolated struct CommandContext: Equatable, Sendable {
     var canPaste = false
     /// One body selected, or a profile armed for extrude.
     var canBeginPattern = false
+    var canBeginLinearPattern = false
     /// The pointer is over the viewport (a hover-capable device).
     var hasHover = false
     var sectionActive = false
@@ -155,7 +156,11 @@ nonisolated enum CommandAvailability {
         case "transform.scaleUniform":
             return context.selectionCount > 0 ? nil : CommandBlocker(
                 code: "needs_selection", message: L("Select what to scale first: nothing is selected."))
-        case "transform.pattern":
+        case "transform.patternLinear", "transform.pattern":
+            return context.canBeginLinearPattern ? nil : CommandBlocker(
+                code: "needs_body_selected",
+                message: L("Select one or more bodies to pattern, or arm a profile for extrude to pattern its sketch."))
+        case "transform.patternCircular":
             return context.canBeginPattern ? nil : CommandBlocker(
                 code: "needs_one_body_selected",
                 message: L("Select exactly one body to pattern (\(selected(context.selectionCount))), or arm a profile for extrude to pattern its sketch."))
@@ -214,6 +219,7 @@ extension EditorViewModel {
         context.canRedo = session.undoStack.canRedo
         context.canPaste = canPaste
         context.canBeginPattern = canBeginPattern
+        context.canBeginLinearPattern = canBeginPattern(.linear)
         context.hasHover = hoverRay != nil
         context.sectionActive = sectionState != nil
         if case .pickingBooleanTool(let kind) = mode {

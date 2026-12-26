@@ -91,7 +91,7 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `feature.fillet` | `bodyID`, `radius`, `edges` `[edgeIndex,…]` |
 | `feature.chamfer` | `bodyID`, `setback`, `edges` `[edgeIndex,…]` |
 | `feature.boolean` | `kind` (`union` / `subtract` / `intersect`), `targetBodyID`, `toolBodyIDs[]` |
-| `feature.pattern` | `bodyID`, `count` (total, including the original); `kind` `circular` (default: about `axis`, default +Y, through `center`, over `totalAngleDegrees` 360) or `linear` (`axis` = direction, `spacing` mm) |
+| `feature.pattern` | `bodyID`, `count` (total, including the original); `kind` `circular` (default: about `axis`, default +Y, through `center`, over `totalAngleDegrees` 360) or `linear` (`axis` = direction, `spacing` mm; or instead `directions`: 1 to 3 `{axis, distance, count, distanceType}` for a line, grid or block, `distanceType` `spacing` (between neighbours, default) or `total` (first to last), `count` per direction including the original). `bodyIDs` patterns several bodies at once. At most 1000 bodies in all |
 | `feature.mirror` | `bodyID`, `planeOrigin`, `planeNormal`; `keepOriginal` true (default) leaves a mirrored copy, false moves the body |
 | `feature.transform` | `bodyID`; `translation` `[x,y,z]` and/or `rotationDegrees` with `rotationAxis` (default +Z — pass `[0,1,0]` to turn about the vertical) and `rotationCenter`, and/or `scale`. Moves in place, same id |
 | `feature.pushPull` | `bodyID`, `face`, `distance` (negative pushes in) |
