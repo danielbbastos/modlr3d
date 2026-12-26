@@ -28,8 +28,10 @@ final class ReferenceToolIconTests: XCTestCase {
                 } }
             case let .tube(points, radius):
                 let r = radius * scene.scale * 1.2247
-                return points.map(scene.project).flatMap {
-                    [CGPoint(x: $0.x - r, y: $0.y), CGPoint(x: $0.x + r, y: $0.y)]
+                return points.flatMap { point -> [CGPoint] in
+                    let c = scene.project(point)
+                    return [CGPoint(x: c.x - r, y: c.y), CGPoint(x: c.x + r, y: c.y),
+                            CGPoint(x: c.x, y: c.y - r), CGPoint(x: c.x, y: c.y + r)]
                 }
             case let .floor(points), let .edge(points), let .curve(points), let .arc(points), let .guide(points):
                 return points.map(scene.project)
