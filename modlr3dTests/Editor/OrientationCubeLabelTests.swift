@@ -96,13 +96,132 @@ final class OrientationCubeLabelTests: XCTestCase {
     }
 
     func testFacingFacesAreMoreOpaqueThanGrazingOnes() {
-        let sorted = labels(.isometric).sorted { $0.opacity > $1.opacity }
+        // Level with Front and just above it: Top is grazing (facing ~0.26).
+        let cam = orbit(azimuth: 0, elevation: 15)
+        let sorted = OrientationCube.faceLabels(camera: cam, viewSize: viewSize)
+            .sorted { $0.opacity > $1.opacity }
+        XCTAssertEqual(sorted.count, 2)
+        XCTAssertEqual(sorted.first?.name, "Front")
+        XCTAssertEqual(sorted.first?.opacity ?? 0, 1, accuracy: 1e-9)
         XCTAssertGreaterThan(sorted.first?.opacity ?? 0, sorted.last?.opacity ?? 1,
                              "a face turning away fades out")
         for label in sorted {
             XCTAssertGreaterThan(label.opacity, 0)
             XCTAssertLessThanOrEqual(label.opacity, 1)
         }
+    }
+
+    // MARK: Printed on the face
+
+    private func orbit(azimuth: Float, elevation: Float) -> TurntableCamera {
+        var cam = TurntableCamera()
+        cam.distance = 500
+        cam.azimuth = azimuth * .pi / 180
+        cam.elevation = elevation * .pi / 180
+        return cam
+    }
+
+    private func face(_ name: String) -> (name: String, normal: SIMD3<Float>, up: SIMD3<Float>) {
+        OrientationCube.faceNormals.first { $0.name == name }!
+    }
+
+    private func transform(_ name: String, _ cam: TurntableCamera) -> CGAffineTransform {
+        let f = face(name)
+        return OrientationCube.labelTransform(up: f.up, normal: f.normal, camera: cam)
+    }
+
+    private func assertIdentity(_ t: CGAffineTransform, _ message: String,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(t.a, 1, accuracy: 1e-4, message, file: file, line: line)
+        XCTAssertEqual(t.b, 0, accuracy: 1e-4, message, file: file, line: line)
+        XCTAssertEqual(t.c, 0, accuracy: 1e-4, message, file: file, line: line)
+        XCTAssertEqual(t.d, 1, accuracy: 1e-4, message, file: file, line: line)
+        XCTAssertEqual(t.tx, 0, message, file: file, line: line)
+        XCTAssertEqual(t.ty, 0, message, file: file, line: line)
+    }
+
+    func testHeadOnFacesReadAtNaturalSize() {
+        for view in [StandardView.front, .back, .left, .right] {
+            assertIdentity(transform(view.rawValue, camera(view)), view.rawValue)
+        }
+        assertIdentity(transform("Top", orbit(azimuth: 0, elevation: 90)), "Top")
+        assertIdentity(transform("Bottom", orbit(azimuth: 0, elevation: -90)), "Bottom")
+    }
+
+    func testIsometricNamesAreForeshortenedNotMirrored() {
+        let cam = camera(.isometric)
+        let eye = simd_normalize(cam.position - cam.target)
+        let names = labels(.isometric)
+        XCTAssertEqual(names.count, 3)
+        for label in names {
+            let t = label.transform
+            let det = t.a * t.d - t.b * t.c
+            XCTAssertGreaterThan(det, 0, "\(label.name) is mirrored")
+            let facing = CGFloat(simd_dot(face(label.name).normal, eye))
+            XCTAssertEqual(det, facing, accuracy: 1e-3, label.name)
+        }
+    }
+
+    func testNamesNeverReadUpsideDown() {
+        for az in stride(from: 0, to: 360, by: 15) {
+            for el in stride(from: -90, through: 90, by: 15) {
+                let cam = orbit(azimuth: Float(az), elevation: Float(el))
+                for f in OrientationCube.faceNormals {
+                    let t = OrientationCube.labelTransform(up: f.up, normal: f.normal, camera: cam)
+                    XCTAssertGreaterThanOrEqual(t.d, -1e-3, "\(f.name) az \(az) el \(el)")
+                }
+            }
+        }
+    }
+
+    func testTransformFollowsTheProjectedFace() {
+        let cam = orbit(azimuth: 30, elevation: 40)
+        let f = face("Top")
+        let vp = OrientationCube.viewProjection(camera: cam, viewSize: viewSize)
+        func screen(_ p: SIMD3<Float>) -> CGPoint {
+            let clip = vp * SIMD4(p.x, p.y, p.z, 1)
+            let x = CGFloat(clip.x / clip.w * 0.5 + 0.5) * viewSize.width
+            let y = CGFloat(1 - (clip.y / clip.w * 0.5 + 0.5)) * viewSize.height
+            return CGPoint(x: x, y: y)
+        }
+        let centre: SIMD3<Float> = f.normal
+        let right: SIMD3<Float> = simd_cross(f.up, f.normal)
+        let p0 = screen(centre)
+        let p1 = screen(centre + right * 0.5)
+        let dx: CGFloat = p1.x - p0.x
+        let dy: CGFloat = p1.y - p0.y
+        let v = CGPoint(x: 1, y: 0).applying(transform("Top", cam))
+        let len: CGFloat = (dx * dx + dy * dy).squareRoot()
+        let vlen: CGFloat = (v.x * v.x + v.y * v.y).squareRoot()
+        let cross: CGFloat = (v.x * dy - v.y * dx) / (len * vlen)
+        let dot: CGFloat = (v.x * dx + v.y * dy) / (len * vlen)
+        XCTAssertEqual(cross, 0, accuracy: 1e-3)
+        XCTAssertGreaterThan(dot, 0)
+    }
+
+    func testTopSeenFromBehindIsTurnedToReadUpright() {
+        let cam = orbit(azimuth: 180, elevation: 90)
+        let f = face("Top")
+        let view = cam.viewMatrix
+        let camRight = SIMD3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
+        let camUp = SIMD3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
+        let right: SIMD3<Float> = simd_cross(f.up, f.normal)
+        let rawD: Float = simd_dot(f.up, camUp)
+        XCTAssertLessThan(rawD, 0, "unturned, Top would read upside down here")
+        let t = transform("Top", cam)
+        XCTAssertEqual(t.a, CGFloat(-simd_dot(right, camRight)), accuracy: 1e-4)
+        XCTAssertEqual(t.b, CGFloat(simd_dot(right, camUp)), accuracy: 1e-4)
+        XCTAssertEqual(t.c, CGFloat(simd_dot(f.up, camRight)), accuracy: 1e-4)
+        XCTAssertEqual(t.d, CGFloat(-rawD), accuracy: 1e-4)
+        assertIdentity(t, "Top from behind reads upright")
+    }
+
+    func testFaceLabelFitsInsideTheFlatFace() {
+        let units: Float = 2 * OrientationCube.halfExtent * (1 - OrientationCube.bevel)
+        let scale: CGFloat = OrientationCube.sizePoints / 2 / CGFloat(OrientationCube.orthoHalfExtent)
+        let flat: CGFloat = CGFloat(units) * scale
+        XCTAssertLessThan(OrientationCube.faceLabelWidth, flat)
+        XCTAssertGreaterThan(OrientationCube.faceLabelWidth, 30)
     }
 
     // MARK: Degenerate input
@@ -124,4 +243,85 @@ final class OrientationCubeLabelTests: XCTestCase {
 
 private extension CGRect {
     var center: CGPoint { CGPoint(x: midX, y: midY) }
+}
+
+// MARK: Light and dark palettes
+
+final class OrientationCubePaletteTests: XCTestCase {
+
+    private func luminance(_ c: SIMD3<Float>) -> Float {
+        func lin(_ v: Float) -> Float { v <= 0.03928 ? v / 12.92 : powf((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(c.x) + 0.7152 * lin(c.y) + 0.0722 * lin(c.z)
+    }
+
+    private func contrast(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    private let lamberts: [Float] = stride(from: 0, through: 1, by: 0.1).map { Float($0) }
+
+    func testDarkPaletteKeepsTodaysValues() {
+        let p = OrientationCubePalette.palette(dark: true)
+        XCTAssertEqual(p.face, SIMD3(0.24, 0.245, 0.255))
+        XCTAssertEqual(p.bevel, SIMD3(0.33, 0.335, 0.345))
+        XCTAssertEqual(p.ambient, 0.72)
+        XCTAssertEqual(p.diffuse, 0.45)
+        XCTAssertEqual(p.outline, SIMD4(0.10, 0.105, 0.11, 1))
+        let s = p.shade(.face, lambert: 0.5)
+        XCTAssertEqual(s.x, 0.24 * (0.72 + 0.45 * 0.5), accuracy: 1e-6)
+        XCTAssertEqual(s.w, 1)
+        XCTAssertEqual(p.shade(.edge, lambert: 0.5).x, 0.33 * (0.72 + 0.45 * 0.5), accuracy: 1e-6)
+        XCTAssertEqual(p.shade(.corner, lambert: 0.5), p.shade(.edge, lambert: 0.5))
+    }
+
+    func testLightCubeIsLightAndDarkCubeIsDark() {
+        let light = OrientationCubePalette.palette(dark: false)
+        let dark = OrientationCubePalette.palette(dark: true)
+        for l in lamberts {
+            for kind: OrientationCubeRenderer.Facet.Kind in [.face, .edge, .corner] {
+                let ls = light.shade(kind, lambert: l)
+                let ds = dark.shade(kind, lambert: l)
+                // Every sRGB channel light (>= 0.6) or dark (<= 0.45).
+                XCTAssertGreaterThanOrEqual(min(ls.x, ls.y, ls.z), 0.6, "lambert: \(l)")
+                XCTAssertLessThanOrEqual(max(ds.x, ds.y, ds.z), 0.45, "lambert: \(l)")
+                XCTAssertLessThanOrEqual(ls.x, 1)
+            }
+        }
+    }
+
+    func testLabelInkContrastsWithShadedFace() {
+        for dark in [true, false] {
+            let p = OrientationCubePalette.palette(dark: dark)
+            for l in lamberts {
+                for kind: OrientationCubeRenderer.Facet.Kind in [.face, .edge] {
+                    let s = p.shade(kind, lambert: l)
+                    let bg = SIMD3(s.x, s.y, s.z)
+                    // Dark ink is drawn at 0.92 opacity over the facet.
+                    let alpha: Float = dark ? 0.92 : 1
+                    let ink = p.labelInk * alpha + bg * (1 - alpha)
+                    XCTAssertGreaterThanOrEqual(contrast(ink, bg), 4.5, "dark: \(dark) lambert: \(l)")
+                }
+            }
+        }
+    }
+
+    func testLightFacesStayBrighterThanTheCanvasAndTheBevels() {
+        let p = OrientationCubePalette.palette(dark: false)
+        let canvas = Renderer.viewportBackground(dark: false).bottom
+        for l in lamberts {
+            let face = p.shade(.face, lambert: l), bevel = p.shade(.edge, lambert: l)
+            XCTAssertGreaterThan(face.x, canvas.x, "lambert: \(l)")
+            XCTAssertGreaterThan(face.x, bevel.x + 0.1, "lambert: \(l)")
+        }
+    }
+
+    func testLightAxisLettersContrastWithBackground() {
+        // The darker end of the canvas gradient: the harder one to read on.
+        let bottom = Renderer.viewportBackground(dark: false).bottom
+        let bg = SIMD3(bottom.x, bottom.y, bottom.z)
+        for c in OrientationCubePalette.palette(dark: false).axisLetters {
+            XCTAssertGreaterThanOrEqual(contrast(c, bg), 4.5, "\(c)")
+        }
+    }
 }

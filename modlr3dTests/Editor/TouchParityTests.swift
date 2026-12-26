@@ -43,14 +43,92 @@ final class TouchParityTests: XCTestCase {
         XCTAssertEqual(pose.azimuth, 0, accuracy: 1e-3)
     }
 
-    func testChamferedCubeHasTwentySixFacets() {
-        let facets = OrientationCubeRenderer.facetPolygons()
+    private var cubeInner: Float { OrientationCube.halfExtent * (1 - OrientationCube.bevel) }
+    private var cubeRadius: Float { OrientationCube.halfExtent - cubeInner }
+
+    private var cubeVertices: [SIMD3<Float>] {
+        OrientationCubeRenderer.roundedFacets().flatMap(\.triangles)
+    }
+
+    func testRoundedCubeIsTwentySixPartsWithDistinctUnitNormals() {
+        let facets = OrientationCubeRenderer.roundedFacets()
         XCTAssertEqual(facets.count, 26)
-        // Every facet is planar and faces outward.
-        for facet in facets {
-            for point in facet.polygon {
-                XCTAssertGreaterThan(simd_dot(point, facet.normal), 0)
+        XCTAssertEqual(facets.filter { $0.kind == .face }.count, 6)
+        XCTAssertEqual(facets.filter { $0.kind == .edge }.count, 12)
+        XCTAssertEqual(facets.filter { $0.kind == .corner }.count, 8)
+        for (i, f) in facets.enumerated() {
+            XCTAssertEqual(simd_length(f.normal), 1, accuracy: 1e-5)
+            XCTAssertGreaterThan(f.triangles.count, 0)
+            XCTAssertEqual(f.triangles.count % 3, 0)
+            for g in facets[(i + 1)...] {
+                XCTAssertGreaterThan(simd_distance(f.normal, g.normal), 1e-3)
             }
+        }
+    }
+
+    func testRoundedCubeVerticesLieOnTheFillets() {
+        let h = OrientationCube.halfExtent, inner = cubeInner, r = cubeRadius
+        for p in cubeVertices {
+            let c = simd_clamp(p, SIMD3(repeating: -inner), SIMD3(repeating: inner))
+            XCTAssertEqual(simd_distance(p, c), r, accuracy: 1e-4)
+            XCTAssertLessThanOrEqual(simd_reduce_max(simd_abs(p)), h + 1e-4)
+        }
+    }
+
+    func testRoundedCubeFacesAreFlatOutToTheHalfExtent() {
+        let h = OrientationCube.halfExtent, inner = cubeInner
+        for face in OrientationCubeRenderer.roundedFacets() where face.kind == .face {
+            let axis = (0..<3).first { abs(face.normal[$0]) > 0.5 }!
+            let sign: Float = face.normal[axis] < 0 ? -1 : 1
+            for p in face.triangles {
+                XCTAssertEqual(p[axis], sign * h, accuracy: 1e-5)
+            }
+            // The four corners of the flat square at ±inner are all there.
+            for du: Float in [-1, 1] {
+                for dv: Float in [-1, 1] {
+                    var target = SIMD3<Float>.zero
+                    target[axis] = sign * h
+                    target[(axis + 1) % 3] = du * inner
+                    target[(axis + 2) % 3] = dv * inner
+                    XCTAssertTrue(face.triangles.contains { simd_distance($0, target) < 1e-4 },
+                                  "axis \(axis) sign \(sign)")
+                }
+            }
+        }
+    }
+
+    func testRoundedCubeCornersAreRounded() {
+        let farthest = cubeVertices.map(simd_length).max() ?? 0
+        XCTAssertLessThan(farthest, sqrt(3) * OrientationCube.halfExtent - 0.1)
+    }
+
+    func testRoundedCubeTrianglesFaceOutward() {
+        var checked = 0
+        for facet in OrientationCubeRenderer.roundedFacets() {
+            let t = facet.triangles
+            for k in stride(from: 0, to: t.count, by: 3) {
+                let geometric = simd_cross(t[k + 1] - t[k], t[k + 2] - t[k])
+                guard simd_length(geometric) > 1e-8 else { continue }
+                XCTAssertGreaterThan(simd_dot(geometric, facet.normal), 0, "\(facet.kind) \(facet.normal)")
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 0)
+    }
+
+    func testOutlinesLieOnTheRoundedSurface() {
+        let inner = cubeInner, r = cubeRadius
+        for p in OrientationCubeRenderer.outlineSegments() {
+            let c = simd_clamp(p, SIMD3(repeating: -inner), SIMD3(repeating: inner))
+            XCTAssertEqual(simd_distance(p, c), r, accuracy: 1e-4)
+        }
+    }
+
+    func testOutlinesAreFaceSquaresAndCornerArcs() {
+        for segments in [1, 6] {
+            let lines = OrientationCubeRenderer.outlineSegments(segments: segments)
+            XCTAssertEqual(lines.count % 2, 0)
+            XCTAssertEqual(lines.count, 2 * (6 * 4 + 8 * 3 * 2 * segments))
         }
     }
 

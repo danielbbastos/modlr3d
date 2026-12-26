@@ -6,9 +6,10 @@
 //  itself is Metal; the names ride above it as SwiftUI text, which keeps them
 //  crisp at any size and avoids a glyph atlas in the render pass for six words.
 //
-//  Only faces turned toward the camera are named, fading out as they rotate
-//  away — the cube stays readable instead of becoming a wall of text, and every
-//  visible name is a face you can actually tap to snap to.
+//  Each name looks printed on its face: it rotates, foreshortens and skews with
+//  the face (`FaceLabel.transform`), and is only ever turned 180° within the
+//  face when it would otherwise read upside down. Faces nearly edge-on fade out,
+//  so every visible name is a face you can actually tap to snap to.
 //
 
 import SwiftUI
@@ -16,23 +17,50 @@ import SwiftUI
 struct OrientationCubeLabels: View {
     @Bindable var viewModel: EditorViewModel
 
-    static func axisColor(_ name: String) -> Color {
-        switch name {
-        case "X": Color(red: 0.92, green: 0.36, blue: 0.36)
-        case "Y": Color(red: 0.36, green: 0.78, blue: 0.40)
-        default: Color(red: 0.35, green: 0.55, blue: 0.98)
+    static func axisColor(_ name: String, dark: Bool) -> Color {
+        let letters = OrientationCubePalette.palette(dark: dark).axisLetters
+        let c = switch name {
+        case "X": letters[0]
+        case "Y": letters[1]
+        default: letters[2]
         }
+        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
+    }
+
+    /// Face-name ink: white at 0.92 on the dark cube, dark ink on the light one.
+    static func labelColor(dark: Bool) -> Color {
+        let c = OrientationCubePalette.palette(dark: dark).labelInk
+        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
+            .opacity(dark ? 0.92 : 1)
+    }
+
+    static let faceLabelHeight: CGFloat = 16
+
+    /// `transform` applied about the centre of a face name's frame.
+    static func aboutCentre(_ transform: CGAffineTransform, width: CGFloat) -> CGAffineTransform {
+        let cx: CGFloat = width / 2
+        let cy: CGFloat = faceLabelHeight / 2
+        return CGAffineTransform(translationX: -cx, y: -cy)
+            .concatenating(transform)
+            .concatenating(CGAffineTransform(translationX: cx, y: cy))
     }
 
     var body: some View {
         // Re-project as the camera turns.
         let _ = viewModel.cameraEpoch
+        let dark = viewModel.darkCanvas
+        let width = OrientationCube.faceLabelWidth
         ZStack(alignment: .topLeading) {
             ForEach(viewModel.cameraControl?.orientationCubeLabels() ?? []) { label in
+                // Ink on the face: no shadow, and the face's own projection
+                // applied about the frame's centre.
                 Text(label.title)
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .shadow(color: .black.opacity(0.5), radius: 0.5)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(Self.labelColor(dark: dark))
+                    .frame(width: width, height: Self.faceLabelHeight)
+                    .transformEffect(Self.aboutCentre(label.transform, width: width))
                     .opacity(label.opacity)
                     .position(label.point)
             }
@@ -40,7 +68,7 @@ struct OrientationCubeLabels: View {
             ForEach(viewModel.cameraControl?.orientationCubeAxisLabels() ?? []) { label in
                 Text(label.name)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Self.axisColor(label.name))
+                    .foregroundStyle(Self.axisColor(label.name, dark: dark))
                     .opacity(label.opacity)
                     .position(label.point)
             }

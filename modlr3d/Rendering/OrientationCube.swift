@@ -6,7 +6,7 @@
 //  drawn in the overlay pass. Tapping a face or corner snaps the turntable
 //  camera to that orientation. Layout + hit math live in OrientationCube
 //  (shared by rendering and tap routing); OrientationCubeRenderer draws it
-//  with the gizmo's unlit pipeline.
+//  as 26 flat-shaded rounded parts with thin outlines.
 //
 
 import Foundation
@@ -26,7 +26,7 @@ nonisolated enum OrientationCube {
     static let halfExtent: Float = 1
     static let orthoHalfExtent: Float = 1.75
 
-    /// Width of the chamfer drawn along every edge and corner, as a fraction
+    /// Radius of the fillet rounding every edge and corner, as a fraction
     /// of the half extent. A hit whose |coordinate| on a second axis is past
     /// `1 - bevel` lies on that axis's edge bevel; on all three, a corner.
     static let bevel: Float = 0.3
@@ -69,25 +69,64 @@ nonisolated enum OrientationCube {
         /// Fades as the face turns away, so only the faces you could actually
         /// tap are named and the cube does not turn into a wall of text.
         var opacity: Double
+        /// Linear map (tx = ty = 0) from label points (x right, y down, at
+        /// natural size head-on) to screen points, so a face name is drawn as
+        /// if printed on its face. Identity for the tripod letters.
+        var transform: CGAffineTransform = .identity
     }
 
-    /// Outward normal of each named face. Derived from `StandardView`: azimuth
-    /// 0 / elevation 0 puts the eye on +Z, which is Front.
-    static let faceNormals: [(name: String, normal: SIMD3<Float>)] = [
-        (StandardView.front.rawValue, SIMD3(0, 0, 1)),
-        (StandardView.back.rawValue, SIMD3(0, 0, -1)),
-        (StandardView.right.rawValue, SIMD3(1, 0, 0)),
-        (StandardView.left.rawValue, SIMD3(-1, 0, 0)),
-        (StandardView.top.rawValue, SIMD3(0, 1, 0)),
-        (StandardView.bottom.rawValue, SIMD3(0, -1, 0)),
+    /// Outward normal of each named face, and the up direction of its name
+    /// within the face (text right = cross(up, normal)). Derived from
+    /// `StandardView`: azimuth 0 / elevation 0 puts the eye on +Z, which is
+    /// Front. Top and Bottom read upright from the Front side.
+    static let faceNormals: [(name: String, normal: SIMD3<Float>, up: SIMD3<Float>)] = [
+        (StandardView.front.rawValue, SIMD3(0, 0, 1), SIMD3(0, 1, 0)),
+        (StandardView.back.rawValue, SIMD3(0, 0, -1), SIMD3(0, 1, 0)),
+        (StandardView.right.rawValue, SIMD3(1, 0, 0), SIMD3(0, 1, 0)),
+        (StandardView.left.rawValue, SIMD3(-1, 0, 0), SIMD3(0, 1, 0)),
+        (StandardView.top.rawValue, SIMD3(0, 1, 0), SIMD3(0, 0, -1)),
+        (StandardView.bottom.rawValue, SIMD3(0, -1, 0), SIMD3(0, 0, 1)),
     ]
 
     /// A face must be turned at least this far toward the camera to be named.
-    /// Geometrically a face is visible whenever this is above 0, but the last
-    /// few degrees are too foreshortened to read; 0.25 (~75° off head-on) keeps
-    /// every face you could sensibly tap — including the shallow Top face of
-    /// the default isometric, whose facing is only 0.43 — and drops the rest.
-    static let labelMinFacing: Float = 0.25
+    /// Names are foreshortened with their face, like ink printed on it, so
+    /// they stay fully opaque across most of the range and only fade where the
+    /// face is so edge-on that its squashed name would be an unreadable smear:
+    /// a smoothstep that ends just under the 0.43 facing of the default
+    /// isometric's Top.
+    static let labelMinFacing: Float = 0.2
+    static let labelFullFacing: Float = 0.42
+
+    /// The width of a face name's frame, in points: the flat square's width
+    /// on screen when seen head-on, with a 10% margin.
+    static var faceLabelWidth: CGFloat {
+        let flat = CGFloat(2 * halfExtent * (1 - bevel))
+        let pointsPerUnit: CGFloat = sizePoints / 2 / CGFloat(orthoHalfExtent)
+        return flat * pointsPerUnit * 0.9
+    }
+
+    /// The linear map that draws a face name as if printed on its face: label
+    /// x (right) follows cross(up, normal), label y (down) follows -up, both
+    /// projected orthographically onto the screen. When the name's up would
+    /// point down the screen it is turned 180° within the face instead, so it
+    /// never reads upside down; it is never mirrored.
+    static func labelTransform(
+        up: SIMD3<Float>, normal: SIMD3<Float>, camera: TurntableCamera
+    ) -> CGAffineTransform {
+        let view = camera.viewMatrix
+        let camRight = SIMD3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
+        let camUp = SIMD3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
+        let right: SIMD3<Float> = simd_cross(up, normal)
+        var a: Float = simd_dot(right, camRight)
+        var b: Float = -simd_dot(right, camUp)
+        var c: Float = -simd_dot(up, camRight)
+        var d: Float = simd_dot(up, camUp)
+        if d < -1e-4 {
+            a = -a; b = -b; c = -c; d = -d
+        }
+        return CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c),
+                                 d: CGFloat(d), tx: 0, ty: 0)
+    }
 
     /// Named faces currently turned toward the camera, in screen points.
     ///
@@ -103,9 +142,8 @@ nonisolated enum OrientationCube {
         return faceNormals.compactMap { face in
             let facing = simd_dot(face.normal, eye)
             guard facing > labelMinFacing else { return nil }
-            // Sit slightly proud of the surface so the label is never buried
-            // in the face colour at a grazing angle.
-            let centre = face.normal * (halfExtent * 1.02)
+            // On the surface: the name is printed on the face.
+            let centre = face.normal * halfExtent
             let clip = vp * SIMD4(centre.x, centre.y, centre.z, 1)
             guard abs(clip.w) > 1e-6 else { return nil }
             let ndc = SIMD3(clip.x, clip.y, clip.z) / clip.w
@@ -113,10 +151,14 @@ nonisolated enum OrientationCube {
                 x: CGFloat(ndc.x * 0.5 + 0.5) * viewSize.width,
                 y: CGFloat(1 - (ndc.y * 0.5 + 0.5)) * viewSize.height
             )
-            // Ramp from just-visible to fully opaque across the usable range.
-            let t = (facing - labelMinFacing) / (1 - labelMinFacing)
-            return FaceLabel(name: face.name, point: point,
-                             opacity: Double(min(max(t * 1.6, 0.25), 1)))
+            // Smoothstep from invisible at labelMinFacing to opaque at
+            // labelFullFacing.
+            let span: Float = labelFullFacing - labelMinFacing
+            let t: Float = min(max((facing - labelMinFacing) / span, 0), 1)
+            let fade: Float = t * t * (3 - 2 * t)
+            return FaceLabel(name: face.name, point: point, opacity: Double(fade),
+                             transform: labelTransform(up: face.up, normal: face.normal,
+                                                       camera: camera))
         }
     }
 
@@ -265,99 +307,236 @@ nonisolated enum OrientationCube {
     }
 }
 
-/// Draws the orientation cube in the overlay pass, reusing the gizmo's
-/// unlit-color pipeline: a dark chamfered cube (6 faces, 12 edge bevels,
-/// 8 corner facets — each a tap target), shaded per facet against a light
-/// fixed to the camera so it reads as solid, dark facet outlines, and the
-/// X/Y/Z tripod in the axis colours.
-final class OrientationCubeRenderer {
-    struct Facet {
-        let vertexRange: Range<Int>
-        let normal: SIMD3<Float>
-        let kind: Kind
-        enum Kind { case face, edge, corner }
+/// The orientation cube's colours for one canvas appearance: the cube body,
+/// its rounded edges, and the ink of the labels drawn over it. Pure values,
+/// so tests can check contrast.
+nonisolated struct OrientationCubePalette: Equatable, Sendable {
+    var face: SIMD3<Float>
+    var bevel: SIMD3<Float>
+    var ambient: Float
+    var diffuse: Float
+    /// Face-name text colour.
+    var labelInk: SIMD3<Float>
+    /// Tripod letter colours, X / Y / Z.
+    var axisLetters: [SIMD3<Float>]
+
+    /// Outline colour drawn around each flat face and each spherical corner.
+    var outline: SIMD4<Float>
+
+    /// A part's lit colour: the face colour on a flat face, the bevel colour
+    /// on an edge fillet or a corner, times (ambient + diffuse * lambert),
+    /// clamped.
+    func shade(_ kind: OrientationCubeRenderer.Facet.Kind, lambert: Float) -> SIMD4<Float> {
+        let base = kind == .face ? face : bevel
+        let c = simd_min(base * (ambient + diffuse * lambert), SIMD3(repeating: 1))
+        return SIMD4(c, 1)
     }
 
-    private var vertexBuffer: MTLBuffer?
+    /// The light canvas is a mid grey (about 0.8), so the light cube's faces
+    /// stay brighter than it at any angle and its bevels frame them darker.
+    static func palette(dark: Bool) -> Self {
+        dark
+            ? Self(face: SIMD3(0.24, 0.245, 0.255), bevel: SIMD3(0.33, 0.335, 0.345),
+                   ambient: 0.72, diffuse: 0.45,
+                   labelInk: SIMD3(repeating: 1),
+                   axisLetters: [SIMD3(0.92, 0.36, 0.36), SIMD3(0.36, 0.78, 0.40), SIMD3(0.35, 0.55, 0.98)],
+                   outline: SIMD4(0.10, 0.105, 0.11, 1))
+            : Self(face: SIMD3(0.915, 0.92, 0.935), bevel: SIMD3(0.74, 0.76, 0.80),
+                   ambient: 0.90, diffuse: 0.10,
+                   labelInk: SIMD3(0.16, 0.17, 0.20),
+                   axisLetters: [SIMD3(0.68, 0.12, 0.12), SIMD3(0.08, 0.40, 0.15), SIMD3(0.12, 0.30, 0.78)],
+                   outline: SIMD4(0.47, 0.50, 0.55, 1))
+    }
+}
+
+
+/// Draws the orientation cube in the overlay pass: a cube with filleted
+/// edges and spherical corners, split into 26 parts (6 faces, 12 edge
+/// fillets, 8 corners — each a tap target). Every part is shaded in one flat
+/// colour against a light fixed to the camera, so the boundaries stay crisp;
+/// thin outlines trace the flat faces and the corner patches; then the X/Y/Z
+/// tripod in the axis colours. Light or dark with the canvas.
+final class OrientationCubeRenderer {
+    nonisolated struct Facet: Sendable {
+        nonisolated enum Kind: Sendable, Equatable { case face, edge, corner }
+        var vertexRange: Range<Int>
+        var normal: SIMD3<Float>
+        var kind: Kind
+    }
+
     private var facets: [Facet] = []
+    private var vertexBuffer: MTLBuffer?
     private var edgeBuffer: MTLBuffer?
     private var edgeVertexCount = 0
     private var tripodBuffer: MTLBuffer?
 
-    private static let faceColor = SIMD3<Float>(0.24, 0.245, 0.255)
-    private static let bevelColor = SIMD3<Float>(0.33, 0.335, 0.345)
-    private static let outlineColor = SIMD4<Float>(0.10, 0.105, 0.11, 1)
     static let axisColors: [SIMD4<Float>] = [
         SIMD4(0.85, 0.30, 0.30, 1), SIMD4(0.30, 0.70, 0.35, 1), SIMD4(0.25, 0.45, 0.90, 1),
     ]
 
-    /// The chamfered cube's facets as triangle fans (convex polygons), with
-    /// their outward normals. Pure, so tests can count them.
-    static func facetPolygons() -> [(polygon: [SIMD3<Float>], normal: SIMD3<Float>, kind: Facet.Kind)] {
-        let h = OrientationCube.halfExtent
-        let i = h * (1 - OrientationCube.bevel)
-        var out: [([SIMD3<Float>], SIMD3<Float>, Facet.Kind)] = []
-        func vec(_ axis: Int, _ a: Float, _ b: Int, _ bv: Float, _ c: Int, _ cv: Float) -> SIMD3<Float> {
-            var v = SIMD3<Float>.zero
-            v[axis] = a; v[b] = bv; v[c] = cv
-            return v
+    /// Grid coordinates along one in-plane axis of a cube face:
+    /// -(inner + r tan t), t 45° → 0, then +(inner + r tan t), t 0 → 45°.
+    /// Cells 0..<n are the negative fillet span, cell n the flat middle,
+    /// cells n+1... the positive fillet span.
+    nonisolated private static func gridCoords(segments n: Int, inner: Float, r: Float) -> [Float] {
+        var coords: [Float] = []
+        for k in 0...n {
+            let t = Float.pi / 4 * Float(n - k) / Float(n)
+            coords.append(-(inner + r * tan(t)))
         }
-        // Faces: inset squares.
+        for k in 0...n {
+            let t = Float.pi / 4 * Float(k) / Float(n)
+            coords.append(inner + r * tan(t))
+        }
+        return coords
+    }
+
+    /// The rounded cube as 26 triangle lists, one per part, each wound
+    /// counter-clockwise seen from outside. Each cube face is a grid whose
+    /// flat middle span runs between ±inner and whose outer rows wrap round
+    /// the fillet of radius r = halfExtent * bevel; a grid point p is pushed
+    /// onto the surface as c + r * normalize(p - c), c = clamp(p, -inner, inner).
+    /// A cell's part is keyed by its sign vector (the face's axis sign plus
+    /// the sign of each outer span it lies in), so the two halves of a
+    /// fillet, built from neighbouring faces, land in one part; the part's
+    /// normal is that sign vector normalised. Faces, then edges, then
+    /// corners, each in first-built order. Pure, so tests can check it.
+    nonisolated static func roundedFacets(
+        segments: Int = 6
+    ) -> [(triangles: [SIMD3<Float>], normal: SIMD3<Float>, kind: Facet.Kind)] {
+        let h = OrientationCube.halfExtent
+        let inner = h * (1 - OrientationCube.bevel)
+        let r = h - inner
+        let n = max(1, segments)
+        let coords = gridCoords(segments: n, inner: inner, r: r)
+
+        func surface(_ p: SIMD3<Float>) -> SIMD3<Float> {
+            let c = simd_clamp(p, SIMD3(repeating: -inner), SIMD3(repeating: inner))
+            let d = p - c
+            let len = simd_length(d)
+            return len > 1e-7 ? c + r * (d / len) : c
+        }
+        func spanSign(_ cell: Int) -> Int32 { cell < n ? -1 : (cell > n ? 1 : 0) }
+
+        var order: [SIMD3<Int32>] = []
+        var parts: [SIMD3<Int32>: [SIMD3<Float>]] = [:]
         for axis in 0..<3 {
             let b = (axis + 1) % 3, c = (axis + 2) % 3
             for sign: Float in [-1, 1] {
-                var n = SIMD3<Float>.zero; n[axis] = sign
-                out.append(([
-                    vec(axis, sign * h, b, -i, c, -i), vec(axis, sign * h, b, i, c, -i),
-                    vec(axis, sign * h, b, i, c, i), vec(axis, sign * h, b, -i, c, i),
-                ], n, .face))
-            }
-        }
-        // Edges: between face `a` (sign sa) and face `b` (sign sb), along `k`.
-        for k in 0..<3 {
-            let a = (k + 1) % 3, b = (k + 2) % 3
-            for sa: Float in [-1, 1] {
-                for sb: Float in [-1, 1] {
-                    var n = SIMD3<Float>.zero; n[a] = sa; n[b] = sb
-                    out.append(([
-                        vec(a, sa * h, b, sb * i, k, -i), vec(a, sa * h, b, sb * i, k, i),
-                        vec(a, sa * i, b, sb * h, k, i), vec(a, sa * i, b, sb * h, k, -i),
-                    ], simd_normalize(n), .edge))
+                func vertex(_ i: Int, _ j: Int) -> SIMD3<Float> {
+                    var p = SIMD3<Float>.zero
+                    p[axis] = sign * h
+                    p[b] = coords[i]
+                    p[c] = coords[j]
+                    return surface(p)
+                }
+                for i in 0..<(coords.count - 1) {
+                    for j in 0..<(coords.count - 1) {
+                        var key = SIMD3<Int32>.zero
+                        key[axis] = sign > 0 ? 1 : -1
+                        key[b] = spanSign(i)
+                        key[c] = spanSign(j)
+                        let v00 = vertex(i, j), v10 = vertex(i + 1, j)
+                        let v11 = vertex(i + 1, j + 1), v01 = vertex(i, j + 1)
+                        // e_b × e_c = e_axis: (00, 10, 11) is CCW seen from +axis.
+                        let tris = sign > 0
+                            ? [v00, v10, v11, v00, v11, v01]
+                            : [v00, v11, v10, v00, v01, v11]
+                        if parts[key] == nil { order.append(key) }
+                        parts[key, default: []].append(contentsOf: tris)
+                    }
                 }
             }
         }
-        // Corners: the triangle cut off each vertex.
+
+        func kind(_ key: SIMD3<Int32>) -> Facet.Kind {
+            switch (key.x != 0 ? 1 : 0) + (key.y != 0 ? 1 : 0) + (key.z != 0 ? 1 : 0) {
+            case 1: return .face
+            case 2: return .edge
+            default: return .corner
+            }
+        }
+        let rank: [Facet.Kind: Int] = [.face: 0, .edge: 1, .corner: 2]
+        let sorted = order.enumerated().sorted { lhs, rhs in
+            let a = rank[kind(lhs.element)]!, b = rank[kind(rhs.element)]!
+            return a != b ? a < b : lhs.offset < rhs.offset
+        }
+        return sorted.map { entry in
+            let key = entry.element
+            return (parts[key]!, simd_normalize(SIMD3<Float>(key)), kind(key))
+        }
+    }
+
+    /// The outlines as a line list: the four sides of each face's flat square
+    /// (at ±halfExtent, corners at ±inner), and for each corner the three
+    /// quarter-circle arcs bounding its spherical patch, centred on the
+    /// corner's (±inner, ±inner, ±inner) with radius r, each running between
+    /// two axis directions. Arcs are sampled at the mesh grid's angles (0 to
+    /// 45° in `segments` steps, mirrored to 90°), so they lie on mesh vertices.
+    nonisolated static func outlineSegments(segments: Int = 6) -> [SIMD3<Float>] {
+        let h = OrientationCube.halfExtent
+        let inner = h * (1 - OrientationCube.bevel)
+        let r = h - inner
+        let n = max(1, segments)
+        var lines: [SIMD3<Float>] = []
+
+        for axis in 0..<3 {
+            let b = (axis + 1) % 3, c = (axis + 2) % 3
+            for sign: Float in [-1, 1] {
+                var square: [SIMD3<Float>] = []
+                for (u, v): (Float, Float) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
+                    var p = SIMD3<Float>.zero
+                    p[axis] = sign * h
+                    p[b] = u * inner
+                    p[c] = v * inner
+                    square.append(p)
+                }
+                for k in 0..<4 { lines.append(contentsOf: [square[k], square[(k + 1) % 4]]) }
+            }
+        }
+
+        // Angles from the first axis: 0 → 45° as on one face's grid, then
+        // mirrored (90° - t) as on the neighbouring face's grid.
+        let step = Float.pi / 4 / Float(n)
+        var angles: [Float] = []
+        for k in 0...n { angles.append(step * Float(k)) }
+        for k in (0..<n).reversed() { angles.append(Float.pi / 2 - step * Float(k)) }
         for sx: Float in [-1, 1] {
             for sy: Float in [-1, 1] {
                 for sz: Float in [-1, 1] {
-                    out.append(([
-                        SIMD3(sx * h, sy * i, sz * i), SIMD3(sx * i, sy * h, sz * i), SIMD3(sx * i, sy * i, sz * h),
-                    ], simd_normalize(SIMD3(sx, sy, sz)), .corner))
+                    let signs = SIMD3(sx, sy, sz)
+                    let centre = signs * inner
+                    for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                        var ea = SIMD3<Float>.zero, eb = SIMD3<Float>.zero
+                        ea[a] = signs[a]
+                        eb[b] = signs[b]
+                        let points = angles.map { angle -> SIMD3<Float> in
+                            let direction: SIMD3<Float> = ea * cos(angle) + eb * sin(angle)
+                            return centre + direction * r
+                        }
+                        for k in 0..<(points.count - 1) {
+                            lines.append(contentsOf: [points[k], points[k + 1]])
+                        }
+                    }
                 }
             }
         }
-        return out
+        return lines
     }
 
     func prepare(device: MTLDevice) {
         guard vertexBuffer == nil else { return }
         var vertices: [SIMD3<Float>] = []
-        var lines: [SIMD3<Float>] = []
         var built: [Facet] = []
-        for (polygon, normal, kind) in Self.facetPolygons() {
+        for part in Self.roundedFacets() {
             let start = vertices.count
-            for k in 1..<(polygon.count - 1) {
-                vertices.append(contentsOf: [polygon[0], polygon[k], polygon[k + 1]])
-            }
-            built.append(Facet(vertexRange: start..<vertices.count, normal: normal, kind: kind))
-            // Outline just proud of the surface so it wins the depth test.
-            for k in 0..<polygon.count {
-                let a = polygon[k], b = polygon[(k + 1) % polygon.count]
-                lines.append(contentsOf: [a * 1.004, b * 1.004])
-            }
+            vertices.append(contentsOf: part.triangles)
+            built.append(Facet(vertexRange: start..<vertices.count, normal: part.normal, kind: part.kind))
         }
         facets = built
         vertexBuffer = Self.buffer(device, vertices)
+        // Outline just proud of the surface so it wins the depth test.
+        let lines = Self.outlineSegments().map { $0 * 1.004 }
         edgeVertexCount = lines.count
         edgeBuffer = Self.buffer(device, lines)
         let o = OrientationCube.tripodOrigin
@@ -390,8 +569,10 @@ final class OrientationCubeRenderer {
         encoder: MTLRenderCommandEncoder,
         pipelines: PipelineStore,
         camera: TurntableCamera,
-        viewSize: CGSize
+        viewSize: CGSize,
+        dark: Bool
     ) {
+        let palette = OrientationCubePalette.palette(dark: dark)
         guard let vertexBuffer, let edgeBuffer, let tripodBuffer,
               viewSize.width > 0, viewSize.height > 0
         else { return }
@@ -408,15 +589,13 @@ final class OrientationCubeRenderer {
         encoder.setVertexBuffer(vertexBuffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
 
         // A key light fixed to the camera (up-left, toward the viewer), so
-        // whichever facets face the user stay lit as the cube turns.
+        // whichever parts face the user stay lit as the cube turns.
         let view = OrientationCube.rotationView(of: camera)
         let light = simd_normalize(SIMD3<Float>(-0.35, 0.55, 1))
         for facet in facets {
             let n4 = view * SIMD4(facet.normal, 0)
             let lambert = max(0, simd_dot(SIMD3(n4.x, n4.y, n4.z), light))
-            let base = facet.kind == .face ? Self.faceColor : Self.bevelColor
-            let shade = base * (0.72 + 0.45 * lambert)
-            setColor(SIMD4(simd_min(shade, SIMD3(repeating: 1)), 1), encoder: encoder)
+            setColor(palette.shade(facet.kind, lambert: lambert), encoder: encoder)
             encoder.drawPrimitives(
                 type: .triangle,
                 vertexStart: facet.vertexRange.lowerBound,
@@ -424,7 +603,7 @@ final class OrientationCubeRenderer {
             )
         }
 
-        setColor(Self.outlineColor, encoder: encoder)
+        setColor(palette.outline, encoder: encoder)
         encoder.setVertexBuffer(edgeBuffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
         encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: edgeVertexCount)
 
