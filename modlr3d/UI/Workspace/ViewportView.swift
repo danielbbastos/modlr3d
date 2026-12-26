@@ -265,12 +265,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             cameraAnimator?.animate(to: pose, duration: 0.4)
             return
         }
-        // Pattern – Linear: tapping an arrow lights it, changing nothing.
-        if viewModel.isLinearPatternOpen, let index = linearPatternArrow(at: point) {
-            viewModel.activateLinearPatternArrow(index)
-            sceneDidChange()
-            return
-        }
+        if lightLinearPatternArrow(at: point) { return }
         if viewModel.isPickingSymmetryAxis || viewModel.isPickingSketchMirrorAxis, let ray = ray(at: point) {
             viewModel.handle(.tap(ray: ray))
             sceneDidChange()
@@ -435,6 +430,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             viewModel.resetToDefaultView()
             return
         }
+        // Two quick taps on an arrow are still taps on it, not on the empty
+        // space behind it (which would fit the view).
+        if lightLinearPatternArrow(at: point) { return }
         guard let ray = ray(at: point) else { return }
         viewModel.tapInput = input
         defer { viewModel.tapInput = .pointer }
@@ -467,6 +465,15 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             .map { ($0.index, hypot(point.x - $0.point.x, point.y - $0.point.y)) }
             .filter { $0.1 <= Self.pullHandleTouchRadius }
             .min { $0.1 < $1.1 }?.0
+    }
+
+    /// Pattern – Linear: a tap on an arrow lights it, changing nothing else.
+    /// False when the tool is closed or no arrow is under `point`.
+    private func lightLinearPatternArrow(at point: CGPoint) -> Bool {
+        guard viewModel.isLinearPatternOpen, let index = linearPatternArrow(at: point) else { return false }
+        viewModel.activateLinearPatternArrow(index)
+        sceneDidChange()
+        return true
     }
 
     /// The unit screen direction of a pattern direction's axis (not the
