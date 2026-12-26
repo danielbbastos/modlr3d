@@ -57,11 +57,10 @@ extension ReferenceIconScene {
                 .plane(wave(y: -0.06) + wave(y: 1.06).reversed()),
             ])
         case .deleteFace:
-            // The cross's arms run along the face's edges.
-            modify(17, 22, 20.81, [
-                .box(min: P(0, 0, 0), max: P(1, 1, 0.86), reference: .top),
-                .line([P(0.5, 0.2, 0.86), P(0.5, 0.8, 0.86)], width: 2.7),
-                .line([P(0.2, 0.5, 0.86), P(0.8, 0.5, 0.86)], width: 2.7),
+            modify(17, 22, 22, [
+                .box(min: P(0, 0, 0), max: P(1, 1, 1)),
+                .face(upright(x: 1, y: 0...1, z: 0...1), .ink),
+                .badge(P(1, 0, 1.02), radius: 6.2),
             ])
         case .imprintEdge: imprintEdge
         case .union:
@@ -99,19 +98,25 @@ extension ReferenceIconScene {
         ])
     }
 
-    /// A pipe that turns from upright to level, its profile on the near end.
+    /// A pipe lying along an S-shaped path: the path drawn on it, its
+    /// profile on the near end.
     private static var sweep: ReferenceIconScene {
-        let radius = 0.3, bend = 0.62, top = 1.3, end = 1.15
-        let turn = steps(12, from: 0, to: .pi / 2).map { a -> P in
-            P(bend - bend * cos(a), 0.5, bend - bend * sin(a))
+        let radius = 0.27, start = 1.05, end = 0.1, bend = 0.42
+        let away = steps(10, from: 0, to: .pi / 2).map { a -> P in
+            P(bend * sin(a) - 0.1, start - bend * (1 - cos(a)), 0)
         }
-        let cap = steps(36, from: 0, to: 2 * .pi).map { a -> P in
-            P(end, 0.5 + radius * cos(a), radius * sin(a))
+        let back = steps(10, from: 0, to: .pi / 2).map { a -> P in
+            P(2 * bend - 0.1 - bend * cos(a), end + bend * (1 - sin(a)), 0)
         }
-        return modify(14.86, 21.83, 22.76, [
-            .tube([P(0, 0.5, top)] + turn + [P(end, 0.5, 0)], radius: radius),
-            .face(circle(radius, top, x: 0), .top),
-            .face(cap, .ink),
+        func cap(x: Double, y: Double) -> [P] {
+            steps(36, from: 0, to: 2 * .pi).map { a -> P in P(x, y + radius * cos(a), radius * sin(a)) }
+        }
+        let path = [P(-0.5, start, 0)] + away + back
+        return modify(12.28, 23.86, 16.01, [
+            .tube(path + [P(1.3, end, 0)], radius: radius),
+            .face(cap(x: -0.5, y: start), .left, gap: 0),
+            .line(path, width: 1.9),
+            .face(cap(x: 1.3, y: end), .ink),
         ])
     }
 
