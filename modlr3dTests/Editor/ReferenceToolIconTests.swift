@@ -1,7 +1,7 @@
 import XCTest
 @testable import modlr3d
 
-/// The Reference column's glyphs and labels.
+/// The Reference and Modify columns' glyphs, and the Reference labels.
 @MainActor
 final class ReferenceToolIconTests: XCTestCase {
     /// Every corner a scene draws, in the 44×44 glyph.
@@ -19,7 +19,18 @@ final class ReferenceToolIconTests: XCTestCase {
                     return [CGPoint(x: c.x - rx, y: c.y), CGPoint(x: c.x + rx, y: c.y),
                             CGPoint(x: c.x, y: c.y - rx * 0.577), CGPoint(x: c.x, y: c.y + rx * 0.577)]
                 }
-            case let .plane(points, _): return points.map(scene.project)
+            case let .plane(points, _), let .face(points, _, _), let .line(points, _, _, _):
+                return points.map(scene.project)
+            case let .rim(loops): return loops.joined().map(scene.project)
+            case let .wall(footprint, z):
+                return footprint.flatMap { p in [z.lowerBound, z.upperBound].map {
+                    scene.project(SIMD3(p.x, p.y, $0))
+                } }
+            case let .tube(points, radius):
+                let r = radius * scene.scale * 1.2247
+                return points.map(scene.project).flatMap {
+                    [CGPoint(x: $0.x - r, y: $0.y), CGPoint(x: $0.x + r, y: $0.y)]
+                }
             case let .floor(points), let .edge(points), let .curve(points), let .arc(points), let .guide(points):
                 return points.map(scene.project)
             case let .axis(a, b, _), let .arrow(a, b): return [a, b].map(scene.project)
@@ -35,8 +46,10 @@ final class ReferenceToolIconTests: XCTestCase {
     func testEveryGlyphStaysInsideItsCell() {
         XCTAssertEqual(ReferenceToolIconKind.all.count,
                        2 + PlaneConstruction.allCases.count + AxisConstruction.allCases.count)
-        for kind in ReferenceToolIconKind.all {
-            let points = corners(ReferenceIconScene.scene(for: kind))
+        let scenes = ReferenceToolIconKind.all.map { ("\($0)", ReferenceIconScene.scene(for: $0)) }
+            + ModifyToolIconKind.allCases.map { ("\($0)", ReferenceIconScene.scene(for: $0)) }
+        for (kind, scene) in scenes {
+            let points = corners(scene)
             XCTAssertFalse(points.isEmpty, "\(kind)")
             for p in points {
                 XCTAssertTrue((1...43).contains(p.x) && (1...43).contains(p.y), "\(kind) reaches \(p)")
