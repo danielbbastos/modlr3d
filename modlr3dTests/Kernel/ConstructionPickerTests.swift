@@ -133,7 +133,7 @@ final class ConstructionPickerTests: XCTestCase {
         XCTAssertNil(pick([hiddenAxis], .allHidden))
     }
 
-    func testOwnSpotMovesAndTrailingPointMoves() {
+    func testOwnSpotMoves() {
         let face = ConstructionSource.bodyFace(BodyID(), triangles: [1], meshRevision: 1)
         let moved: Picker.SlotTap<SIMD3<Double>> = Picker.slotTap(
             slots: [.face], picked: [face], tolerance: 0.1, spotRule: .own,
@@ -143,11 +143,15 @@ final class ConstructionPickerTests: XCTestCase {
             slots: [.face], picked: [face], tolerance: 0.1, spotRule: .own,
             pickedSpots: [.point(SIMD3(0, 0, 0))], spot: { .point($0) }) { _ in (SIMD3(0.05, 0, 0), face) }
         guard case .remove(0) = removed else { return XCTFail("\(removed)") }
+    }
 
-        let trailing: Picker.SlotTap<Int> = Picker.slotTap(
-            slots: [.face, .point], picked: [face, .point(.zero)], tolerance: 0.1, spotRule: .trailingPoint
-        ) { kind in kind == .point ? (1, .point(SIMD3(3, 0, 0))) : (0, face) }
-        guard case .move(1, 1, .point(SIMD3(3, 0, 0), false)) = trailing else { return XCTFail("\(trailing)") }
+    func testTheNearestPointOfACurveIsOnTheSideInView() throws {
+        // A square loop seen edge on: front and back lie in the same place.
+        let loop = [SIMD3<Double>(-5, 0, 5), SIMD3(5, 0, 5), SIMD3(5, 0, -5), SIMD3(-5, 0, -5), SIMD3(-5, 0, 5)]
+        let hit = try XCTUnwrap(Picker.nearest(on: loop, rayOrigin: SIMD3(1, 3, 50), direction: SIMD3(0, 0, -2)))
+        XCTAssertLessThan(simd_length(hit.point - SIMD3(1, 0, 5)), 1e-9)
+        XCTAssertEqual(hit.distance, 3, accuracy: 1e-9)
+        XCTAssertNil(Picker.nearest(on: [], rayOrigin: .zero, direction: SIMD3(0, 0, 1)))
     }
 
     func testSamePlaceSameKindGoesToTheNearerLine() {

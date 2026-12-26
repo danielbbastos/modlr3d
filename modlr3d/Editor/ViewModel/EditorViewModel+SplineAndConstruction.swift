@@ -975,6 +975,7 @@ extension EditorViewModel {
         }
         planePicks = kept.map { planePicks[$0] }
         planePickSources = kept.map { planePickSources[$0] }
+        planeHint = nil
         planePointDrag = nil
         planeAngleDrag = nil
         editingPlaneAngle = false
@@ -1037,71 +1038,39 @@ extension EditorViewModel {
             return
         }
         switch planeConstruction {
-        case .parallelToFaceAtPoint: return handleParallelPlaneTap(ray: ray)
+        case .offset, .midplane: break
+        case .threePoints: return handleThreePointTap(ray: ray)
+        case .onCurveAtPoint: return handleCurvePlaneTap(ray: ray)
+        case .perpendicularToEdgeAtPoint: return handlePerpendicularPlaneTap(ray: ray)
         case .throughEdgeAtAngle: return handleAnglePlaneTap(ray: ray)
-        default: break
+        case .parallelToFaceAtPoint: return handleParallelPlaneTap(ray: ray)
         }
-        let spotRule: ConstructionPicker.SpotRule
-        switch planeConstruction {
-        case .onCurveAtPoint: spotRule = .own
-        case .perpendicularToEdgeAtPoint: spotRule = .trailingPoint
-        default: spotRule = .none
-        }
-        // Only Plane on Curve at Point compares spots by position (points
-        // compare through their sources); a spot on a curve is never snapped.
-        func spot(_ pick: ConstructionPick) -> ConstructionSource? {
-            switch pick {
-            case let .point(p): return .point(p)
-            case let .face(origin, _): return .point(origin)
-            case let .edge(_, _, at): return .point(at)
-            // Where it is now: the position may have been typed since.
-            case let .curve(points, _): return Self.point(along: points, fraction: planeCurveFraction).map { .point($0) }
-            }
-        }
-        func tappedSpot(_ pick: ConstructionPick) -> ConstructionSource? {
-            if case let .curve(_, at) = pick { return .point(at) }
-            return spot(pick)
-        }
-        switch ConstructionPicker.slotTap(
-            slots: planeConstruction.slots, picked: planePickSources,
-            tolerance: constructionPickTolerance, spotRule: spotRule,
-            pickedSpots: planePicks.map(spot), spot: tappedSpot,
-            resolve: { kind in
-                // Midplane sits between the faces' middles, wherever on
-                // them the taps fell.
-                kind == .face
-                    ? self.faceReferenceHit(ray: ray).map { ($0.reference.pick, $0.reference.constructionSource) }
-                    : self.resolveConstructionTap(kind, ray: ray).map { ($0.pick, $0.source) }
-            }
-        ) {
+        // Midplane sits between the faces' middles, wherever on them the
+        // taps fell.
+        applyPlaneSlotTap(ConstructionPicker.slotTap(
+            slots: planeConstruction.slots, picked: planePickSources, tolerance: constructionPickTolerance,
+            resolve: { _ in self.faceReferenceHit(ray: ray).map { ($0.reference.pick, $0.reference.constructionSource) } }))
+    }
+
+    /// Does to the picks what `ConstructionPicker.slotTap` decided.
+    func applyPlaneSlotTap(_ tap: ConstructionPicker.SlotTap<ConstructionPick>) {
+        switch tap {
         case let .move(index, pick, source):
             planePicks[index] = pick
             planePickSources[index] = source
-            if case let .curve(points, at) = pick {
-                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
-            }
         case let .append(pick, source):
             planePicks.append(pick)
             planePickSources.append(source)
-            if case let .curve(points, at) = pick {
-                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
-            }
         case let .restart(pick, source):
             planePicks = [pick]
             planePickSources = [source]
             endPlaneArrowEdit()
-            if case let .curve(points, at) = pick {
-                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
-            }
         case let .remove(index):
             removePlanePicks(at: [index])
             return
         case let .miss(kind):
             // A hint, not an alert: a near miss is part of picking.
-            switch kind {
-            case .point: showNotice(L("Tap a corner, a sketch point, or a surface"))
-            case .face, .edge, .curve, .roundFace: showNotice(kind.prompt)
-            }
+            showNotice(kind.prompt)
             return
         }
         recomputePlanePreview()
@@ -1277,6 +1246,7 @@ extension EditorViewModel {
         // Turning the angle ring: only the plane, not what it hangs on.
         if planeAngleDrag != nil { return }
         appendPlanePointHostTint(into: &scene)
+        appendPlaneHint(into: &scene)
         let blue = SIMD4<Float>(0.16, 0.55, 1.0, 0.72)
         var segments: [SIMD3<Float>] = []
         func addLine(_ points: [SIMD3<Double>]) {

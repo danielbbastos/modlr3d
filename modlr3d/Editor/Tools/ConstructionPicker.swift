@@ -229,6 +229,25 @@ nonisolated enum ConstructionPicker {
         return out
     }
 
+    /// The point on a polyline nearest a ray, and how far apart they are.
+    /// Where the ray passes two parts of it equally closely, the nearer one.
+    static func nearest(on points: [SIMD3<Double>], rayOrigin: SIMD3<Double>, direction: SIMD3<Double>)
+        -> (point: SIMD3<Double>, distance: Double)? {
+        let u = simd_normalize(direction)
+        let slack = ConstructionPlaneKit.length(points) * 1e-6
+        var best: (point: SIMD3<Double>, distance: Double, rayT: Double)?
+        for (a, b) in zip(points, points.dropFirst()) {
+            guard let hit = RevolveAxisPicker.rayDistance(origin: rayOrigin, direction: u, start: a, end: b,
+                                                          bounded: true) else { continue }
+            if let best, hit.distance > best.distance + slack
+                || (hit.distance > best.distance - slack && hit.rayT >= best.rayT) { continue }
+            let v = b - a
+            let s = min(max(simd_dot(rayOrigin + u * hit.rayT - a, v) / simd_dot(v, v), 0), 1)
+            best = (a + v * s, hit.distance, hit.rayT)
+        }
+        return best.map { ($0.point, $0.distance) }
+    }
+
     /// Whether every point of a polyline lies on the line through its ends.
     static func isStraight(_ points: [SIMD3<Double>]) -> Bool {
         guard let start = points.first, let end = points.last, points.count >= 2 else { return false }
@@ -297,9 +316,6 @@ nonisolated enum ConstructionPicker {
         /// One slot whose spot matters (a face at a point, a curve at a
         /// point): the same reference at another spot moves the pick.
         case own
-        /// A reference then a point on it: the same reference at another
-        /// spot moves the point and keeps the reference.
-        case trailingPoint
     }
 
     /// One tap under slot-ordered construction. The tap is read as the
@@ -332,13 +348,6 @@ nonisolated enum ConstructionPicker {
             case .own where slots.count == 1:
                 if let resolved = resolve(slots[0]), let index = pickedIndex(of: resolved.1, kind: slots[0]) {
                     return sameSpot(resolved.0, index) ? .remove(index) : .move(index, resolved.0, resolved.1)
-                }
-            case .trailingPoint where slots.count == 2 && slots[1] == .point:
-                let point = resolve(.point)
-                if let point, let index = pickedIndex(of: point.1, kind: .point) { return .remove(index) }
-                if let point, let reference = resolve(slots[0]),
-                   pickedIndex(of: reference.1, kind: slots[0]) != nil {
-                    return .move(1, point.0, point.1)
                 }
             default:
                 break

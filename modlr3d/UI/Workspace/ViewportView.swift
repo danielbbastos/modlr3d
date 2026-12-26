@@ -685,8 +685,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                 planeOffsetDragActive = true
                 return true
             }
-            // Through Edge at Angle's ring arrow, or Parallel to Face at
-            // Point's dot; any other drag orbits.
+            // Through Edge at Angle's ring arrow, or the dot of a picked
+            // point; any other drag orbits.
             if let handle = viewModel.planeAngleHandleState,
                let grab = RevolveGizmoOverlay.handleScreenPoint(handle, control: self),
                hypot(point.x - grab.x, point.y - grab.y) <= Self.pullHandleTouchRadius,
@@ -695,10 +695,14 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                 planeAngleDragActive = true
                 return true
             }
-            if let dot = viewModel.planePointHandle.flatMap({ worldToScreenPoint($0) }),
-               hypot(point.x - dot.x, point.y - dot.y) <= Self.pointHandleTouchRadius,
-               viewModel.beginPlanePointDrag() {
-                planePointGrab = CGVector(dx: dot.x - point.x, dy: dot.y - point.y)
+            let dots = viewModel.planePointHandles.compactMap { handle in
+                worldToScreenPoint(handle.position).map { (index: handle.index, at: $0) }
+            }
+            if let dot = dots.min(by: {
+                hypot(point.x - $0.at.x, point.y - $0.at.y) < hypot(point.x - $1.at.x, point.y - $1.at.y)
+            }), hypot(point.x - dot.at.x, point.y - dot.at.y) <= Self.pointHandleTouchRadius,
+               viewModel.beginPlanePointDrag(index: dot.index) {
+                planePointGrab = CGVector(dx: dot.at.x - point.x, dy: dot.at.y - point.y)
                 planePointDragActive = true
                 sceneDidChange()
                 return true

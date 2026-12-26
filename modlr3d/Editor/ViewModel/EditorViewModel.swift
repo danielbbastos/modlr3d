@@ -5530,6 +5530,7 @@ final class EditorViewModel {
         let filled: Int
         switch mode {
         case .pickingPlaneReferences:
+            guard planeConstruction.slots.contains(.face) else { return false }
             if planeConstruction.fillsInAnyOrder {
                 if planePicks.isEmpty || planeNextSlot == .face { return true }
                 // The face is picked. Parallel to Face at Point's taps now
@@ -5630,6 +5631,10 @@ final class EditorViewModel {
     var planeReferenceHost: PlanePointHost?
     var planePointHost: PlanePointHost?
 
+    /// Plane Through 3 Points and Perpendicular to Edge at Point: the face,
+    /// edge or curve last tapped or dragged over, with its snap points shown.
+    var planeHint: PlaneHint?
+
     /// The point's drag, while one is on.
     var planePointDrag: PlanePointDrag?
 
@@ -5691,7 +5696,9 @@ final class EditorViewModel {
         }
         switch planeConstruction {
         case .throughEdgeAtAngle: return L("Drag the arrow, or type an angle")
-        case .parallelToFaceAtPoint: return L("Drag the point, or tap a new spot")
+        case .parallelToFaceAtPoint, .onCurveAtPoint, .perpendicularToEdgeAtPoint:
+            return L("Drag the point, or tap a new spot")
+        case .threePoints: return L("Drag a point to move it")
         default: return planeConstruction.title
         }
     }

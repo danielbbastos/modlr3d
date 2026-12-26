@@ -286,8 +286,7 @@ final class ConstructionPickingTests: XCTestCase {
         vm = try makeViewModel()
         let box = try addBox(vm, centre: SIMD3(40, 5, 0))
         vm.beginPlaneTool(.threePoints)
-        let rays = [down(box.centre.x + 2, box.centre.z + 1.3), down(box.centre.x - 3, box.centre.z + 2.2),
-                    down(box.centre.x + 1.4, box.centre.z - 3)]
+        let rays = [down(box.max.x, box.max.z), down(box.min.x, box.max.z), down(box.max.x, box.min.z)]
         for ray in rays { vm.handle(.tap(ray: ray)) }
         XCTAssertEqual(vm.planePicks.count, 3)
         let first = vm.planePicks[0], last = vm.planePicks[2]
@@ -322,7 +321,8 @@ final class ConstructionPickingTests: XCTestCase {
         vm.handle(.tap(ray: onTop))
         XCTAssertEqual(vm.planePicks.map(\.kind), [.face, .point])
 
-        // Perpendicular to Edge at Point: the edge, then a point on it.
+        // Perpendicular to Edge at Point: the edge with a point on it, and
+        // the same spot again changes nothing.
         vm = try makeViewModel()
         box = try addBox(vm, centre: SIMD3(40, 5, 0))
         vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
@@ -373,7 +373,7 @@ final class ConstructionPickingTests: XCTestCase {
         XCTAssertTrue(isOrigin(vm.planePickSources.first))
     }
 
-    func testHidingOrDeletingASketchClearsPicksThatNoLongerFitTheSlots() throws {
+    func testHidingOrDeletingASketchDropsItsEdgeAndKeepsThePoint() throws {
         let changes: [(String, (EditorViewModel, SketchID) -> Void)] = [
             ("hide", { $0.setItemHidden(.sketch($1), hidden: true) }),
             ("delete", { $0.deleteItem(.sketch($1)) }),
@@ -386,8 +386,10 @@ final class ConstructionPickingTests: XCTestCase {
             vm.handle(.tap(ray: down(1, -3.0)))
             XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point], name)
             change(vm, sketch.id)
-            XCTAssertTrue(vm.planePicks.isEmpty, "\(name): a point can't sit in the edge slot")
-            XCTAssertTrue(vm.planePickSources.isEmpty, name)
+            XCTAssertEqual(vm.planePicks.map(\.kind), [.point], name)
+            XCTAssertEqual(vm.planePickSources.count, 1, name)
+            XCTAssertEqual(vm.planeNextSlot, .edge, name)
+            XCTAssertNil(vm.pendingPlanePreview, name)
             XCTAssertEqual(vm.mode, .pickingPlaneReferences, name)
         }
     }
@@ -500,7 +502,8 @@ final class ConstructionPickingTests: XCTestCase {
 
         (vm, box) = try armed(editing: false)
         vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
-        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge])
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point], "with the point at its middle")
+        XCTAssertNotNil(vm.pendingPlanePreview)
 
         (vm, box) = try armed(editing: false)
         vm.beginPlaneTool(.onCurveAtPoint)
