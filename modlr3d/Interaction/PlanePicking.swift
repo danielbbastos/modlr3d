@@ -74,17 +74,29 @@ nonisolated enum PlanePicking {
     static let worldTileMin = 0.3
     static let worldTileMax = 2.3
 
-    /// Outer edge of an origin tile in gizmo units (`gizmoWorldScale(at:)`,
-    /// the scale that keeps the gizmo the same size on screen), so the
-    /// picker reads the same zoomed way out or in — on the iPad it was a
-    /// speck when zoomed out and a wall when zoomed in (2026-09-14). The
-    /// product with `Renderer.gizmoViewFraction` (now 0.198) stays 0.36 —
-    /// about a third of the view's half height per tile — whenever the
-    /// gizmo is resized, so the tiles keep their size.
-    static let originTileGizmoUnits = 0.36 / 0.198
+    /// Outer edge of an origin tile as a fraction of the view's half height:
+    /// 0.36, less a third of the tile's area (2026-12-26: they crowded the
+    /// model).
+    static let originTileViewFraction = 0.36 * 0.67.squareRoot()
+
+    /// The same edge in gizmo units (`gizmoWorldScale(at:)`, the scale that
+    /// keeps the gizmo the same size on screen), so the picker reads the
+    /// same zoomed way out or in — on the iPad it was a speck when zoomed
+    /// out and a wall when zoomed in (2026-09-14). Divided by
+    /// `Renderer.gizmoViewFraction` (now 0.198): resizing the gizmo must
+    /// change this with it, so the tiles keep their size.
+    static let originTileGizmoUnits = originTileViewFraction / 0.198
+
+    /// `color` with half its saturation: halfway to the gray of its own
+    /// brightness, alpha kept.
+    static func muted(_ color: SIMD4<Float>) -> SIMD4<Float> {
+        let gray = 0.2126 * color.x + 0.7152 * color.y + 0.0722 * color.z
+        let mixed = (color + SIMD4(repeating: gray)) / 2
+        return SIMD4(mixed.x, mixed.y, mixed.z, color.w)
+    }
 
     /// The three origin plane pickers (colors keyed like the gizmo axes by
-    /// normal: +Y green, +Z blue, +X red) as fractions of the outer edge —
+    /// normal: +Y green, +Z blue, +X red, muted) as fractions of the outer edge —
     /// see `PlanePickerTile.screenProportional`. The inner corner gap keeps
     /// the three quads from overlapping. Not turned to a quadrant yet.
     static let originTiles: [PlanePickerTile] = {
@@ -93,15 +105,15 @@ nonisolated enum PlanePicking {
         return [
             PlanePickerTile(
                 planeID: nil, plane: .ground, localMin: lo, localMax: hi,
-                color: SIMD4(0.35, 0.72, 0.28, 0.35), screenProportional: true
+                color: muted(SIMD4(0.35, 0.72, 0.28, 0.35)), screenProportional: true
             ),
             PlanePickerTile(
                 planeID: nil, plane: .worldXY, localMin: lo, localMax: hi,
-                color: SIMD4(0.26, 0.47, 0.90, 0.35), screenProportional: true
+                color: muted(SIMD4(0.26, 0.47, 0.90, 0.35)), screenProportional: true
             ),
             PlanePickerTile(
                 planeID: nil, plane: .worldYZ, localMin: lo, localMax: hi,
-                color: SIMD4(0.88, 0.26, 0.26, 0.35), screenProportional: true
+                color: muted(SIMD4(0.88, 0.26, 0.26, 0.35)), screenProportional: true
             ),
         ]
     }()

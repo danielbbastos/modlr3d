@@ -12,7 +12,16 @@ import SwiftUI
 
 // MARK: - Palette model (view-layer only; values captured at build time)
 
-private enum ToolMenu { case insert, mirror, plane, axis }
+private enum ToolMenu { case insert, mirror }
+
+private enum ReferenceFamily { case plane, axis }
+
+/// Plane or Axis with its constructions listed.
+private struct ReferenceMenu: Equatable {
+    var family: ReferenceFamily
+    /// The constructions that did not fit are open beside the rest.
+    var showsMore = false
+}
 
 /// The second column a sketch-rail row can open beside the rail.
 private enum ColumnKind: Equatable {
@@ -35,6 +44,7 @@ private struct ColumnCell: Identifiable {
     let id: String
     let title: String
     let mode: String?
+    var dividerBefore = false
     let content: AnyView
 }
 
@@ -50,8 +60,14 @@ private struct ToolItem: Identifiable {
     var menu: ToolMenu? = nil
     /// Draws a custom sketch-tool glyph (`SketchToolIcon`) instead of `icon`.
     var iconKind: SketchToolIconKind? = nil
+    /// Draws a Reference glyph (`ReferenceToolIcon`) instead of `icon`.
+    var referenceIcon: ReferenceToolIconKind? = nil
     /// Opens (or toggles) a column itself, so a tap must not close it first.
     var keepsColumn = false
+    /// Its rows are listed below it: lit, but not an armed tool.
+    var expanded = false
+    /// A divider sits above this row in a column.
+    var dividerBefore = false
     /// Overrides the rail label (title and second line) — the Sketch button
     /// shows the sketch's name and plane, Construct its On state.
     var caption: (title: String, mode: String?)? = nil
@@ -114,12 +130,19 @@ struct ToolPaletteView: View {
 
     @State private var expandedGroupID: String?
     @State private var openColumn: ColumnKind?
+    /// Set while Plane or Axis lists its constructions: under the two in the
+    /// Reference column, or beside them when they do not fit there.
+    @State private var referenceMenu: ReferenceMenu?
     @State private var groupFrames: [String: CGRect] = [:]
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var paletteSize: CGSize = .zero
 
     private static let rowPitch: CGFloat = 50
     private static let cellHeight: CGFloat = 40
+    /// A divider inside a column (9) and the row spacing after it.
+    private static let columnDividerPitch: CGFloat = 19
+    /// A cell (44) and the column's padding.
+    private static let columnWidth: CGFloat = 52
     /// Rail padding (12) plus the two dividers (under the Sketch button and
     /// above Construct, 9 + 10pt of spacing each), less the spacing a column
     /// of rows never has after its last row.
@@ -143,11 +166,11 @@ struct ToolPaletteView: View {
                     // `.contain` keeps every tool button its own element.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("ToolPalette")
-                    .id(showsSubmenu)
+                    .id(railID)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .animation(.snappy(duration: 0.2), value: showsSubmenu)
+        .animation(.snappy(duration: 0.2), value: railID)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         .coordinateSpace(name: "palette")
@@ -158,6 +181,7 @@ struct ToolPaletteView: View {
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { optionsButtonOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { flyoutOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { columnOverlay }
+        .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { referenceOverlay }
         // A context flip (enter/leave sketch) closes any open flyout.
         .onChange(of: showsSubmenu) { _, _ in dismissFlyouts() }
         .onChange(of: viewModel.mode.isSketching) { _, _ in
@@ -165,9 +189,12 @@ struct ToolPaletteView: View {
             if viewModel.openPaletteGroupRequest == nil { dismissFlyouts() }
         }
         .onChange(of: viewModel.openPaletteGroupRequest) { _, request in openRequestedGroup(request) }
-        // A tap on empty canvas closes any open group or column.
+        // A tap on empty canvas closes any open group or column; with
+        // Plane or Axis expanded, it first goes back to just those two.
         .onChange(of: viewModel.emptyCanvasTapCount) { _, _ in
-            withAnimation(.snappy(duration: 0.18)) { dismissFlyouts() }
+            withAnimation(.snappy(duration: 0.18)) {
+                if referenceMenu != nil { referenceMenu = nil } else { dismissFlyouts() }
+            }
         }
         .onAppear { openRequestedGroup(viewModel.openPaletteGroupRequest) }
         // Arming another tool closes a column that belongs to the old one.
@@ -192,12 +219,14 @@ struct ToolPaletteView: View {
         viewModel.openPaletteGroupRequest = nil
         guard !viewModel.mode.isSketching else { return }
         openColumn = nil
+        referenceMenu = nil
         withAnimation(.snappy(duration: 0.18)) { expandedGroupID = request }
     }
 
     private func dismissFlyouts() {
         expandedGroupID = nil
         openColumn = nil
+        referenceMenu = nil
     }
 
     private func paletteColumn(spacing: CGFloat, verticalPadding: CGFloat) -> some View {
@@ -207,12 +236,7 @@ struct ToolPaletteView: View {
                     switch entry {
                     case .item(let item): toolView(item)
                     case .group(let group): groupButton(group)
-                    case .divider:
-                        // Fixed width: a bare Rectangle is greedy and would
-                        // stretch the rail across the viewport.
-                        Rectangle().fill(Color(uiColor: .separator))
-                            .frame(width: 32, height: 1)
-                            .padding(.vertical, 4)
+                    case .divider: Self.divider
                     }
                 }
                 .background(GeometryReader { geo in
@@ -223,6 +247,14 @@ struct ToolPaletteView: View {
         }
         .padding(.vertical, verticalPadding)
         .padding(.horizontal, 4)
+    }
+
+    /// The line between groups of rows. Fixed width: a bare Rectangle is
+    /// greedy and would stretch the rail across the viewport.
+    private static var divider: some View {
+        Rectangle().fill(Color(uiColor: .separator))
+            .frame(width: 32, height: 1)
+            .padding(.vertical, 4)
     }
 
     // MARK: - Labels beside the bar
@@ -264,7 +296,7 @@ struct ToolPaletteView: View {
                 }
             }
         }
-        .opacity(expandedGroupID == nil && !columnIsShowing ? 1 : 0)
+        .opacity(expandedGroupID == nil && !columnIsShowing && !referenceOnRail ? 1 : 0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -272,8 +304,12 @@ struct ToolPaletteView: View {
     // MARK: - Entries by context
 
     private var entries: [PaletteEntry] {
-        viewModel.mode.isSketching ? sketchLayout.shown : bodyLayout.shown
+        if viewModel.mode.isSketching { return sketchLayout.shown }
+        return referenceOnRail ? referenceRows.map(PaletteEntry.item) : bodyLayout.shown
     }
+
+    /// Which body rail is showing; a change fades one into the other.
+    private var railID: String { referenceOnRail ? "reference" : showsSubmenu ? "submenu" : "main" }
 
     /// A tool is armed on a face or profile, or a Modify-group tool (Chamfer
     /// … Imprint Edge) is picking: the rail is the Modify submenu.
@@ -615,6 +651,7 @@ struct ToolPaletteView: View {
 
     private func toggleColumn(_ kind: ColumnKind) {
         withAnimation(.snappy(duration: 0.18)) {
+            referenceMenu = nil
             openColumn = openColumn == kind ? nil : kind
         }
     }
@@ -745,20 +782,88 @@ struct ToolPaletteView: View {
 
     private var textItem: ToolItem { sketchTool(L("Text"), "textformat", .text) }
 
-    /// Reference (spec §6.1–6.2): Plane and Axis, each a menu of the
-    /// constructions it offers. Construction geometry, so it sits apart from
-    /// Modify — nothing it makes is a body. The id stays "Construct" for the
-    /// UI tests; the label is Reference so it never reads like sketch mode's
-    /// Construct toggle.
+    /// Reference (spec §6.1–6.2): Plane and Axis, and under a divider the
+    /// constructions of whichever of them is open (`referenceOverlay` lists
+    /// them instead when they do not fit). Construction geometry,
+    /// so it sits apart from Modify — nothing it makes is a body. The id stays
+    /// "Construct" for the UI tests; the label is Reference so it never reads
+    /// like sketch mode's Construct toggle.
     private var constructGroup: ToolGroup {
-        ToolGroup(id: "Construct", label: L("Reference"), icon: "square.3.layers.3d", items: [
-            ToolItem(id: "Plane", label: L("Plane"), icon: "square.3.layers.3d.top.filled",
-                     active: isMode { if case .pickingPlaneReferences = $0 { return true }; return false },
-                     accessibilityID: "PlaneButton", menu: .plane),
-            ToolItem(id: "Axis", label: L("Axis"), icon: "line.diagonal.arrow",
-                     active: isMode { if case .pickingAxisReferences = $0 { return true }; return false },
-                     accessibilityID: "AxisButton", menu: .axis),
-        ], iconKind: .railReference)
+        var constructions = referenceMenu.map { constructionItems($0.family) } ?? []
+        if !constructions.isEmpty { constructions[0].dividerBefore = true }
+        return ToolGroup(id: "Construct", label: L("Reference"), icon: "square.3.layers.3d",
+                         items: referenceRows + constructions, iconKind: .railReference)
+    }
+
+    private func constructionItems(_ family: ReferenceFamily) -> [ToolItem] {
+        family == .plane ? planeConstructionItems : axisConstructionItems
+    }
+
+    /// Plane and Axis themselves.
+    private var referenceRows: [ToolItem] {
+        let document = viewModel.session.document
+        let plane = referenceItem(
+            .plane, id: "Plane", label: L("Plane"), icon: "square.3.layers.3d.top.filled", glyph: .plane,
+            armed: isMode { if case .pickingPlaneReferences = $0 { return true }; return false })
+        var axis = referenceItem(
+            .axis, id: "Axis", label: L("Axis"), icon: "line.diagonal.arrow", glyph: .axis,
+            armed: isMode { if case .pickingAxisReferences = $0 { return true }; return false })
+        axis.enabled = !(document.bodies.isEmpty && document.planes.isEmpty && document.sketches.isEmpty)
+        return [plane, axis]
+    }
+
+    /// Plane and Axis have taken the main rail's place.
+    private var referenceOnRail: Bool {
+        referenceMenu != nil && !viewModel.mode.isSketching && !constructionsFitUnderReference
+    }
+
+    /// The constructions fit under Plane and Axis, with the Reference column
+    /// still level with its button. Never when Reference itself has moved
+    /// into the rail's More column.
+    private var constructionsFitUnderReference: Bool {
+        let shown = bodyLayout.shown
+        let rows = shown.filter { if case .divider = $0 { return false }; return true }
+        guard let row = rows.firstIndex(where: { $0.id == "g_Construct" }) else { return false }
+        return ReferenceMenuLayout.fitsBelow(
+            row: row, of: rows.count, available: availableHeight, rowPitch: Self.rowPitch,
+            railDividers: shown.count - rows.count, dividerPitch: Self.columnDividerPitch)
+    }
+
+    /// Plane or Axis: a tap lists its constructions below, or folds them.
+    private func referenceItem(_ family: ReferenceFamily, id: String, label: String, icon: String,
+                               glyph: ReferenceToolIconKind, armed: Bool) -> ToolItem {
+        let expanded = referenceMenu?.family == family
+        return ToolItem(id: id, label: label, icon: icon, active: armed,
+                        accessibilityID: id + "Button",
+                        run: {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                referenceMenu = expanded ? nil : ReferenceMenu(family: family)
+                            }
+                        }, referenceIcon: glyph, keepsColumn: true, expanded: expanded)
+    }
+
+    private var planeConstructionItems: [ToolItem] {
+        PlaneConstruction.allCases.map { construction in
+            let armed = viewModel.planeConstruction == construction
+                && isMode { if case .pickingPlaneReferences = $0 { return true }; return false }
+            return ToolItem(id: "Plane-" + construction.rawValue, label: construction.title,
+                            icon: construction.symbol, active: armed,
+                            accessibilityID: "PlaneConstruction-" + construction.rawValue,
+                            run: { viewModel.beginPlaneTool(construction) },
+                            referenceIcon: .planeConstruction(construction), caption: construction.railLabel)
+        }
+    }
+
+    private var axisConstructionItems: [ToolItem] {
+        AxisConstruction.allCases.map { construction in
+            let armed = viewModel.axisConstruction == construction
+                && isMode { if case .pickingAxisReferences = $0 { return true }; return false }
+            return ToolItem(id: "Axis-" + construction.rawValue, label: construction.menuTitle,
+                            icon: construction.symbol, active: armed,
+                            accessibilityID: "AxisConstruction-" + construction.rawValue,
+                            run: { viewModel.beginAxisTool(construction) },
+                            referenceIcon: .axisConstruction(construction), caption: construction.railLabel)
+        }
     }
 
     private var measureItem: ToolItem {
@@ -914,18 +1019,10 @@ struct ToolPaletteView: View {
                 }
             }
         case .sketchMenu:
-            return sketchMenuRows.map { item in
-                let label = rowLabel(.item(item))
-                return ColumnCell(id: item.id, title: label.title, mode: label.mode,
-                                  content: AnyView(toolView(item, inFlyout: true)))
-            }
+            return columnCells(sketchMenuRows)
         case .more:
             let hidden = viewModel.mode.isSketching ? sketchLayout.hidden : bodyLayout.hidden
-            return flattenedItems(hidden).map { item in
-                let label = rowLabel(.item(item))
-                return ColumnCell(id: item.id, title: label.title, mode: label.mode,
-                                  content: AnyView(toolView(item, inFlyout: true)))
-            }
+            return columnCells(flattenedItems(hidden))
         }
     }
 
@@ -949,10 +1046,55 @@ struct ToolPaletteView: View {
         }
     }
 
-    /// A column of labelled cells beside the rail, level with `anchor`.
-    private func columnView(_ cells: [ColumnCell], anchor: CGRect, growsUp: Bool) -> some View {
-        let n = cells.count
+    /// The constructions beside Plane and Axis while those two are the rail:
+    /// level with the one that is open, and folded into a More column of
+    /// their own when they do not fit.
+    @ViewBuilder
+    private var referenceOverlay: some View {
+        if referenceOnRail, let menu = referenceMenu,
+           let anchor = rowFrames[menu.family == .plane ? "i_Plane" : "i_Axis"] {
+            let items = constructionItems(menu.family)
+            let split = ReferenceMenuLayout.split(
+                rows: items.map(\.id), available: availableHeight,
+                active: items.first(where: \.active)?.id, rowPitch: Self.rowPitch)
+            let more = ToolItem(id: "ReferenceMore", label: L("More"), icon: "ellipsis",
+                                active: menu.showsMore, accessibilityID: "ReferenceMoreButton",
+                                run: {
+                                    withAnimation(.snappy(duration: 0.18)) { referenceMenu?.showsMore.toggle() }
+                                }, iconKind: .more, keepsColumn: true)
+            let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            let listed = split.rail.compactMap { byID[$0] } + (split.showsMore ? [more] : [])
+            let showsMore = menu.showsMore && split.showsMore
+            // Both columns are placed from the palette's own corner.
+            ZStack(alignment: paletteOnRight ? .topTrailing : .topLeading) {
+                columnView(columnCells(listed), anchor: anchor, growsUp: false, showsLabels: !showsMore)
+                if showsMore {
+                    // More is the last row of the first column.
+                    let top = columnPlace(rows: listed.count, dividers: 0, anchor: anchor, growsUp: false).top
+                    let row = CGRect(x: 0, y: top + 6 + CGFloat(split.rail.count) * Self.rowPitch,
+                                     width: 0, height: Self.cellHeight)
+                    columnView(columnCells(split.more.compactMap { byID[$0] }), anchor: row, growsUp: true, level: 1)
+                }
+            }
+        }
+    }
+
+    /// Tools as the labelled cells of a column.
+    private func columnCells(_ items: [ToolItem]) -> [ColumnCell] {
+        items.map { item in
+            let label = rowLabel(.item(item))
+            return ColumnCell(id: item.id, title: label.title, mode: label.mode,
+                              dividerBefore: item.dividerBefore,
+                              content: AnyView(toolView(item, inFlyout: true)))
+        }
+    }
+
+    /// Where a column of `rows` sits, from the palette's top, and its height
+    /// (`height` is cut to the region; `fullHeight` is not).
+    private func columnPlace(rows n: Int, dividers: Int, anchor: CGRect, growsUp: Bool)
+        -> (top: CGFloat, height: CGFloat, fullHeight: CGFloat) {
         let fullHeight = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
+            + CGFloat(dividers) * Self.columnDividerPitch
         // The palette is centred in a region `availableHeight` tall, so its
         // top sits `slack` below that region's top. Offsets are relative to
         // the palette's top; keep the column inside the region, and scroll
@@ -961,9 +1103,21 @@ struct ToolPaletteView: View {
         let slack = max((region - paletteSize.height) / 2, 0)
         let height = min(fullHeight, region)
         let wanted = growsUp ? anchor.maxY + 6 - height : anchor.minY - 6
-        let top = min(max(wanted, -slack), region - slack - height)
+        return (min(max(wanted, -slack), region - slack - height), height, fullHeight)
+    }
+
+    /// A column of labelled cells beside the rail, level with `anchor`.
+    /// `level` 1 stands beside another column, whose labels are then off.
+    private func columnView(_ cells: [ColumnCell], anchor: CGRect, growsUp: Bool,
+                            level: Int = 0, showsLabels: Bool = true) -> some View {
+        let place = columnPlace(rows: cells.count, dividers: cells.filter(\.dividerBefore).count,
+                                anchor: anchor, growsUp: growsUp)
+        let x = paletteSize.width + 8 + CGFloat(level) * (Self.columnWidth + 8)
         let bar = VStack(spacing: 10) {
-            ForEach(cells) { $0.content }
+            ForEach(cells) { cell in
+                if cell.dividerBefore { Self.divider }
+                cell.content
+            }
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 4)
@@ -971,6 +1125,7 @@ struct ToolPaletteView: View {
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         let labels = VStack(alignment: paletteOnRight ? .trailing : .leading, spacing: 10) {
             ForEach(cells) { cell in
+                if cell.dividerBefore { Self.divider.hidden() }
                 RailLabel(title: cell.title, mode: cell.mode, trailing: paletteOnRight)
                     .fixedSize()
                     .frame(height: Self.cellHeight)
@@ -980,19 +1135,21 @@ struct ToolPaletteView: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         let column = HStack(alignment: .top, spacing: 8) {
-            if paletteOnRight { labels; bar } else { bar; labels }
+            if showsLabels, paletteOnRight { labels }
+            bar
+            if showsLabels, !paletteOnRight { labels }
         }
         .fixedSize()
         return Group {
-            if fullHeight > region {
+            if place.fullHeight > place.height {
                 ScrollView(.vertical, showsIndicators: false) { column }
-                    .frame(height: height)
+                    .frame(height: place.height)
                     .fixedSize(horizontal: true, vertical: false)
             } else {
                 column
             }
         }
-        .offset(x: paletteOnRight ? -(paletteSize.width + 8) : paletteSize.width + 8, y: top)
+        .offset(x: paletteOnRight ? -x : x, y: place.top)
         .transition(.opacity)
     }
 
@@ -1004,6 +1161,7 @@ struct ToolPaletteView: View {
         return Button {
             openColumn = nil
             withAnimation(.snappy(duration: 0.18)) {
+                referenceMenu = nil
                 expandedGroupID = expanded ? nil : group.id
             }
             // "Select Sketch": the three rectangles appear at once (or the
@@ -1046,12 +1204,7 @@ struct ToolPaletteView: View {
         if let id = expandedGroupID,
            let group = currentGroups.first(where: { $0.id == id }),
            let frame = groupFrames[id] {
-            let cells = group.items.map { item -> ColumnCell in
-                let label = rowLabel(.item(item))
-                return ColumnCell(id: item.id, title: label.title, mode: label.mode,
-                                  content: AnyView(toolView(item, inFlyout: true)))
-            }
-            columnView(cells, anchor: frame, growsUp: false)
+            columnView(columnCells(group.items), anchor: frame, growsUp: false)
         }
     }
 
@@ -1062,8 +1215,6 @@ struct ToolPaletteView: View {
         switch item.menu {
         case .insert: insertSymbolMenu
         case .mirror: mirrorMenu
-        case .plane: planeMenu(item)
-        case .axis: axisMenu(item)
         case nil: actionButton(item, inFlyout: inFlyout)
         }
     }
@@ -1075,7 +1226,7 @@ struct ToolPaletteView: View {
             item.run()
             if inFlyout, !item.keepsColumn { dismissFlyouts() }
         } label: {
-            itemIcon(item, active: item.active)
+            itemIcon(item, active: item.active || item.expanded)
         }
         .buttonStyle(.plain)
         .disabled(!item.enabled)
@@ -1087,44 +1238,6 @@ struct ToolPaletteView: View {
     }
 
     // MARK: - Menu-backed tools (kept bespoke)
-
-    private func planeMenu(_ item: ToolItem) -> some View {
-        Menu {
-            ForEach(PlaneConstruction.allCases, id: \.self) { construction in
-                Button {
-                    viewModel.beginPlaneTool(construction)
-                    dismissFlyouts()
-                } label: {
-                    Label(construction.title, systemImage: construction.symbol)
-                }
-                .accessibilityIdentifier("PlaneConstruction-" + construction.rawValue)
-            }
-        } label: {
-            paletteIcon(item.icon, label: item.label)
-                .modifier(SelectedToolStyle(active: item.active))
-        }
-        .accessibilityIdentifier("PlaneButton")
-    }
-
-    private func axisMenu(_ item: ToolItem) -> some View {
-        Menu {
-            ForEach(AxisConstruction.allCases, id: \.self) { construction in
-                Button {
-                    viewModel.beginAxisTool(construction)
-                    dismissFlyouts()
-                } label: {
-                    Label(construction.menuTitle, systemImage: construction.symbol)
-                }
-                .accessibilityIdentifier("AxisConstruction-" + construction.rawValue)
-            }
-        } label: {
-            paletteIcon(item.icon, label: item.label)
-                .modifier(SelectedToolStyle(active: item.active))
-        }
-        .disabled(viewModel.session.document.bodies.isEmpty && viewModel.session.document.planes.isEmpty
-                  && viewModel.session.document.sketches.isEmpty)
-        .accessibilityIdentifier("AxisButton")
-    }
 
     private var mirrorMenu: some View {
         Menu {
@@ -1183,6 +1296,17 @@ struct ToolPaletteView: View {
             .accessibilityLabel(label)
     }
 
+    /// A drawn glyph as a rail cell, amber behind it while its tool is active.
+    private func glyphCell(_ glyph: some View, label: String, active: Bool) -> some View {
+        glyph
+            .frame(width: 30, height: 30)
+            .frame(width: 44, height: 40)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .modifier(SelectedToolBackground(active: active))
+    }
+
     /// A tool's icon with selected styling: the custom sketch glyph for its
     /// current submode when it has one, else its SF Symbol.
     @ViewBuilder
@@ -1200,14 +1324,11 @@ struct ToolPaletteView: View {
                 .contentShape(Rectangle())
                 .accessibilityLabel(item.label)
         } else if let kind = item.iconKind {
-            SketchToolIcon(kind: kind, selected: active,
-                           color: SelectedToolStyle.ink(active: active, colorScheme))
-                .frame(width: 30, height: 30)
-                .frame(width: 44, height: 40)
-                .contentShape(Rectangle())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(item.label)
-                .modifier(SelectedToolBackground(active: active))
+            glyphCell(SketchToolIcon(kind: kind, selected: active,
+                                     color: SelectedToolStyle.ink(active: active, colorScheme)),
+                      label: item.label, active: active)
+        } else if let kind = item.referenceIcon {
+            glyphCell(ReferenceToolIcon(kind: kind), label: item.label, active: active)
         } else {
             paletteIcon(item.icon, label: item.label)
                 .modifier(SelectedToolStyle(active: active))

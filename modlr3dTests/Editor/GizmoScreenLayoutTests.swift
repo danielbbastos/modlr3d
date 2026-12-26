@@ -191,9 +191,29 @@ final class GizmoScreenLayoutTests: XCTestCase {
         XCTAssertFalse(GizmoScreenLayout.hitsPivot(at: CGPoint(x: 524, y: 500), armed: false, project: project))
     }
 
-    /// Bigger gizmo, same origin tiles: the tile size product stays 0.36.
+    /// Bigger gizmo, same origin tiles: the tile size product stays put, at
+    /// two thirds of the area of the 0.36 tiles they started as.
     func testOriginTileSizeSurvivesTheGizmoResize() {
-        XCTAssertEqual(PlanePicking.originTileGizmoUnits * Double(Renderer.gizmoViewFraction), 0.36, accuracy: 1e-6)
+        let edge = PlanePicking.originTileGizmoUnits * Double(Renderer.gizmoViewFraction)
+        XCTAssertEqual(edge, PlanePicking.originTileViewFraction, accuracy: 1e-6)
+        XCTAssertEqual(edge * edge / (0.36 * 0.36), 0.67, accuracy: 1e-6)
+    }
+
+    /// Half the saturation, the same brightness and see-through fill, and
+    /// each still told apart by its axis color.
+    func testOriginTilesAreMutedButKeepTheirAxisColor() {
+        let vivid = SIMD4<Float>(0.88, 0.26, 0.26, 0.35)
+        let muted = PlanePicking.muted(vivid)
+        func spread(_ c: SIMD4<Float>) -> Float { max(c.x, c.y, c.z) - min(c.x, c.y, c.z) }
+        func brightness(_ c: SIMD4<Float>) -> Float { 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z }
+        XCTAssertEqual(spread(muted), spread(vivid) / 2, accuracy: 1e-5)
+        XCTAssertEqual(brightness(muted), brightness(vivid), accuracy: 1e-5)
+        XCTAssertEqual(muted.w, vivid.w)
+        for tile in PlanePicking.originTiles {
+            let n = tile.plane.normal, c = tile.color
+            let own = abs(n.x) > 0.5 ? c.x : abs(n.y) > 0.5 ? c.y : c.z
+            XCTAssertEqual(own, max(c.x, c.y, c.z))
+        }
     }
 
     func testThePivotIsHitDeadCentre() {

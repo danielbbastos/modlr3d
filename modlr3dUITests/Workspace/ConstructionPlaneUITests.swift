@@ -2,7 +2,7 @@
 //  ConstructionPlaneUITests.swift
 //  modlr3dUITests
 //
-//  Construct ▸ Plane (spec §6.1): the menu arms one construction, the bar
+//  Reference ▸ Plane (spec §6.1): the column arms one construction, the bar
 //  says what to tap next, Apply enables once the picks define a plane, and
 //  the committed plane appears in Items.
 //
@@ -31,6 +31,54 @@ final class ConstructionPlaneUITests: XCTestCase {
         let entry = app.buttons["PlaneConstruction-" + construction]
         XCTAssertTrue(entry.waitForExistence(timeout: 3), "The Plane menu lists its constructions")
         entry.tap()
+    }
+
+    /// The tapped one lists its constructions, another tap (or one on empty
+    /// canvas) folds them.
+    func testPlaneAndAxisExpandInPlace() throws {
+        let (app, window) = appWithCylinder()
+        let offset = app.buttons["PlaneConstruction-offset"], twoPoints = app.buttons["AxisConstruction-twoPoints"]
+        let plane = app.buttons["PlaneButton"], axis = app.buttons["AxisButton"]
+
+        tapPaletteTool(app, group: "Construct", id: "PlaneButton")
+        XCTAssertTrue(offset.waitForExistence(timeout: 3))
+        XCTAssertTrue(plane.isHittable && axis.isHittable)
+
+        axis.tap()
+        XCTAssertTrue(twoPoints.waitForExistence(timeout: 3))
+        XCTAssertFalse(offset.exists)
+        axis.tap()
+        XCTAssertTrue(twoPoints.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(plane.exists)
+
+        plane.tap()
+        XCTAssertTrue(offset.waitForExistence(timeout: 3))
+        let empty = window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.80))
+        empty.tap()
+        XCTAssertTrue(offset.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(plane.exists, "the first tap outside goes back to Plane and Axis")
+        empty.tap()
+        XCTAssertTrue(plane.waitForNonExistence(timeout: 3))
+    }
+
+    /// With no room below, Plane and Axis take the main rail's place and the
+    /// constructions stand beside them; folding brings the rail back.
+    func testConstructionsStandBesideWhenTheyDoNotFitBelow() throws {
+        let (app, _) = appWithCylinder()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let offset = app.buttons["PlaneConstruction-offset"]
+        let plane = app.buttons["PlaneButton"], modify = app.buttons["ModifyGroup"]
+
+        tapPaletteTool(app, group: "Construct", id: "PlaneButton")
+        XCTAssertTrue(offset.waitForExistence(timeout: 3))
+        XCTAssertTrue(modify.waitForNonExistence(timeout: 3))
+        XCTAssertGreaterThan(offset.frame.minX, plane.frame.maxX)
+        app.buttons["AxisButton"].tap()
+        XCTAssertTrue(app.buttons["AxisConstruction-twoPoints"].waitForExistence(timeout: 3))
+        XCTAssertFalse(modify.exists)
+        app.buttons["AxisButton"].tap()
+        XCTAssertTrue(modify.waitForExistence(timeout: 3))
+        XCTAssertTrue(plane.isHittable)
     }
 
     func testOffsetPlaneFromTheCapCommitsToItems() throws {
