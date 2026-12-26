@@ -7527,6 +7527,8 @@ final class EditorViewModel {
         /// spacing for linear, angle for circular). `angleDegrees` re-exposes
         /// `spec.totalAngle` (radians) in the panel's degree units.
         var patternSpec: PatternSpec?
+        /// The largest Count the step may take (`patternMaxCount`).
+        var patternMaxCount: Int = PatternKit.maxPatternResult
         /// The node's editable scalar parameters in display order — distance,
         /// angle, radius, thickness, factor, draft — empty for kinds with none
         /// (G8: every scalar a feature has is editable in its History row).
@@ -7562,6 +7564,11 @@ final class EditorViewModel {
         var showsPatternFields: Bool { isPattern && patternSpec?.directions == nil }
         /// Total instance count (incl. original), or nil for non-pattern rows.
         var patternCount: Int? { patternSpec?.count }
+        /// A typed Count as the step will take it, so the field never shows
+        /// a number the pattern does not have.
+        func acceptedPatternCount(_ typed: Double) -> Int {
+            min(PatternKit.quantity(typed), patternMaxCount)
+        }
         /// Adjacent-center spacing (linear patterns), or nil otherwise.
         var patternSpacing: Double? { patternSpec?.spacing }
         /// First→last sweep in DEGREES (circular patterns), or nil otherwise.
@@ -7731,6 +7738,7 @@ final class EditorViewModel {
                 isRolledBack: index >= cut,
                 matchesFilter: historyFilterMatches(node),
                 patternSpec: patternSpec,
+                patternMaxCount: patternSpec == nil ? PatternKit.maxPatternResult : patternMaxCount(node.id),
                 // A step open in its tool: the window has these.
                 scalars: editing == node.id ? [] : Self.scalars(of: node.kind),
                 options: editing == node.id ? [] : Self.options(of: node.kind),

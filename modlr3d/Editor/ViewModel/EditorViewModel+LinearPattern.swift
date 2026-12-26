@@ -43,6 +43,11 @@ extension EditorViewModel {
         return false
     }
 
+    /// A mouse click acts at once, without waiting to see whether a second
+    /// one follows. Not in a sketch, nor in Pattern – Linear: there the first
+    /// click of a double-click would apply the pattern or change its bodies.
+    var prefersImmediatePointerClick: Bool { !mode.isSketching && !isLinearPatternOpen }
+
     /// A source as the tool copies it: a reopened step's as before it,
     /// else the document's.
     func linearPatternBody(_ id: BodyID) -> Body? {

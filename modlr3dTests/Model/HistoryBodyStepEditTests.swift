@@ -643,6 +643,12 @@ final class HistoryBodyStepEditTests: XCTestCase {
     func testAPatternStepsCountStopsAtTheLimitForItsBodies() throws {
         let f = try patternedBodies(3, PatternSpec(kind: .circular, axis: SIMD3(0, 1, 0), count: 2))
         XCTAssertEqual(f.vm.patternMaxCount(f.pattern), 333)
+        // The row's field and stepper stop there too.
+        let row = try XCTUnwrap(f.vm.historyRows.first { $0.id == f.pattern })
+        XCTAssertEqual(row.patternMaxCount, 333)
+        XCTAssertEqual(row.acceptedPatternCount(5000), 333)
+        XCTAssertEqual(row.acceptedPatternCount(4), 4)
+        XCTAssertEqual(row.acceptedPatternCount(0), 1)
         let one = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 2, spacing: 5))
         XCTAssertEqual(one.vm.patternMaxCount(one.pattern), PatternKit.maxPatternResult)
         f.vm.editPatternCount(f.pattern, 5000)
@@ -694,7 +700,9 @@ final class HistoryBodyStepEditTests: XCTestCase {
         let b = box(0, size: 2)
         record(vm, [b.node])
         vm.selection = [b.body]
+        XCTAssertTrue(vm.prefersImmediatePointerClick)
         vm.beginPattern(.linear)
+        XCTAssertFalse(vm.prefersImmediatePointerClick, "a double-click must not send its first click alone")
         vm.setLinearPatternDistance(0, 17)
         let opened = vm.linearPattern
         for input in [TapInputKind.finger, .pencil, .pointer] {

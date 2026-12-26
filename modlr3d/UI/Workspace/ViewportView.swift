@@ -234,7 +234,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var pivotDragGrab = SIMD3<Float>.zero
     private var pivotDragNormal = SIMD3<Float>(0, 0, 1)
 
-    var gesturePrefersImmediatePointerClick: Bool { !viewModel.mode.isSketching }
+    var gesturePrefersImmediatePointerClick: Bool { viewModel.prefersImmediatePointerClick }
 
     func gestureTapped(at point: CGPoint, shift: Bool, input: TapInputKind) {
         viewModel.tapShiftHeld = shift

@@ -401,9 +401,9 @@ struct BodyToolOptionsForm: View {
                             placeholder: L("Count"),
                             value: Binding(get: { Double(viewModel.patternState?.count ?? 3) },
                                            set: { viewModel.patternState?.count = PatternKit.quantity($0) }),
-                            // A reopened step allows what its History field did.
+                            // A reopened step allows what its History field does.
                             kind: .plain, clamp: viewModel.bodyStepEdit == nil ? 1...64
-                                : 1...Double(min(999, viewModel.openPatternStepMaxCount)),
+                                : 1...Double(viewModel.openPatternStepMaxCount),
                             width: 90, identifier: "PatternCount")
                     }
                     if state.kind == .linear {

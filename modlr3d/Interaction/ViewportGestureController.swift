@@ -51,7 +51,8 @@ protocol ViewportGestureDelegate: AnyObject {
     /// The Apple Pencil's double-tap (or squeeze) gesture fired.
     func gesturePencilDoubleTapped()
     /// Whether pointer clicks should fire `.single` immediately without
-    /// waiting out the double-tap window (used outside sketch mode).
+    /// waiting out the double-tap window (used outside sketch mode and
+    /// Pattern – Linear).
     var gesturePrefersImmediatePointerClick: Bool { get }
 }
 
