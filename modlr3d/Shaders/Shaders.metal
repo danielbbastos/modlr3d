@@ -606,6 +606,124 @@ vertex UnlitOut vertex_thickEdge(
     return out;
 }
 
+// MARK: - Construction axes
+
+// Dot, dash, dot, dash: sizes in screen points, so they are the same at any
+// zoom. Round ends, close together.
+constant float axisDashHalfLength = 4.0;   // without its round ends
+constant float axisDashRadius = 1.3;
+constant float axisDotRadius = 1.5;
+constant float axisGap = 1.8;
+constant float axisPeriod = 2.0 * (axisDashHalfLength + axisDashRadius + axisGap + axisDotRadius);
+constant float axisFade = 26.0;
+
+struct AxisOut {
+    float4 position [[position]];
+    float3 worldPosition;
+    // Along the axis from its middle, and across it, in screen points.
+    float2 place [[center_no_perspective]];
+    // Where along it the two ends are; far away for one behind the camera.
+    float2 ends [[flat]];
+};
+
+/// One quad per axis, wide enough for its dots. `lineHalfWidthPx` holds the
+/// pixels in a screen point.
+vertex AxisOut vertex_axisLine(
+    uint vid [[vertex_id]],
+    const device float3 *positions [[buffer(BufferIndexPositions)]],
+    constant FrameUniforms &frame [[buffer(BufferIndexFrameUniforms)]],
+    constant BodyUniforms &body [[buffer(BufferIndexBodyUniforms)]]
+) {
+    uint segment = vid / 6u;
+    const float2 layout[6] = {
+        float2(0.0, -1.0), float2(1.0, -1.0), float2(1.0, 1.0),
+        float2(0.0, -1.0), float2(1.0, 1.0), float2(0.0, 1.0)
+    };
+    float2 pick = layout[vid % 6u];
+
+    float3 worldA = positions[segment * 2u];
+    float3 worldB = positions[segment * 2u + 1u];
+    float4 clipA = frame.viewProjectionMatrix * float4(worldA, 1.0);
+    float4 clipB = frame.viewProjectionMatrix * float4(worldB, 1.0);
+    float4 clipMiddle = frame.viewProjectionMatrix * float4((worldA + worldB) * 0.5, 1.0);
+
+    AxisOut out;
+    if (clipA.z < 0.0 && clipB.z < 0.0) {
+        // Wholly behind the near plane: emit a vertex the clipper drops.
+        out.position = float4(0.0, 0.0, -1.0, 1.0);
+        out.worldPosition = worldA;
+        out.place = float2(0.0);
+        out.ends = float2(0.0);
+        return out;
+    }
+    bool cutA = clipA.z < 0.0, cutB = clipB.z < 0.0;
+    if (cutA) {
+        float t = clipA.z / (clipA.z - clipB.z);
+        clipA = mix(clipA, clipB, t);
+        worldA = mix(worldA, worldB, t);
+    } else if (cutB) {
+        float t = clipB.z / (clipB.z - clipA.z);
+        clipB = mix(clipB, clipA, t);
+        worldB = mix(worldB, worldA, t);
+    }
+    if (clipMiddle.z < 0.0) { clipMiddle = cutA ? clipA : clipB; }
+
+    float2 pointsPerClip = max(float2(frame.viewportWidth, frame.viewportHeight), float2(1.0))
+        * 0.5 / max(body.lineHalfWidthPx, 0.5);
+    float2 screenA = clipA.xy / max(clipA.w, 1e-6) * pointsPerClip;
+    float2 screenB = clipB.xy / max(clipB.w, 1e-6) * pointsPerClip;
+    float2 middle = clipMiddle.xy / max(clipMiddle.w, 1e-6) * pointsPerClip;
+    float2 delta = screenB - screenA;
+    float len = length(delta);
+    float2 dir = len > 1e-4 ? delta / len : float2(1.0, 0.0);
+    float2 normal = float2(-dir.y, dir.x);
+    float fromA = dot(screenA - middle, dir), fromB = dot(screenB - middle, dir);
+
+    // A little wider and longer than the dots, for their soft rims.
+    bool useB = pick.x > 0.5;
+    float margin = axisDotRadius + 1.0;
+    float2 offset = normal * pick.y * margin + dir * (useB ? margin : -margin);
+    float4 clip = useB ? clipB : clipA;
+    clip.xy += offset / pointsPerClip * clip.w;
+    // As `vertex_thickLine`: an axis along an edge lies on the solid.
+    clip.z -= frame.edgeDepthBiasNDC * 12.0 * clip.w;
+
+    out.position = clip;
+    out.worldPosition = useB ? worldB : worldA;
+    out.place = float2((useB ? fromB + margin : fromA - margin), pick.y * margin);
+    out.ends = float2(cutA ? -1e9 : fromA, cutB ? 1e9 : fromB);
+    return out;
+}
+
+fragment float4 fragment_axisLine(
+    AxisOut in [[stage_in]],
+    constant FrameUniforms &frame [[buffer(BufferIndexFrameUniforms)]],
+    constant BodyUniforms &body [[buffer(BufferIndexBodyUniforms)]]
+) {
+    if (sectionClipped(in.worldPosition, frame)) {
+        discard_fragment();
+    }
+    float len = in.ends.y - in.ends.x;
+    float distance;
+    float fade = 1.0;
+    if (len < 2.0 * axisDotRadius) {
+        // Looking along it: one dot.
+        distance = length(in.place - float2((in.ends.x + in.ends.y) * 0.5, 0.0)) - axisDotRadius;
+    } else {
+        // A dash in the middle, dots halfway between dashes.
+        float along = abs(in.place.x - axisPeriod * round(in.place.x / axisPeriod));
+        float dash = length(float2(max(along - axisDashHalfLength, 0.0), in.place.y)) - axisDashRadius;
+        float dot = length(float2(along - axisPeriod * 0.5, in.place.y)) - axisDotRadius;
+        distance = min(dash, dot);
+        float toEnd = min(in.place.x - in.ends.x, in.ends.y - in.place.x);
+        // Short on a short axis, so what runs past its points still shows.
+        fade = saturate(toEnd / min(axisFade, len * 0.08));
+    }
+    float alpha = body.baseColor.a * fade * saturate(0.5 - distance * body.lineHalfWidthPx);
+    if (alpha <= 0.0) { discard_fragment(); }
+    return float4(body.baseColor.rgb, alpha);
+}
+
 // MARK: - Sketch-plane / ground grid (procedural, anti-aliased)
 
 struct GridOut {

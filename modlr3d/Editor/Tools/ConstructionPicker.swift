@@ -313,8 +313,8 @@ nonisolated enum ConstructionPicker {
     /// Where the tapped spot counts, once every slot is filled.
     enum SpotRule {
         case none
-        /// One slot whose spot matters (a face at a point, a curve at a
-        /// point): the same reference at another spot moves the pick.
+        /// One slot whose spot matters (a curve at a point): the same
+        /// reference at another spot moves the pick.
         case own
     }
 
@@ -376,6 +376,14 @@ nonisolated enum ConstructionPicker {
         return .restart(firstRead.0, firstRead.1)
     }
 
+    /// Where a pick of `kind` goes among picks of `kinds` so they stay in
+    /// slot order.
+    static func insertionIndex(of kind: ConstructionPickKind, among kinds: [ConstructionPickKind],
+                               slots: [ConstructionPickKind]) -> Int {
+        let slot = slots.firstIndex(of: kind) ?? slots.count
+        return kinds.firstIndex { (slots.firstIndex(of: $0) ?? slots.count) > slot } ?? kinds.count
+    }
+
     /// Indices to keep after dropping `removed`, or nil when what is left
     /// no longer sits in the slots in order (then clear them all).
     static func remaining(slots: [ConstructionPickKind]?, count: Int, removing removed: Set<Int>) -> [Int]? {
@@ -398,9 +406,12 @@ nonisolated extension AxisConstruction {
         case .twoPlanes: return [.face, .face]
         case .cylinder: return [.roundFace]
         case .alongEdge: return [.edge]
-        case .perpendicularToFaceAtPoint: return [.face]
+        case .perpendicularToFaceAtPoint: return [.face, .point]
         }
     }
+
+    /// The slots hold different kinds and either may be filled first.
+    var fillsInAnyOrder: Bool { self == .perpendicularToFaceAtPoint }
 }
 
 /// A mesh body's selectable edges joined end to end once per tap, so the

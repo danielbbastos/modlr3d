@@ -341,8 +341,8 @@ nonisolated enum AxisConstruction: String, CaseIterable, Codable, Sendable {
     /// References the construction needs (automatic takes up to two).
     var pickCount: Int {
         switch self {
-        case .automatic, .twoPoints, .twoPlanes: return 2
-        case .cylinder, .alongEdge, .perpendicularToFaceAtPoint: return 1
+        case .automatic, .twoPoints, .twoPlanes, .perpendicularToFaceAtPoint: return 2
+        case .cylinder, .alongEdge: return 1
         }
     }
 }

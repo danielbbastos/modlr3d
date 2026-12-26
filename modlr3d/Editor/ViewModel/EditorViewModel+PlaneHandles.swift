@@ -14,69 +14,19 @@
 //  another snap point. Slots of different kinds fill in either order, and
 //  taking one pick back leaves the other.
 //
+//  Where a point lands, what lights up and the drag itself are shared with
+//  the other construction tools, in EditorViewModel+ConstructionPoints.swift.
 //  Also the dots every point pick is drawn with (`PointMarker`).
 //
 
 import Foundation
 import simd
 
-/// The face a plane's point can slide on, and where on it the point snaps.
-nonisolated struct PlanePointHost: Equatable {
-    var bodyID: BodyID
-    var meshRevision: UInt64
-    var triangles: Set<Int>
-    /// The face's corners, edge middles, circle centres and own centre.
-    var hints: [SIMD3<Double>]
-
-    func contains(_ hit: PickHit, revision: UInt64) -> Bool {
-        hit.bodyID == bodyID && revision == meshRevision && triangles.contains(hit.triangleIndex)
-    }
-}
-
-/// What a plane's points can snap to, lit up with its snap points: tapped
-/// away from any of them, or under a point being dragged.
-nonisolated enum PlaneHint: Equatable {
-    case face(PlanePointHost)
-    /// An edge or a sketch curve.
-    case line(points: [SIMD3<Double>], source: ConstructionSource, snaps: [SIMD3<Double>])
-
-    var snaps: [SIMD3<Double>] {
-        switch self {
-        case .face(let host): return host.hints
-        case .line(_, _, let snaps): return snaps
-        }
-    }
-}
-
-/// Dragging one of a plane's points.
-nonisolated struct PlanePointDrag {
-    /// Which of the picks.
-    var index: Int
-    /// Where the point goes back to when it is let go off the model.
-    var startPick: ConstructionPick
-    var startSource: ConstructionSource
-    var startHost: PlanePointHost?
-    /// The finger's place while the point can't go there; nil where it can.
-    var offModel: SIMD3<Double>?
-}
-
 extension EditorViewModel {
-
-    /// A face with more snap points than this shows and uses none: a dense
-    /// mesh's facet corners are not places anyone means.
-    nonisolated static let maximumPlaneHints = 64
-
-    /// Reach of a snap point, in screen points: a tap lands less surely
-    /// than a drag, which shows where it is.
-    nonisolated static let planeTapSnapReach = 20.0
-    nonisolated static let planeDragSnapReach = 14.0
 
     func resetPlaneHandles() {
         planeFaceIsAutomatic = false
-        planeReferenceHost = nil
-        planePointHost = nil
-        planeHint = nil
-        planePointDrag = nil
+        resetConstructionPoints()
         planeAngleDrag = nil
         editingPlaneAngle = false
     }
@@ -93,9 +43,8 @@ extension EditorViewModel {
             planePicks[index] = pick
             planePickSources[index] = source
         } else {
-            let slots = planeConstruction.slots
-            let slot = slots.firstIndex(of: pick.kind) ?? slots.count
-            let at = planePicks.firstIndex { (slots.firstIndex(of: $0.kind) ?? slots.count) > slot } ?? planePicks.count
+            let at = ConstructionPicker.insertionIndex(of: pick.kind, among: planePicks.map(\.kind),
+                                                       slots: planeConstruction.slots)
             planePicks.insert(pick, at: at)
             planePickSources.insert(source, at: at)
         }
@@ -108,8 +57,8 @@ extension EditorViewModel {
         case .parallelToFaceAtPoint:
             guard case let .face(origin, _)? = planePicks.first else { return }
             setPlanePick(.point(origin), .point(origin, snapped: true))
-            refreshPlaneHosts()
-            planePointHost = planeReferenceHost
+            refreshConstructionHosts()
+            constructionPointHost = constructionFaceHost
         case .perpendicularToEdgeAtPoint:
             guard case let .edge(start, end, _)? = planePicks.first else { return }
             let middle = (start + end) / 2
@@ -124,7 +73,7 @@ extension EditorViewModel {
 
     // MARK: The picks as option rows
 
-    struct PlaneSlotRow: Identifiable, Equatable {
+    struct ConstructionSlotRow: Identifiable, Equatable {
         /// The slot's place in the construction.
         var id: Int
         var title: String
@@ -136,14 +85,19 @@ extension EditorViewModel {
 
     /// One row per thing the construction needs, numbered where it needs
     /// several of a kind.
-    var planeSlotRows: [PlaneSlotRow] {
-        let slots = planeConstruction.slots
-        return slots.enumerated().map { id, kind in
+    var planeSlotRows: [ConstructionSlotRow] {
+        Self.slotRows(slots: planeConstruction.slots, picked: planePicks.map(\.kind))
+    }
+
+    /// One row per slot, holding the pick of its kind (the first of them
+    /// for the first such slot, and so on).
+    static func slotRows(slots: [ConstructionPickKind], picked: [ConstructionPickKind]) -> [ConstructionSlotRow] {
+        slots.enumerated().map { id, kind in
             let earlier = slots[..<id].count { $0 == kind }
-            let ofKind = planePicks.indices.filter { planePicks[$0].kind == kind }
+            let ofKind = picked.indices.filter { picked[$0] == kind }
             let title = slots.count { $0 == kind } > 1 ? L("\(kind.name) \(earlier + 1)") : kind.name
-            return PlaneSlotRow(id: id, title: title, picked: kind.pickedText,
-                                pickIndex: earlier < ofKind.count ? ofKind[earlier] : nil)
+            return ConstructionSlotRow(id: id, title: title, picked: kind.pickedText,
+                                       pickIndex: earlier < ofKind.count ? ofKind[earlier] : nil)
         }
     }
 
@@ -158,20 +112,20 @@ extension EditorViewModel {
                 return
             }
             setPlanePick(hit.reference.pick, hit.reference.constructionSource)
-            refreshPlaneHosts()
+            refreshConstructionHosts()
             if planePickIndex(.point) == nil {
                 setPlanePick(.point(hit.tapped), .point(hit.tapped))
-                planePointHost = planeReferenceHost
+                constructionPointHost = constructionFaceHost
             }
             recomputePlanePreview()
             return
         }
-        if let hit = planePointHit(ray: ray, reachPoints: Self.planeTapSnapReach) {
+        if let hit = constructionPointHit(ray: ray, reachPoints: Self.constructionTapSnapReach) {
             movePlanePoint(to: hit)
         } else if planePickIndex(.point) == nil, let onGrid = translateSnapPoint(to: ray) {
             // Asked for a point, the ground grid will do; a stray tap on
             // the canvas never moves one already placed.
-            movePlanePoint(to: PlanePointHit(point: onGrid, snapped: false, host: nil))
+            movePlanePoint(to: ConstructionPointHit(point: onGrid, snapped: false, host: nil))
         } else {
             showNotice(L("Tap a corner, a sketch point, or a surface"))
             return
@@ -179,213 +133,18 @@ extension EditorViewModel {
         recomputePlanePreview()
     }
 
-    struct PlanePointHit {
-        var point: SIMD3<Double>
-        var snapped: Bool
-        var host: PlanePointHost?
-    }
-
-    private func movePlanePoint(to hit: PlanePointHit) {
+    private func movePlanePoint(to hit: ConstructionPointHit) {
         setPlanePick(.point(hit.point), .point(hit.point, snapped: hit.snapped))
-        planePointHost = hit.host
+        constructionPointHost = hit.host
     }
 
-    /// Where on the model `ray` puts the point: the nearest snap point in
-    /// reach on the face under it (or a sketch point), else the spot itself.
-    /// Nil off every surface and point.
-    func planePointHit(ray: Ray, reachPoints: Double) -> PlanePointHit? {
-        let scene = self.scene
-        let bodyHit = HitTester.pickBody(ray: ray, in: scene)
-        // Construction planes, and the origin plane picked as the reference.
-        var tiles = constructionPlaneTiles
-        if let index = planePickIndex(.face), case let .originPlane(normal) = planePickSources[index] {
-            tiles += worldPlaneTiles.filter { abs(simd_dot(simd_normalize($0.plane.normal), normal)) > 0.999 }
-        }
-        let tileHit = PlanePicking.pick(ray: ray, tiles: tiles)
-            .flatMap { tile in bodyHit.map { tile.distance > $0.distance + 1e-3 } ?? false ? nil : tile }
-
-        let reach = reachPoints * worldPerPoint
-        let surface = tileHit.map { Double($0.distance) } ?? bodyHit.map { Double($0.distance) }
-        let origin = SIMD3<Double>(ray.origin), direction = simd_normalize(SIMD3<Double>(ray.direction))
-        var best: (point: SIMD3<Double>, distance: Double)?
-        func consider(_ p: SIMD3<Double>) {
-            let t = simd_dot(p - origin, direction)
-            guard t > 0, surface.map({ t <= $0 + reach }) ?? true else { return }
-            let d = simd_length(p - origin - direction * t)
-            if d <= reach, best == nil || d < best!.distance { best = (p, d) }
-        }
-        let host = tileHit == nil ? bodyHit.flatMap(planeHost(under:)) : nil
-        if let host {
-            host.hints.forEach(consider)
-        } else if surface == nil {
-            // Just beside a corner on the outline.
-            for body in session.document.bodies where !body.isHidden {
-                notablePoints(of: body).forEach(consider)
-            }
-        }
-        for sketch in session.document.sketches where !sketch.isHidden {
-            for local in SnapEngine.snapPoints(of: sketch) { consider(sketch.plane.toWorld(local)) }
-        }
-        if let best { return PlanePointHit(point: best.point, snapped: true, host: host) }
-        return surface.map { PlanePointHit(point: origin + direction * $0, snapped: false, host: host) }
-    }
-
-    /// The face under a hit. A drag asks on every move, so one already known
-    /// is reused rather than walked again.
-    private func planeHost(under hit: PickHit) -> PlanePointHost? {
-        guard let body = session.document.body(with: hit.bodyID) else { return nil }
-        var hinted: PlanePointHost?
-        if case .face(let host)? = planeHint { hinted = host }
-        for known in [planePointHost, planeReferenceHost, hinted] {
-            if let known, known.contains(hit, revision: body.meshRevision) { return known }
-        }
-        return planeHost(body: body, triangle: hit.triangleIndex)
-    }
-
-    private func planeHost(body: Body, triangle: Int) -> PlanePointHost {
-        var triangles = [triangle]
-        var flat: PlaneOffsetReference?
-        if worldFacePlane(bodyID: body.id, triangleIndex: triangle) != nil,
-           let face = FaceTopology.planarFace(in: body.render, seedTriangle: triangle) {
-            flat = Self.bodyFaceReference(context: faceContext(body: body, face: face), body: body)
-            triangles = face.triangles
-        } else if let region = FaceTopology.smoothRegion(in: body.render, seedTriangle: triangle) {
-            triangles = region.triangles
-        }
-        var low = SIMD3<Double>(repeating: .infinity), high = -low
-        for corner in Self.worldTriangles(of: body, triangles: triangles) {
-            low = simd_min(low, SIMD3<Double>(corner))
-            high = simd_max(high, SIMD3<Double>(corner))
-        }
-        // The kernel's points are exact, the mesh's corners single precision.
-        let slack = 1e-3 + simd_length(high - low) * 1e-5
-        var hints = notablePoints(of: body).filter { p in
-            guard simd_reduce_min(p - low) >= -slack, simd_reduce_min(high - p) >= -slack else { return false }
-            return flat.map { abs(simd_dot(p - $0.origin, $0.normal)) <= slack } ?? true
-        }
-        if let centre = flat?.origin, !hints.contains(where: { simd_length($0 - centre) <= slack }) {
-            hints.append(centre)
-        }
-        if hints.count > Self.maximumPlaneHints { hints = [] }
-        return PlanePointHost(bodyID: body.id, meshRevision: body.meshRevision,
-                              triangles: Set(triangles), hints: hints)
-    }
-
-    /// Brings the snap faces in step with the picks.
-    func refreshPlaneHosts() {
-        guard planeConstruction == .parallelToFaceAtPoint else { return }
-        if planePickIndex(.point) == nil { planePointHost = nil }
-        guard let index = planePickIndex(.face),
-              case let .bodyFace(id, triangles, revision) = planePickSources[index],
-              let seed = triangles.first, let body = session.document.body(with: id),
-              body.meshRevision == revision else {
-            planeReferenceHost = nil
-            return
-        }
-        if let known = planeReferenceHost, known.bodyID == id, known.meshRevision == revision,
-           known.triangles.contains(seed) { return }
-        planeReferenceHost = planeHost(body: body, triangle: seed)
-    }
-
-    private func isCurrent(_ host: PlanePointHost) -> Bool {
-        guard let body = session.document.body(with: host.bodyID) else { return false }
-        return !body.isHidden && body.meshRevision == host.meshRevision
-    }
-
-    // MARK: Through 3 Points, Perpendicular to Edge at Point
-
-    /// Where `ray` puts a point of these two tools, and what to light up
-    /// there. A face that shows snap points takes only those, so a plane
-    /// never rests on a spot that only looks right; Perpendicular to Edge at
-    /// Point also takes any place on a straight edge in view, within
-    /// `edgeReach` (world units; as far as a snap point if nil).
-    func planeSpot(ray: Ray, reachPoints: Double, edgeReach: Double? = nil)
-        -> (hit: PlanePointHit?, hint: PlaneHint?) {
-        let hit = planePointHit(ray: ray, reachPoints: reachPoints)
-        let face = hit?.host.map { PlaneHint.face($0) }
-        if let hit, hit.snapped { return (hit, face) }
-        let reach = reachPoints * worldPerPoint
-        if planeConstruction == .perpendicularToEdgeAtPoint,
-           let line = constructionLineHit(.edge, ray: ray, tolerance: edgeReach ?? reach, includeWorldAxes: true,
-                                          hidden: .allHidden),
-           case let .edge(start, end, at) = line.pick {
-            let spot = snappedPlaneSpot(at, along: [start, end], of: line.source, reachPoints: reachPoints)
-            return (PlanePointHit(point: spot.point, snapped: spot.snapped, host: hit?.host),
-                    lineHint([start, end], line.source))
-        }
-        // Beside the model or on a sketch curve: that line's own points.
-        if hit?.host == nil,
-           let line = constructionLineHit(.curve, ray: ray, tolerance: reach, includeWorldAxes: false,
-                                          hidden: .allHidden),
-           case let .curve(points, _) = line.pick {
-            return (nil, lineHint(points, line.source))
-        }
-        if let hit, hit.host?.hints.isEmpty ?? true { return (hit, nil) }
-        return (nil, face)
-    }
-
-    private func lineHint(_ points: [SIMD3<Double>], _ source: ConstructionSource) -> PlaneHint {
-        .line(points: points, source: source, snaps: Self.planeSnaps(along: points, source))
-    }
-
-    /// The snap points of a picked line or curve.
-    private static func planeSnaps(along points: [SIMD3<Double>], _ source: ConstructionSource) -> [SIMD3<Double>] {
-        // A world axis has no ends, only the origin.
-        if case .worldAxis = source { return [.zero] }
-        return ConstructionPlaneKit.snapPoints(along: points)
-    }
-
-    /// `spot`, or the snap point of its curve within reach. On a curve small
-    /// on screen the reach shrinks, so the places between stay reachable.
-    private func snappedPlaneSpot(_ spot: SIMD3<Double>, along points: [SIMD3<Double>],
-                                  of source: ConstructionSource, reachPoints: Double)
-        -> (point: SIMD3<Double>, snapped: Bool) {
-        let snaps = Self.planeSnaps(along: points, source)
-        let spacing = ConstructionPlaneKit.length(points) / Double(max(snaps.count, 2))
-        let reach = min(reachPoints * worldPerPoint, spacing * 0.15)
-        guard let near = snaps.min(by: { simd_length($0 - spot) < simd_length($1 - spot) }),
-              simd_length(near - spot) <= reach else { return (spot, false) }
-        return (near, true)
-    }
 
     func handleThreePointTap(ray: Ray) {
-        guard let hit = tappedPlaneSpot(ray: ray) else { return }
-        planeHint = nil
+        guard let hit = tappedConstructionSpot(ray: ray) else { return }
+        constructionHint = nil
         applyPlaneSlotTap(ConstructionPicker.slotTap(
             slots: planeConstruction.slots, picked: planePickSources, tolerance: constructionPickTolerance,
             resolve: { _ in (.point(hit.point), .point(hit.point, snapped: hit.snapped)) }))
-    }
-
-    /// The spot a tap means; nil when it only lit something up, or missed.
-    private func tappedPlaneSpot(ray: Ray) -> PlanePointHit? {
-        // Edges reach no further here than where a tap picks them, or the
-        // point would land on an edge the tap didn't take.
-        let (hit, hint) = planeSpot(ray: ray, reachPoints: Self.planeTapSnapReach,
-                                    edgeReach: constructionPickTolerance)
-        if let hit { return hit }
-        planeHint = hint
-        guard hint == nil else { return nil }
-        // Asked for a point, the ground grid will do.
-        if planeNextSlot == .point, let onGrid = translateSnapPoint(to: ray) {
-            return PlanePointHit(point: onGrid, snapped: false, host: nil)
-        }
-        // With none asked for, a point already on the grid can still be tapped.
-        if planeNextSlot == nil, let picked = pickedPlanePoint(under: ray) {
-            return PlanePointHit(point: picked, snapped: false, host: nil)
-        }
-        showNotice(planeNextSlot == .edge ? ConstructionPickKind.edge.prompt
-                                          : L("Tap a corner, the middle of an edge, or a sketch point"))
-        return nil
-    }
-
-    /// The picked point nearest `ray`, within a tap's reach.
-    private func pickedPlanePoint(under ray: Ray) -> SIMD3<Double>? {
-        let origin = SIMD3<Double>(ray.origin), direction = simd_normalize(SIMD3<Double>(ray.direction))
-        func distance(_ p: SIMD3<Double>) -> Double {
-            simd_length(p - origin - direction * simd_dot(p - origin, direction))
-        }
-        return planePointHandles.map(\.position).min { distance($0) < distance($1) }
-            .flatMap { distance($0) <= constructionPickTolerance ? $0 : nil }
     }
 
     /// The first edge brings the spot it was tapped at. After that a tap
@@ -396,11 +155,11 @@ extension EditorViewModel {
         let edge = constructionLineHit(.edge, ray: ray, tolerance: constructionPickTolerance,
                                        includeWorldAxes: true, hidden: edgeIndex == nil ? .visibleFirst : .allHidden)
         func take(_ edge: (pick: ConstructionPick, source: ConstructionSource), movingPoint: Bool) {
-            planeHint = nil
+            constructionHint = nil
             setPlanePick(edge.pick, edge.source)
             if movingPoint, case let .edge(start, end, at) = edge.pick {
-                let spot = snappedPlaneSpot(at, along: [start, end], of: edge.source,
-                                            reachPoints: Self.planeTapSnapReach)
+                let spot = snappedConstructionSpot(at, along: [start, end], of: edge.source,
+                                                   reachPoints: Self.constructionTapSnapReach)
                 setPlanePick(.point(spot.point), .point(spot.point, snapped: spot.snapped))
             }
             recomputePlanePreview()
@@ -408,47 +167,15 @@ extension EditorViewModel {
         if edgeIndex == nil, let edge {
             return take(edge, movingPoint: planePickIndex(.point) == nil)
         }
-        guard let hit = tappedPlaneSpot(ray: ray) else { return }
+        guard let hit = tappedConstructionSpot(ray: ray) else { return }
         if let edge, let edgeIndex, planePickIndex(.point) != nil, !hit.snapped,
            !planePickSources[edgeIndex].isSame(as: edge.source, tolerance: constructionPickTolerance) {
             return take(edge, movingPoint: true)
         }
-        planeHint = nil
+        constructionHint = nil
         movePlanePoint(to: hit)
         recomputePlanePreview()
     }
-
-    private func isCurrent(_ hint: PlaneHint) -> Bool {
-        switch hint {
-        case .face(let host):
-            return isCurrent(host)
-        case let .line(_, .bodyEdge(id, _, revision), _):
-            return session.document.body(with: id).map { !$0.isHidden && $0.meshRevision == revision } ?? false
-        case let .line(_, .sketchEntity(id, _, _), _):
-            return session.document.sketches.contains { $0.id == id && !$0.isHidden }
-        case let .line(_, .constructionAxis(id), _):
-            return session.document.axes.contains { $0.id == id && !$0.isHidden }
-        case .line:
-            return true
-        }
-    }
-
-    /// The face, edge or curve whose snap points are shown, in their violet.
-    func appendPlaneHint(into scene: inout ViewportScene) {
-        guard case .pickingPlaneReferences = mode, let hint = planeHint, isCurrent(hint) else { return }
-        switch hint {
-        case .face(let host):
-            guard let body = session.document.body(with: host.bodyID) else { return }
-            scene.profileFills.append(SketchFillBatch(
-                triangles: Self.worldTriangles(of: body, triangles: Array(host.triangles)),
-                color: Self.planeHintFill))
-        case .line(let points, _, _):
-            let segments = zip(points, points.dropFirst()).flatMap { [SIMD3<Float>($0), SIMD3<Float>($1)] }
-            scene.sketchLines.append(SketchLineBatch(segments: segments, color: SIMD4(0.545, 0.361, 0.965, 1)))
-        }
-    }
-
-    private static let planeHintFill = SIMD4<Float>(0.545, 0.361, 0.965, 0.32)
 
     // MARK: On Curve at Point
 
@@ -457,8 +184,8 @@ extension EditorViewModel {
             guard let hit = constructionLineHit(.curve, ray: ray, tolerance: constructionPickTolerance,
                                                 includeWorldAxes: false, hidden: .visibleFirst),
                   case let .curve(points, at) = hit.pick else { return nil }
-            let spot = snappedPlaneSpot(at, along: points, of: hit.source,
-                                        reachPoints: Self.planeTapSnapReach).point
+            let spot = snappedConstructionSpot(at, along: points, of: hit.source,
+                                               reachPoints: Self.constructionTapSnapReach).point
             return (.curve(points: points, at: spot), hit.source)
         }
         // Compared with where the plane is now: the position may have been
@@ -494,13 +221,13 @@ extension EditorViewModel {
     /// The point slides along its curve, and onto another one once the
     /// finger has left it for that. Away from every curve it keeps to the
     /// nearest place on its own, so there is nowhere it can't be let go.
-    private func slidePlaneCurvePoint(ray: Ray) {
+    func slidePlaneCurvePoint(ray: Ray) {
         guard case let .curve(own, _)? = planePicks.first else { return }
         let origin = SIMD3<Double>(ray.origin), direction = SIMD3<Double>(ray.direction)
         var points = own
         var near = ConstructionPicker.nearest(on: own, rayOrigin: origin, direction: direction)
         var source = planePickSources[0]
-        if near.map({ $0.distance > Self.planeDragSnapReach * worldPerPoint }) ?? true,
+        if near.map({ $0.distance > Self.constructionDragSnapReach * worldPerPoint }) ?? true,
            let other = constructionLineHit(.curve, ray: ray, tolerance: constructionPickTolerance,
                                            includeWorldAxes: false, hidden: .allHidden),
            case let .curve(line, at) = other.pick {
@@ -509,8 +236,8 @@ extension EditorViewModel {
             source = other.source
         }
         guard let near else { return }
-        let spot = snappedPlaneSpot(near.point, along: points, of: source,
-                                    reachPoints: Self.planeDragSnapReach).point
+        let spot = snappedConstructionSpot(near.point, along: points, of: source,
+                                           reachPoints: Self.constructionDragSnapReach).point
         let pick = ConstructionPick.curve(points: points, at: spot)
         planePicks[0] = pick
         planePickSources[0] = source
@@ -520,9 +247,8 @@ extension EditorViewModel {
 
     // MARK: Dragging a point
 
-    /// The points that can be dragged, by their place among the picks.
-    var planePointHandles: [(index: Int, position: SIMD3<Double>)] {
-        guard case .pickingPlaneReferences = mode else { return [] }
+    /// The plane's points that can be dragged, by their place among the picks.
+    var planeDraggablePoints: [(index: Int, position: SIMD3<Double>)] {
         switch planeConstruction {
         case .offset, .midplane, .throughEdgeAtAngle:
             return []
@@ -536,69 +262,6 @@ extension EditorViewModel {
                 return nil
             }
         }
-    }
-
-    func beginPlanePointDrag(index: Int? = nil) -> Bool {
-        guard let handle = planePointHandles.first(where: { index == nil || $0.index == index }) else { return false }
-        planeHint = nil
-        planePointDrag = PlanePointDrag(index: handle.index, startPick: planePicks[handle.index],
-                                        startSource: planePickSources[handle.index], startHost: planePointHost)
-        return true
-    }
-
-    /// The point follows the finger over the model. Where it can't go, the
-    /// plane waits where it last was and the dot turns red.
-    func updatePlanePointDrag(ray: Ray) {
-        guard var drag = planePointDrag,
-              let current = planePointHandles.first(where: { $0.index == drag.index })?.position else { return }
-        var hit: PlanePointHit?
-        /// On a surface, but not at a place on it the point can go.
-        var refused: SIMD3<Double>?
-        switch planeConstruction {
-        case .onCurveAtPoint:
-            return slidePlaneCurvePoint(ray: ray)
-        case .threePoints, .perpendicularToEdgeAtPoint:
-            (hit, planeHint) = planeSpot(ray: ray, reachPoints: Self.planeDragSnapReach)
-            if hit == nil, case .face? = planeHint {
-                refused = HitTester.pickBody(ray: ray, in: scene).map { SIMD3<Double>($0.worldPoint) }
-            }
-        default:
-            hit = planePointHit(ray: ray, reachPoints: Self.planeDragSnapReach)
-        }
-        if let hit {
-            drag.offModel = nil
-            planePointDrag = drag
-            planePicks[drag.index] = .point(hit.point)
-            planePickSources[drag.index] = .point(hit.point, snapped: hit.snapped)
-            planePointHost = hit.host
-            recomputePlanePreview()
-        } else {
-            let depth = simd_dot(current - SIMD3<Double>(ray.origin), SIMD3<Double>(ray.direction))
-            drag.offModel = refused ?? SIMD3<Double>(ray.origin) + SIMD3<Double>(ray.direction) * depth
-            planePointDrag = drag
-        }
-    }
-
-    /// Let go where it can't be: back to where the drag began.
-    func endPlanePointDrag() {
-        guard let drag = planePointDrag else { return }
-        planePointDrag = nil
-        planeHint = nil
-        guard drag.offModel != nil, planePicks.indices.contains(drag.index) else { return }
-        planePicks[drag.index] = drag.startPick
-        planePickSources[drag.index] = drag.startSource
-        planePointHost = drag.startHost
-        recomputePlanePreview()
-    }
-
-    /// The face under the point, tinted when it is not the reference.
-    func appendPlanePointHostTint(into scene: inout ViewportScene) {
-        guard planeConstruction == .parallelToFaceAtPoint, case .pickingPlaneReferences = mode,
-              let host = planePointHost, isCurrent(host), host != planeReferenceHost,
-              let body = session.document.body(with: host.bodyID) else { return }
-        scene.profileFills.append(SketchFillBatch(
-            triangles: Self.worldTriangles(of: body, triangles: Array(host.triangles)),
-            color: Self.planeHintFill))
     }
 
     // MARK: Through Edge at Angle
@@ -804,10 +467,7 @@ extension EditorViewModel {
         case .pickingPlaneReferences:
             return planePointMarkers
         case .pickingAxisReferences:
-            return axisPicks.compactMap {
-                if case let .point(p) = $0 { return PointMarker(position: p) }
-                return nil
-            }
+            return axisPointMarkers
         default:
             return []
         }
@@ -818,25 +478,15 @@ extension EditorViewModel {
         var hints: [SIMD3<Double>] = []
         switch planeConstruction {
         case .parallelToFaceAtPoint:
-            if let host = planeReferenceHost, isCurrent(host) { hints += host.hints }
-            if let host = planePointHost, isCurrent(host), host != planeReferenceHost { hints += host.hints }
+            hints = constructionHostHints
         case .onCurveAtPoint:
-            if planePointDrag != nil, case let .curve(points, _)? = planePicks.first {
+            if constructionPointDrag != nil, case let .curve(points, _)? = planePicks.first {
                 hints = ConstructionPlaneKit.snapPoints(along: points)
             }
         default:
             hints = planeHintSnaps
         }
-        var handles = planePointHandles.map { handle -> PointMarker in
-            guard let drag = planePointDrag, drag.index == handle.index else {
-                return PointMarker(position: handle.position, onTop: true)
-            }
-            return PointMarker(position: drag.offModel ?? handle.position,
-                               style: drag.offModel == nil ? .active : .invalid, onTop: true)
-        }
-        // A point picked before its face can't be dragged yet, but shows.
-        if handles.isEmpty { handles = planePickMarkers.map { PointMarker(position: $0) } }
-        return Self.hintMarkers(hints, clearOf: handles.map(\.position)) + handles
+        return constructionPointMarkers(hints: hints, fallback: planePickMarkers)
     }
 
     /// The snap points of what is lit up, and of a picked edge.
@@ -844,17 +494,9 @@ extension EditorViewModel {
         var snaps: [SIMD3<Double>] = []
         if let index = planePickIndex(.edge), planeConstruction == .perpendicularToEdgeAtPoint,
            case let .edge(start, end, _) = planePicks[index] {
-            snaps = Self.planeSnaps(along: [start, end], planePickSources[index])
+            snaps = Self.constructionSnaps(along: [start, end], planePickSources[index])
         }
-        if let hint = planeHint, isCurrent(hint) {
-            snaps += hint.snaps.filter { new in !snaps.contains { simd_length($0 - new) < 1e-6 } }
-        }
+        snaps += constructionHintSnaps.filter { new in !snaps.contains { simd_length($0 - new) < 1e-6 } }
         return snaps
-    }
-
-    /// Snap points as dots, without the ones a picked point sits on.
-    static func hintMarkers(_ hints: [SIMD3<Double>], clearOf picked: [SIMD3<Double>]) -> [PointMarker] {
-        hints.filter { hint in !picked.contains { simd_length($0 - hint) < 1e-6 } }
-            .map { PointMarker(position: $0, style: .hint) }
     }
 }

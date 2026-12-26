@@ -40,7 +40,7 @@ Captured on iPad from the current `main` build (adapts automatically to light an
 ### Sketching & 2D Constraints
 
 - **Sketch planes:** world planes (XY/YZ/ZX), any planar body face, or offset construction planes.
-- **Construction planes and axes:** seven ways to define a plane and six for an axis, from faces, edges, sketch curves, points, and existing planes and axes, including the axis of any cylinder or cone. Drag a plane's distance, angle or point on the model, or type the distance or angle.
+- **Construction planes and axes:** seven ways to define a plane and six for an axis, from faces, edges, sketch curves, points, and existing planes and axes, including the axis of any cylinder or cone. Drag a plane's distance, angle or point, or an axis's points, on the model, or type the distance or angle.
 - **Tools:** Line (with chain continuation), Rectangle, Circle, Arc, Ellipse, Polygon, Spline, Text (extrudable glyph outlines), and Project (flatten body edges onto the active sketch plane).
 - **Editing:** drag endpoints or bodies with one coalesced undo step, Trim between intersections, Sketch Offset, Mirror, Pattern, move/rotate gizmo, construction geometry toggle, and reusable Symbols.
 - **Constraint solver:** pure-Swift 2D variational solver (no C++ dependency) with geometric constraints (coincident, horizontal/vertical, parallel, perpendicular, equal, concentric, midpoint, symmetric, tangent, colinear, lock), auto-constraints, driving dimensions with inline arithmetic (e.g. `25.4/2`), live drag solving, and conflict rejection.

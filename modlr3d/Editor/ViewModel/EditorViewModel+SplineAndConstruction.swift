@@ -2,7 +2,8 @@
 //  EditorViewModel+SplineAndConstruction.swift
 //  modlr3d
 //
-//  Extracted from EditorViewModel.swift: Spline design editing, construction axes and planes.
+//  Extracted from EditorViewModel.swift: Spline design editing and construction planes,
+//  with what Construct ▸ Axis shares with them (Axis itself is in EditorViewModel+AxisHandles.swift).
 //
 
 import Foundation
@@ -641,265 +642,11 @@ extension EditorViewModel {
         }
     }
 
-    func beginAxisTool(_ construction: AxisConstruction = .automatic) {
-        // Read the selection before the cancels below clear it.
-        let seed = readConstructionSeed()
-        cancelTool()
-        cancelTransientPicks()
-        axisConstruction = construction
-        resetAxisState()
-        axisLength = Self.defaultAxisLength(for: session.document)
-        if let picked = seed.axisPick(for: construction) {
-            axisPicks = [picked.pick]
-            axisPickSources = [picked.source]
-        }
-        selection.removeAll()
-        mode = .pickingAxisReferences
-        recomputeAxisPreview()
-    }
-
-    func cancelAxisTool() {
-        resetAxisState()
-        if case .pickingAxisReferences = mode { mode = .idle }
-    }
-
-    /// State only — never writes `selection` (gotcha 7).
-    func resetAxisState() {
-        axisPicks = []
-        axisPickSources = []
-        axisSnappedSpot = nil
-        pendingAxisPreview = nil
-    }
-
-    /// Start the picks over without leaving the tool.
-    func clearAxisPicks() {
-        resetAxisState()
-        recomputeAxisPreview()
-    }
-
-    /// Scale the default display length to the model so the axis is visible on
-    /// a 3 mm part and not absurd on a 3 m one.
-    static func defaultAxisLength(for document: DesignDocument) -> Double {
-        var extent = 0.0
-        for body in document.bodies {
-            extent = max(extent, Self.worldBounds(of: body).size.length)
-        }
-        return extent > 1e-6 ? extent * 1.5 : 100
-    }
-
     /// How far a tap may be from a point pick and still mean it.
     var constructionPickTolerance: Double {
         SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
     }
 
-    /// Tap while Add Axis is armed.
-    func handleAxisReferenceTap(ray: Ray) {
-        lastAxisSnappedSpot = nil
-        guard let slots = axisConstruction.slots else {
-            handleAutomaticAxisTap(ray: ray)
-            return
-        }
-        // A snapped spot compares by the corner itself: its place on the face
-        // is worked out from each tap and differs a little every time.
-        func spot(_ pick: AxisPick, snapped: SIMD3<Double>?) -> ConstructionSource? {
-            guard case let .planarFace(origin, _) = pick else { return nil }
-            return snapped.map { .point($0, snapped: true) } ?? .point(origin)
-        }
-        let pickedSpots = axisPicks.map { spot($0, snapped: axisSnappedSpot) }
-        switch ConstructionPicker.slotTap(
-            slots: slots, picked: axisPickSources, tolerance: constructionPickTolerance,
-            spotRule: axisConstruction == .perpendicularToFaceAtPoint ? .own : .none,
-            pickedSpots: pickedSpots, spot: { spot($0, snapped: self.lastAxisSnappedSpot) },
-            resolve: { self.resolveAxisTap($0, ray: ray) }
-        ) {
-        case let .append(pick, source):
-            axisPicks.append(pick)
-            axisPickSources.append(source)
-            axisSnappedSpot = lastAxisSnappedSpot
-        case let .move(index, pick, source):
-            axisPicks[index] = pick
-            axisPickSources[index] = source
-            axisSnappedSpot = lastAxisSnappedSpot
-        case let .restart(pick, source):
-            axisPicks = [pick]
-            axisPickSources = [source]
-            axisSnappedSpot = lastAxisSnappedSpot
-        case let .remove(index):
-            removeAxisPicks(at: [index])
-            return
-        case let .miss(kind):
-            // A hint, not an alert: a near miss is part of picking.
-            switch kind {
-            case .point: return
-            case .face: showNotice(L("Tap a flat face or a construction plane"))
-            case .edge: showNotice(kind.prompt)
-            case .roundFace: showNotice(L("Tap a round face — a cylinder or cone"))
-            case .curve: showNotice(kind.prompt)
-            }
-            return
-        }
-        recomputeAxisPreview()
-    }
-
-    /// Automatic: an edge, sketch line or axis under the tap, else a round
-    /// face, else a flat face or construction plane. A re-tap on a picked
-    /// reference removes it; a third reference starts over.
-    func handleAutomaticAxisTap(ray: Ray) {
-        guard let hit = automaticAxisHit(ray: ray) else {
-            errorMessage = L("Tap an edge, a line, an axis, a face or a plane to define an axis.")
-            return
-        }
-        let tolerance = constructionPickTolerance
-        if let index = axisPickSources.firstIndex(where: { $0.isSame(as: hit.source, tolerance: tolerance) }) {
-            removeAxisPicks(at: [index])
-            return
-        }
-        if axisPicks.count >= axisConstruction.pickCount {
-            axisPicks = [hit.pick]
-            axisPickSources = [hit.source]
-        } else {
-            axisPicks.append(hit.pick)
-            axisPickSources.append(hit.source)
-        }
-        recomputeAxisPreview()
-    }
-
-    func automaticAxisHit(ray: Ray) -> (pick: AxisPick, source: ConstructionSource)? {
-        // 6 pt, as Measure's edge reach: on a thin part most of a narrow face
-        // lies within a finger of an edge, so a wider reach took the edge
-        // when the face was meant.
-        if let line = constructionLineHit(.edge, ray: ray, tolerance: 6 * worldPerPoint, includeWorldAxes: false,
-                                           hidden: .allHidden),
-           case let .edge(start, end, _) = line.pick {
-            return (.edge(start: start, end: end), line.source)
-        }
-        if let round = roundFaceHit(ray: ray) { return round }
-        guard let face = faceReferenceHit(ray: ray) else { return nil }
-        // At the face's own centre, so the axis stands in its middle.
-        return (.planarFace(origin: face.reference.origin, normal: face.reference.normal),
-                face.reference.constructionSource)
-    }
-
-    /// Reads a tap as one kind of axis reference.
-    func resolveAxisTap(_ kind: ConstructionPickKind, ray: Ray) -> (AxisPick, ConstructionSource)? {
-        switch kind {
-        case .point:
-            guard let resolved = resolveConstructionTap(.point, ray: ray),
-                  case let .point(p) = resolved.pick else { return nil }
-            return (.point(p), resolved.source)
-        case .face:
-            guard let resolved = resolveConstructionTap(.face, ray: ray),
-                  case let .face(origin, normal) = resolved.pick else { return nil }
-            guard axisConstruction == .perpendicularToFaceAtPoint else {
-                return (.planarFace(origin: origin, normal: normal), resolved.source)
-            }
-            // A notable point under the finger (a corner, a sketch point)
-            // places the axis exactly; otherwise it goes where the tap landed.
-            let notable = nearestNotablePoint(to: ray)
-            lastAxisSnappedSpot = notable
-            let at = notable.map { p -> SIMD3<Double> in
-                // Keep it on the face's plane so the axis starts on the face.
-                let n = simd_normalize(normal)
-                return p - n * simd_dot(p - origin, n)
-            } ?? origin
-            return (.planarFace(origin: at, normal: normal), resolved.source)
-        case .edge:
-            guard let resolved = resolveConstructionTap(.edge, ray: ray),
-                  case let .edge(start, end, _) = resolved.pick else { return nil }
-            return (.edge(start: start, end: end), resolved.source)
-        case .roundFace:
-            return roundFaceHit(ray: ray)
-        case .curve:
-            return nil
-        }
-    }
-
-    /// Drop the picks at `indices`, or all of them when what is left would
-    /// no longer sit in the construction's slots in order.
-    func removeAxisPicks(at indices: Set<Int>) {
-        let count = min(axisPicks.count, axisPickSources.count)
-        guard let kept = ConstructionPicker.remaining(
-            slots: axisConstruction.slots, count: count, removing: indices), !kept.isEmpty
-        else {
-            clearAxisPicks()
-            return
-        }
-        axisPicks = kept.map { axisPicks[$0] }
-        axisPickSources = kept.map { axisPickSources[$0] }
-        recomputeAxisPreview()
-    }
-
-    func recomputeAxisPreview() {
-        pendingAxisPreview = Self.deriveAxis(
-            from: axisPicks, construction: axisConstruction, length: axisLength)
-    }
-
-    /// Pure derivation, so it is unit-testable without an `EditorViewModel`
-    /// (gotcha 1: an in-process `ModelContainer` crashes XCTest).
-    nonisolated static func deriveAxis(
-        from picks: [AxisPick], construction: AxisConstruction = .automatic, length: Double
-    ) -> ConstructionAxis? {
-        func sized(_ axis: ConstructionAxis?) -> ConstructionAxis? {
-            guard var axis else { return nil }
-            axis.length = length
-            return axis
-        }
-        if construction == .twoPoints {
-            guard picks.count == 2, case let .point(a) = picks[0], case let .point(b) = picks[1]
-            else { return nil }
-            // Centred on the two points, like Along Edge, so it straddles them.
-            return sized(ConstructionAxisKit.alongEdge(start: a, end: b))
-        }
-        guard picks.count == construction.pickCount || construction == .automatic else { return nil }
-        switch picks.count {
-        case 1:
-            switch picks[0] {
-            case let .edge(start, end):
-                return sized(ConstructionAxisKit.alongEdge(start: start, end: end))
-            case let .planarFace(origin, normal):
-                return sized(ConstructionAxisKit.perpendicular(toFaceNormal: normal, at: origin))
-            case let .cylindrical(origin, direction, _):
-                return sized(ConstructionAxis(origin: origin, direction: direction))
-            case .point:
-                return nil
-            }
-        case 2:
-            guard case let .planarFace(originA, normalA) = picks[0],
-                  case let .planarFace(originB, normalB) = picks[1]
-            else { return nil }
-            return sized(ConstructionAxisKit.intersection(
-                planeAOrigin: originA, planeANormal: normalA,
-                planeBOrigin: originB, planeBNormal: normalB
-            ))
-        default:
-            return nil
-        }
-    }
-
-    func commitAxis() {
-        guard case .pickingAxisReferences = mode, var axis = pendingAxisPreview else { return }
-        axis.name = session.document.uniqueAxisName()
-        session.perform(AddConstructionAxisCommand(
-            axis: axis,
-            title: axisConstruction == .automatic ? L("Add Axis") : axisConstruction.title))
-        resetAxisState()
-        mode = .idle
-    }
-
-    /// Dashed world segments for a drawn axis — dashed so a construction axis
-    /// never reads as model geometry.
-    nonisolated static func axisSegments(_ axis: ConstructionAxis) -> [SIMD3<Float>] {
-        let (start, end) = axis.endpoints
-        let dashes = 24
-        var out: [SIMD3<Float>] = []
-        for i in stride(from: 0, to: dashes, by: 2) {
-            let t0 = Double(i) / Double(dashes)
-            let t1 = Double(i + 1) / Double(dashes)
-            out.append(SIMD3<Float>(simd_mix(start, end, SIMD3(repeating: t0))))
-            out.append(SIMD3<Float>(simd_mix(start, end, SIMD3(repeating: t1))))
-        }
-        return out
-    }
 
     func beginPlaneTool(_ construction: PlaneConstruction) {
         // A selected face, plane or edge seeds a construction whose first
@@ -975,11 +722,11 @@ extension EditorViewModel {
         }
         planePicks = kept.map { planePicks[$0] }
         planePickSources = kept.map { planePickSources[$0] }
-        planeHint = nil
-        planePointDrag = nil
+        constructionHint = nil
+        constructionPointDrag = nil
         planeAngleDrag = nil
         editingPlaneAngle = false
-        refreshPlaneHosts()
+        refreshConstructionHosts()
         recomputePlanePreview()
     }
 
@@ -988,6 +735,8 @@ extension EditorViewModel {
     /// building from something no longer there.
     func dropConstructionPicks(among items: some Sequence<DocumentItemKey>) {
         let keys = Set(items)
+        // What is lit up may be on one of them.
+        constructionHint = nil
         func doomed(_ sources: [ConstructionSource]) -> Set<Int> {
             Set(sources.indices.filter { sources[$0].item.map(keys.contains) ?? false })
         }
@@ -1100,9 +849,13 @@ extension EditorViewModel {
 
     /// One grid step, landing on multiples of it. The smallest is one step,
     /// or the size it has when that is less.
+    static func steppedSize(_ size: Double, up: Bool, step: Double) -> Double {
+        max(steppedRevolveElevation(size, up: up, step: step), min(step, size))
+    }
+
+    /// The plane's size, a grid step at a time (`steppedSize`).
     func stepPlaneSize(up: Bool) {
-        let step = dragStepMM
-        setPlaneSize(max(Self.steppedRevolveElevation(planeSize, up: up, step: step), min(step, planeSize)))
+        setPlaneSize(Self.steppedSize(planeSize, up: up, step: dragStepMM))
     }
 
     /// Below this a plane could not be seen or tapped again.
@@ -1245,8 +998,8 @@ extension EditorViewModel {
         }
         // Turning the angle ring: only the plane, not what it hangs on.
         if planeAngleDrag != nil { return }
-        appendPlanePointHostTint(into: &scene)
-        appendPlaneHint(into: &scene)
+        appendConstructionPointHostTint(into: &scene)
+        appendConstructionHint(into: &scene)
         let blue = SIMD4<Float>(0.16, 0.55, 1.0, 0.72)
         var segments: [SIMD3<Float>] = []
         func addLine(_ points: [SIMD3<Double>]) {

@@ -60,7 +60,7 @@ final class PlaneHandlesTests: XCTestCase {
     }
     private let offModel = Ray(origin: SIMD3(100, 50, 100), direction: SIMD3(0, -1, 0))
 
-    private func point(_ vm: EditorViewModel) -> SIMD3<Double>? { vm.planePointHandles.first?.position }
+    private func point(_ vm: EditorViewModel) -> SIMD3<Double>? { vm.constructionPointHandles.first?.position }
 
     private func faceNormal(_ vm: EditorViewModel) -> SIMD3<Double>? {
         for case let .face(_, normal) in vm.planePicks { return normal }
@@ -103,21 +103,21 @@ final class PlaneHandlesTests: XCTestCase {
         try addBox(vm)
         vm.beginPlaneTool(.parallelToFaceAtPoint)
         vm.handle(.tap(ray: down(42, 1.3)))
-        XCTAssertTrue(vm.beginPlanePointDrag())
+        XCTAssertTrue(vm.beginConstructionPointDrag())
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .active)
 
-        vm.updatePlanePointDrag(ray: down(40.05, 0.05))
+        vm.updateConstructionPointDrag(ray: down(40.05, 0.05))
         assertClose(point(vm), SIMD3(40, 10, 0), "the face's centre")
-        vm.updatePlanePointDrag(ray: down(44.95, 4.95))
+        vm.updateConstructionPointDrag(ray: down(44.95, 4.95))
         assertClose(point(vm), SIMD3(45, 10, 5), "a corner")
 
         // Onto another face: the plane goes there, still level.
-        vm.updatePlanePointDrag(ray: front(41, 3))
+        vm.updateConstructionPointDrag(ray: front(41, 3))
         assertClose(point(vm), SIMD3(41, 3, 5))
         XCTAssertEqual(abs(vm.pendingPlanePreview?.plane.normal.y ?? 0), 1, accuracy: 1e-9)
         XCTAssertEqual(vm.pendingPlanePreview?.plane.origin.y ?? 0, 3, accuracy: 1e-3)
-        XCTAssertNotEqual(vm.planePointHost, vm.planeReferenceHost)
-        vm.endPlanePointDrag()
+        XCTAssertNotEqual(vm.constructionPointHost, vm.constructionFaceHost)
+        vm.endConstructionPointDrag()
         assertClose(point(vm), SIMD3(41, 3, 5))
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .picked)
     }
@@ -128,20 +128,20 @@ final class PlaneHandlesTests: XCTestCase {
         vm.beginPlaneTool(.parallelToFaceAtPoint)
         vm.handle(.tap(ray: down(42, 1.3)))
         let preview = vm.pendingPlanePreview?.plane
-        XCTAssertTrue(vm.beginPlanePointDrag())
-        vm.updatePlanePointDrag(ray: front(41, 3))
-        vm.updatePlanePointDrag(ray: offModel)
+        XCTAssertTrue(vm.beginConstructionPointDrag())
+        vm.updateConstructionPointDrag(ray: front(41, 3))
+        vm.updateConstructionPointDrag(ray: offModel)
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
-        vm.endPlanePointDrag()
+        vm.endConstructionPointDrag()
         assertClose(point(vm), SIMD3(42, 10, 1.3))
         XCTAssertEqual(vm.pendingPlanePreview?.plane, preview)
-        XCTAssertEqual(vm.planePointHost, vm.planeReferenceHost)
+        XCTAssertEqual(vm.constructionPointHost, vm.constructionFaceHost)
 
         // Back on the model before letting go: it stays where it was put.
-        XCTAssertTrue(vm.beginPlanePointDrag())
-        vm.updatePlanePointDrag(ray: offModel)
-        vm.updatePlanePointDrag(ray: down(38, -2))
-        vm.endPlanePointDrag()
+        XCTAssertTrue(vm.beginConstructionPointDrag())
+        vm.updateConstructionPointDrag(ray: offModel)
+        vm.updateConstructionPointDrag(ray: down(38, -2))
+        vm.endConstructionPointDrag()
         assertClose(point(vm), SIMD3(38, 10, -2))
     }
 
@@ -393,7 +393,7 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertNil(vm.notice)
 
         vm.handle(.tap(ray: down(40.1, 0.1)))
-        assertClose(vm.planePointHandles.first?.position, SIMD3(40, 10, 0), "the centre")
+        assertClose(vm.constructionPointHandles.first?.position, SIMD3(40, 10, 0), "the centre")
         XCTAssertTrue(hints(vm).isEmpty)
         XCTAssertEqual(vm.scene.profileFills.count, fills)
     }
@@ -403,30 +403,30 @@ final class PlaneHandlesTests: XCTestCase {
         try addBox(vm)
         vm.beginPlaneTool(.threePoints)
         for ray in [down(45, 5), down(35, 5), down(35, -5)] { vm.handle(.tap(ray: ray)) }
-        XCTAssertEqual(vm.planePointHandles.map(\.index), [0, 1, 2])
+        XCTAssertEqual(vm.constructionPointHandles.map(\.index), [0, 1, 2])
         XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.y), 1, accuracy: 1e-6)
 
-        XCTAssertTrue(vm.beginPlanePointDrag(index: 1))
-        vm.updatePlanePointDrag(ray: front(35.05, 0.05))
-        assertClose(vm.planePointHandles[1].position, SIMD3(35, 0, 5), "the corner below")
+        XCTAssertTrue(vm.beginConstructionPointDrag(index: 1))
+        vm.updateConstructionPointDrag(ray: front(35.05, 0.05))
+        assertClose(vm.constructionPointHandles[1].position, SIMD3(35, 0, 5), "the corner below")
         XCTAssertEqual(vm.scene.pointMarkers.filter { $0.style == .active }.count, 1)
         XCTAssertFalse(hints(vm).isEmpty)
         let tilted = try XCTUnwrap(vm.pendingPlanePreview).plane
 
         // Between snap points: red, and back where it began when let go.
-        vm.updatePlanePointDrag(ray: front(42, 3))
+        vm.updateConstructionPointDrag(ray: front(42, 3))
         XCTAssertEqual(vm.scene.pointMarkers.last { $0.style != .hint && $0.style != .picked }?.style, .invalid)
         XCTAssertEqual(vm.pendingPlanePreview?.plane, tilted, "the plane waits")
-        vm.endPlanePointDrag()
-        assertClose(vm.planePointHandles[1].position, SIMD3(35, 10, 5))
+        vm.endConstructionPointDrag()
+        assertClose(vm.constructionPointHandles[1].position, SIMD3(35, 10, 5))
         XCTAssertTrue(hints(vm).isEmpty)
 
-        XCTAssertTrue(vm.beginPlanePointDrag(index: 1))
-        vm.updatePlanePointDrag(ray: front(35.05, 0.05))
-        vm.endPlanePointDrag()
-        assertClose(vm.planePointHandles[1].position, SIMD3(35, 0, 5))
-        assertClose(vm.planePointHandles[0].position, SIMD3(45, 10, 5), "the others stay")
-        assertClose(vm.planePointHandles[2].position, SIMD3(35, 10, -5))
+        XCTAssertTrue(vm.beginConstructionPointDrag(index: 1))
+        vm.updateConstructionPointDrag(ray: front(35.05, 0.05))
+        vm.endConstructionPointDrag()
+        assertClose(vm.constructionPointHandles[1].position, SIMD3(35, 0, 5))
+        assertClose(vm.constructionPointHandles[0].position, SIMD3(45, 10, 5), "the others stay")
+        assertClose(vm.constructionPointHandles[2].position, SIMD3(35, 10, -5))
     }
 
     func testTappingAGridPointAgainTakesItBackOnceAllAreIn() throws {
@@ -440,9 +440,9 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertNotNil(vm.notice)
 
         vm.handle(.tap(ray: down(30.05, 20)))
-        XCTAssertEqual(vm.planePointHandles.count, 2)
-        assertClose(vm.planePointHandles.first?.position, SIMD3(20, 0, 20))
-        assertClose(vm.planePointHandles.last?.position, SIMD3(20, 0, 30))
+        XCTAssertEqual(vm.constructionPointHandles.count, 2)
+        assertClose(vm.constructionPointHandles.first?.position, SIMD3(20, 0, 20))
+        assertClose(vm.constructionPointHandles.last?.position, SIMD3(20, 0, 30))
         XCTAssertNil(vm.pendingPlanePreview)
     }
 
@@ -458,7 +458,7 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertTrue(hints(vm).isEmpty, "gone with the sketch")
         vm.setItemHidden(.sketch(sketch.id), hidden: false)
         vm.handle(.tap(ray: down(0.05, -30.05)))
-        assertClose(vm.planePointHandles.first?.position, SIMD3(0, 0, -30))
+        assertClose(vm.constructionPointHandles.first?.position, SIMD3(0, 0, -30))
     }
 
     // MARK: On Curve at Point
@@ -470,24 +470,24 @@ final class PlaneHandlesTests: XCTestCase {
         vm.handle(.tap(ray: edgeFromAbove))
         assertClose(point(vm), SIMD3(41.3, 10, 5))
         XCTAssertTrue(hints(vm).isEmpty, "only while dragging")
-        XCTAssertTrue(vm.beginPlanePointDrag())
+        XCTAssertTrue(vm.beginConstructionPointDrag())
         XCTAssertEqual(hints(vm).count, 3)
 
-        vm.updatePlanePointDrag(ray: down(37.5, 5.05))
+        vm.updateConstructionPointDrag(ray: down(37.5, 5.05))
         assertClose(point(vm), SIMD3(37.5, 10, 5))
-        vm.updatePlanePointDrag(ray: down(40.1, 5.05))
+        vm.updateConstructionPointDrag(ray: down(40.1, 5.05))
         assertClose(point(vm), SIMD3(40, 10, 5), "the middle")
         XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.x), 1, accuracy: 1e-6)
 
         // Over a face, away from every curve: it keeps to its own.
-        vm.updatePlanePointDrag(ray: down(38, 2))
+        vm.updateConstructionPointDrag(ray: down(38, 2))
         assertClose(point(vm), SIMD3(38, 10, 5))
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .active, "never refused")
 
-        vm.updatePlanePointDrag(ray: down(45.02, -2))
+        vm.updateConstructionPointDrag(ray: down(45.02, -2))
         assertClose(point(vm), SIMD3(45, 10, -2), "the edge round the corner")
         XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.z), 1, accuracy: 1e-6)
-        vm.endPlanePointDrag()
+        vm.endConstructionPointDrag()
         assertClose(point(vm), SIMD3(45, 10, -2))
         XCTAssertEqual(vm.planePicks.map(\.kind), [.curve])
         vm.commitPlane()
@@ -550,22 +550,22 @@ final class PlaneHandlesTests: XCTestCase {
         vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
         vm.handle(.tap(ray: edgeFromAbove))
         let edge = vm.planePicks[0]
-        XCTAssertTrue(vm.beginPlanePointDrag())
-        vm.updatePlanePointDrag(ray: front(44.98, 3))
+        XCTAssertTrue(vm.beginConstructionPointDrag())
+        vm.updateConstructionPointDrag(ray: front(44.98, 3))
         assertClose(point(vm), SIMD3(45, 3, 5), "along another edge")
-        vm.updatePlanePointDrag(ray: front(40.05, 5.05))
+        vm.updateConstructionPointDrag(ray: front(40.05, 5.05))
         assertClose(point(vm), SIMD3(40, 5, 5), "a face's centre")
-        vm.updatePlanePointDrag(ray: front(42, 3))
+        vm.updateConstructionPointDrag(ray: front(42, 3))
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
         assertClose(vm.scene.pointMarkers.last?.position, SIMD3(42, 3, 5), "red under the finger")
-        vm.endPlanePointDrag()
+        vm.endConstructionPointDrag()
         assertClose(point(vm), SIMD3(41.3, 10, 5))
 
-        XCTAssertTrue(vm.beginPlanePointDrag())
-        vm.updatePlanePointDrag(ray: offModel)
+        XCTAssertTrue(vm.beginConstructionPointDrag())
+        vm.updateConstructionPointDrag(ray: offModel)
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
-        vm.updatePlanePointDrag(ray: front(44.98, 3))
-        vm.endPlanePointDrag()
+        vm.updateConstructionPointDrag(ray: front(44.98, 3))
+        vm.endConstructionPointDrag()
         assertClose(point(vm), SIMD3(45, 3, 5))
         XCTAssertEqual(vm.planePicks[0], edge, "the edge stays")
     }
@@ -620,10 +620,10 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertEqual(picks.map(\.kind), [.edge, .point])
         vm.handle(.tap(ray: front(0.05, 3)))
         XCTAssertEqual(vm.planePicks, picks)
-        XCTAssertTrue(vm.beginPlanePointDrag())
-        vm.updatePlanePointDrag(ray: front(0.05, 3))
+        XCTAssertTrue(vm.beginConstructionPointDrag())
+        vm.updateConstructionPointDrag(ray: front(0.05, 3))
         XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
-        vm.endPlanePointDrag()
+        vm.endConstructionPointDrag()
         XCTAssertEqual(vm.planePicks, picks)
     }
 

@@ -176,7 +176,12 @@ struct ToolPillContent {
         case .axis:
             content.glyph = .system(vm.axisConstruction.symbol)
             content.title = L("Axis")
-            content.status = vm.axisConstructionLabel
+            // Automatic names what its picks make; the prompt says what to tap.
+            if vm.axisConstruction == .automatic, !vm.axisPicks.isEmpty {
+                content.status = vm.axisConstructionLabel
+            }
+            content.description = vm.axisToolPrompt
+            content.descriptionID = "AxisToolPrompt"
             content.cancelID = "AxisCancel"
             content.applyID = "AxisApply"
             if !vm.axisPicks.isEmpty {

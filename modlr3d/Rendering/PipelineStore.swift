@@ -26,6 +26,8 @@ final class PipelineStore {
     let thickLine: MTLRenderPipelineState
     /// Visible body edges, expanded the same way with the plain edge bias.
     let thickEdge: MTLRenderPipelineState
+    /// Construction axes: dots and dashes sized on screen.
+    let axisLine: MTLRenderPipelineState
     let grid: MTLRenderPipelineState
     let texturedQuad: MTLRenderPipelineState // Insert Image reference quads
     let blobShadow: MTLRenderPipelineState   // cheap planar ground shadows
@@ -102,6 +104,7 @@ final class PipelineStore {
             let thickEdge = makePipeline(
                 vertex: "vertex_thickEdge", fragment: "fragment_flatColorClipped", blended: true
             ),
+            let axisLine = makePipeline(vertex: "vertex_axisLine", fragment: "fragment_axisLine", blended: true),
             let grid = makePipeline(vertex: "vertex_grid", fragment: "fragment_grid", blended: true),
             let texturedQuad = makePipeline(
                 vertex: "vertex_texturedQuad", fragment: "fragment_texturedQuad", blended: true
@@ -120,6 +123,7 @@ final class PipelineStore {
 
         self.thickLine = thickLine
         self.thickEdge = thickEdge
+        self.axisLine = axisLine
         self.background = background
         self.lit = lit
         self.litTextured = litTextured

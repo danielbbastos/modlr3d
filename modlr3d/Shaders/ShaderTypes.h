@@ -59,7 +59,8 @@ typedef struct {
     unsigned int selectionState;       // SelectionState
     float metallic;                    // 0 (default) = dielectric, white highlight
     float roughness;                   // 0 (default) = legacy fixed highlight; >0 mapped
-    float lineHalfWidthPx;             // thick-line pipeline: half stroke width
+    float lineHalfWidthPx;             // thick-line pipeline: half stroke width;
+                                       // axis pipeline: pixels in a screen point
     float emission;                    // Glow (spec §14): 0 lit, 1 self-lit and brightened
     float pattern;                     // MaterialPattern.shaderValue (0 none)
     float patternSize;                 // one repeat, mm (body-local)
