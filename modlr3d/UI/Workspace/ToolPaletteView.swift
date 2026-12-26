@@ -133,7 +133,7 @@ struct ToolPaletteView: View {
     @State private var expandedGroupID: String?
     @State private var openColumn: ColumnKind?
     /// Set while Plane or Axis lists its constructions: under the two in the
-    /// Reference column, or beside them when they do not fit there.
+    /// centred Reference column, or beside them when that does not fit.
     @State private var referenceMenu: ReferenceMenu?
     @State private var groupFrames: [String: CGRect] = [:]
     @State private var rowFrames: [String: CGRect] = [:]
@@ -787,7 +787,7 @@ struct ToolPaletteView: View {
 
     /// Reference (spec §6.1–6.2): Plane and Axis, and under a divider the
     /// constructions of whichever of them is open (`referenceOverlay` lists
-    /// them instead when they do not fit). Construction geometry,
+    /// them instead when the centred column does not fit). Construction geometry,
     /// so it sits apart from Modify — nothing it makes is a body. The id stays
     /// "Construct" for the UI tests; the label is Reference so it never reads
     /// like sketch mode's Construct toggle.
@@ -820,16 +820,13 @@ struct ToolPaletteView: View {
         referenceMenu != nil && !viewModel.mode.isSketching && !constructionsFitUnderReference
     }
 
-    /// The constructions fit under Plane and Axis, with the Reference column
-    /// still level with its button. Never when Reference itself has moved
+    /// The constructions fit under Plane and Axis in the Reference column,
+    /// centred in the rail's region. Never when Reference itself has moved
     /// into the rail's More column.
     private var constructionsFitUnderReference: Bool {
-        let shown = bodyLayout.shown
-        let rows = shown.filter { if case .divider = $0 { return false }; return true }
-        guard let row = rows.firstIndex(where: { $0.id == "g_Construct" }) else { return false }
-        return ReferenceMenuLayout.fitsBelow(
-            row: row, of: rows.count, available: availableHeight, rowPitch: Self.rowPitch,
-            railDividers: shown.count - rows.count, dividerPitch: Self.columnDividerPitch)
+        guard bodyLayout.shown.contains(where: { $0.id == "g_Construct" }) else { return false }
+        return ReferenceMenuLayout.fits(
+            available: availableHeight, rowPitch: Self.rowPitch, dividerPitch: Self.columnDividerPitch)
     }
 
     /// Plane or Axis: a tap lists its constructions below, or folds them.
@@ -1047,7 +1044,7 @@ struct ToolPaletteView: View {
     @ViewBuilder
     private var columnOverlay: some View {
         if let kind = openColumn, let anchor = rowFrames[columnAnchorID(kind)] {
-            columnView(columnCells(kind), anchor: anchor, growsUp: kind == .more)
+            columnView(columnCells(kind), anchor: anchor, placement: kind == .more ? .growsUp : .level)
         }
     }
 
@@ -1072,13 +1069,13 @@ struct ToolPaletteView: View {
             let showsMore = menu.showsMore && split.showsMore
             // Both columns are placed from the palette's own corner.
             ZStack(alignment: paletteOnRight ? .topTrailing : .topLeading) {
-                columnView(columnCells(listed), anchor: anchor, growsUp: false, showsLabels: !showsMore)
+                columnView(columnCells(listed), anchor: anchor, placement: .level, showsLabels: !showsMore)
                 if showsMore {
                     // More is the last row of the first column.
-                    let top = columnPlace(rows: listed.count, dividers: 0, anchor: anchor, growsUp: false).top
+                    let top = columnPlace(rows: listed.count, dividers: 0, anchor: anchor, placement: .level).top
                     let row = CGRect(x: 0, y: top + 6 + CGFloat(split.rail.count) * Self.rowPitch,
                                      width: 0, height: Self.cellHeight)
-                    columnView(columnCells(split.more.compactMap { byID[$0] }), anchor: row, growsUp: true, level: 1)
+                    columnView(columnCells(split.more.compactMap { byID[$0] }), anchor: row, placement: .growsUp, level: 1)
                 }
             }
         }
@@ -1094,9 +1091,12 @@ struct ToolPaletteView: View {
         }
     }
 
+    /// How a column stands: against its anchor row, or centred on the rail.
+    private enum ColumnPlacement { case level, growsUp, centred }
+
     /// Where a column of `rows` sits, from the palette's top, and its height
     /// (`height` is cut to the region; `fullHeight` is not).
-    private func columnPlace(rows n: Int, dividers: Int, anchor: CGRect, growsUp: Bool)
+    private func columnPlace(rows n: Int, dividers: Int, anchor: CGRect, placement: ColumnPlacement)
         -> (top: CGFloat, height: CGFloat, fullHeight: CGFloat) {
         let fullHeight = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
             + CGFloat(dividers) * Self.columnDividerPitch
@@ -1107,16 +1107,20 @@ struct ToolPaletteView: View {
         let region = availableHeight > 0 ? availableHeight : paletteSize.height
         let slack = max((region - paletteSize.height) / 2, 0)
         let height = min(fullHeight, region)
-        let wanted = growsUp ? anchor.maxY + 6 - height : anchor.minY - 6
+        let wanted = switch placement {
+        case .level: anchor.minY - 6
+        case .growsUp: anchor.maxY + 6 - height
+        case .centred: ReferenceMenuLayout.centredTop(height: height, paletteHeight: paletteSize.height)
+        }
         return (min(max(wanted, -slack), region - slack - height), height, fullHeight)
     }
 
-    /// A column of labelled cells beside the rail, level with `anchor`.
+    /// A column of labelled cells beside the rail, placed against `anchor`.
     /// `level` 1 stands beside another column, whose labels are then off.
-    private func columnView(_ cells: [ColumnCell], anchor: CGRect, growsUp: Bool,
+    private func columnView(_ cells: [ColumnCell], anchor: CGRect, placement: ColumnPlacement,
                             level: Int = 0, showsLabels: Bool = true) -> some View {
         let place = columnPlace(rows: cells.count, dividers: cells.filter(\.dividerBefore).count,
-                                anchor: anchor, growsUp: growsUp)
+                                anchor: anchor, placement: placement)
         let x = paletteSize.width + 8 + CGFloat(level) * (Self.columnWidth + 8)
         let bar = VStack(spacing: 10) {
             ForEach(cells) { cell in
@@ -1203,13 +1207,15 @@ struct ToolPaletteView: View {
     }
 
     /// A group's menu: a vertical, labelled column (the sketch rail's look)
-    /// beside the group's row, one row per tool.
+    /// beside the group's row, one row per tool. Reference's is centred in
+    /// the rail's region instead, and re-centres as it grows.
     @ViewBuilder
     private var flyoutOverlay: some View {
         if let id = expandedGroupID,
            let group = currentGroups.first(where: { $0.id == id }),
            let frame = groupFrames[id] {
-            columnView(columnCells(group.items), anchor: frame, growsUp: false)
+            columnView(columnCells(group.items), anchor: frame,
+                       placement: group.id == "Construct" ? .centred : .level)
         }
     }
 

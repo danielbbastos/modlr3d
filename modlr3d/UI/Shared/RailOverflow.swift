@@ -166,19 +166,19 @@ enum ReferenceMenuLayout {
     /// open the same way in a given window.
     static let longestList = max(PlaneConstruction.allCases.count, AxisConstruction.allCases.count)
 
-    /// `row` is Reference's place among the main rail's `count` rows; the
-    /// rail is centred in `available` (<= 0 means unknown: it fits). Its
-    /// dividers all come before Reference.
-    static func fitsBelow(row: Int, of count: Int, available: CGFloat,
-                          rowPitch: CGFloat, railDividers: Int, dividerPitch: CGFloat) -> Bool {
+    /// The Reference column, centred in the region the rail is centred in
+    /// (`available`; <= 0 means unknown: it fits), holds Plane, Axis, the
+    /// divider and the constructions.
+    static func fits(available: CGFloat, rowPitch: CGFloat, dividerPitch: CGFloat) -> Bool {
         guard available > 0 else { return true }
-        let dividers = CGFloat(railDividers) * dividerPitch
         // n rows, the spacing between them and the padding: n pitches + 2.
-        let rail = CGFloat(count) * rowPitch + 2 + dividers
-        // Plane, Axis, the divider and the constructions, level with Reference.
-        let column = CGFloat(longestList + 2) * rowPitch + 2 + dividerPitch
-        let top = max((available - rail) / 2, 0) + CGFloat(row) * rowPitch + dividers
-        return top + column <= available
+        return CGFloat(longestList + 2) * rowPitch + 2 + dividerPitch <= available
+    }
+
+    /// The top of a column `height` tall centred on a palette `paletteHeight`
+    /// tall, from the palette's top.
+    static func centredTop(height: CGFloat, paletteHeight: CGFloat) -> CGFloat {
+        (paletteHeight - height) / 2
     }
 
     /// The constructions listed beside Plane and Axis, and those behind More.

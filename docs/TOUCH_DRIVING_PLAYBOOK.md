@@ -18,12 +18,12 @@ centring, so find them by id): Sketch (`SketchGroup`), Modify (`ModifyGroup`:
 Extrude, Revolve, Sweep, Loft, Chamfer, Fillet, Shell, Replace Face,
 Imprint Edge, Delete Face, then Union, Subtract and Intersect), Transform
 (`TransformGroup`), Reference (`ConstructGroup`: Plane and Axis; a tap on
-either lists its constructions below a divider in the same column. Where
-they do not fit below, as in landscape, Plane and Axis take the rail's place
-and the constructions stand beside them, the last ones behind
-`ReferenceMoreButton` in a short window. Another tap, or one on empty canvas,
-folds them) and Measure
-(`MeasureButton`). Bottom-left corner: History (`HistoryButton`) and
+either lists its constructions below a divider in the same column. The
+column is centred beside the rail, so Plane and Axis move up when it opens:
+find them again before the next tap. Only in a window too short for the whole
+column do Plane and Axis take the rail's place, with the constructions beside
+them, the last ones behind `ReferenceMoreButton`. Another tap, or one on empty
+canvas, folds them) and Measure (`MeasureButton`). Bottom-left corner: History (`HistoryButton`) and
 Variables (`VariablesButton`) above Undo | Redo (`UndoButton`, `RedoButton`)
 and Delete (`DeleteButton`); Items (`ItemsButton`) bottom right. Top bar:
 View & Appearance (`ViewsMenu`, Zoom to Fit inside its View tab).
