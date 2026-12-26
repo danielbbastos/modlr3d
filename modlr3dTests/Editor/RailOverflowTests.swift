@@ -197,25 +197,23 @@ final class ModifyRailLayoutTests: XCTestCase {
 }
 
 final class ReferenceMenuLayoutTests: XCTestCase {
-    /// The main rail: Sketch, Modify, Transform, Reference, Measure.
-    private func fits(_ available: CGFloat, dividers: Int = 0) -> Bool {
-        ReferenceMenuLayout.fitsBelow(row: 3 + dividers, of: 5 + dividers, available: available,
-                                      rowPitch: 50,
-                                      railDividers: dividers, dividerPitch: 19)
+    private func fits(_ available: CGFloat) -> Bool {
+        ReferenceMenuLayout.fits(available: available, rowPitch: 50, dividerPitch: 19)
     }
 
-    func testFitsOnlyWithRoomBelowReference() {
-        // Plane's seven constructions, for Axis too: a 471 pt column, 24 pt
-        // below the middle.
+    func testFitsOnlyWhenTheCentredColumnFits() {
+        // Plane's seven constructions, for Axis too: a 471 pt column.
         XCTAssertEqual(ReferenceMenuLayout.longestList, PlaneConstruction.allCases.count)
-        XCTAssertTrue(fits(990))
-        XCTAssertTrue(fits(2 * (471 + 24)))
-        XCTAssertFalse(fits(2 * (471 + 24) - 1))
+        XCTAssertTrue(fits(471))
+        XCTAssertFalse(fits(470))
         XCTAssertTrue(fits(0), "unknown height")
     }
 
-    func testCancelSelectionPushesReferenceDown() {
-        XCTAssertFalse(fits(990, dividers: 1))
+    func testColumnIsCentredOnTheRail() {
+        for height: CGFloat in [102, 471] {
+            let top = ReferenceMenuLayout.centredTop(height: height, paletteHeight: 300)
+            XCTAssertEqual(top + height / 2, 150)
+        }
     }
 
     func testShortWindowMovesTheRestIntoMore() {

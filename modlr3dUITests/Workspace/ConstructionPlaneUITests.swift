@@ -61,24 +61,27 @@ final class ConstructionPlaneUITests: XCTestCase {
         XCTAssertTrue(plane.waitForNonExistence(timeout: 3))
     }
 
-    /// With no room below, Plane and Axis take the main rail's place and the
-    /// constructions stand beside them; folding brings the rail back.
-    func testConstructionsStandBesideWhenTheyDoNotFitBelow() throws {
+    /// In landscape too the main rail stays, and the open column is centred
+    /// beside it with the constructions under Plane and Axis.
+    func testReferenceColumnIsCentredBesideTheRailInLandscape() throws {
         let (app, _) = appWithCylinder()
         XCUIDevice.shared.orientation = .landscapeLeft
         let offset = app.buttons["PlaneConstruction-offset"]
-        let plane = app.buttons["PlaneButton"], modify = app.buttons["ModifyGroup"]
+        let last = app.buttons["PlaneConstruction-parallelToFaceAtPoint"]
+        let plane = app.buttons["PlaneButton"], axis = app.buttons["AxisButton"]
+        let sketch = app.buttons["SketchGroup"], measure = app.buttons["MeasureButton"]
 
         tapPaletteTool(app, group: "Construct", id: "PlaneButton")
         XCTAssertTrue(offset.waitForExistence(timeout: 3))
-        XCTAssertTrue(modify.waitForNonExistence(timeout: 3))
-        XCTAssertGreaterThan(offset.frame.minX, plane.frame.maxX)
-        app.buttons["AxisButton"].tap()
-        XCTAssertTrue(app.buttons["AxisConstruction-twoPoints"].waitForExistence(timeout: 3))
-        XCTAssertFalse(modify.exists)
-        app.buttons["AxisButton"].tap()
-        XCTAssertTrue(modify.waitForExistence(timeout: 3))
-        XCTAssertTrue(plane.isHittable)
+        XCTAssertTrue(sketch.isHittable && measure.isHittable, "the main rail stays")
+        XCTAssertEqual(offset.frame.midX, plane.frame.midX, accuracy: 1)
+        XCTAssertGreaterThan(offset.frame.minY, axis.frame.maxY)
+        let railMiddle = (sketch.frame.minY + measure.frame.maxY) / 2
+        XCTAssertEqual((plane.frame.minY + last.frame.maxY) / 2, railMiddle, accuracy: 2)
+
+        plane.tap()
+        XCTAssertTrue(offset.waitForNonExistence(timeout: 3))
+        XCTAssertEqual((plane.frame.minY + axis.frame.maxY) / 2, railMiddle, accuracy: 2)
     }
 
     func testOffsetPlaneFromTheCapCommitsToItems() throws {
