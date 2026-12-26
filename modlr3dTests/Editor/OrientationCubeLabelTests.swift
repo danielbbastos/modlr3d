@@ -113,11 +113,12 @@ final class OrientationCubeLabelTests: XCTestCase {
 
     // MARK: Printed on the face
 
-    private func orbit(azimuth: Float, elevation: Float) -> TurntableCamera {
+    private func orbit(azimuth: Float, elevation: Float, roll: Float = 0) -> TurntableCamera {
         var cam = TurntableCamera()
         cam.distance = 500
         cam.azimuth = azimuth * .pi / 180
         cam.elevation = elevation * .pi / 180
+        cam.roll = roll * .pi / 180
         return cam
     }
 
@@ -163,15 +164,42 @@ final class OrientationCubeLabelTests: XCTestCase {
     }
 
     func testNamesNeverReadUpsideDown() {
-        for az in stride(from: 0, to: 360, by: 15) {
-            for el in stride(from: -90, through: 90, by: 15) {
-                let cam = orbit(azimuth: Float(az), elevation: Float(el))
-                for f in OrientationCube.faceNormals {
-                    let t = OrientationCube.labelTransform(up: f.up, normal: f.normal, camera: cam)
-                    XCTAssertGreaterThanOrEqual(t.d, -1e-3, "\(f.name) az \(az) el \(el)")
+        // Rolled too: the spin arrows turn the view 90° at a time.
+        for roll: Float in [0, 90, -90, 180, 37] {
+            for az in stride(from: 0, to: 360, by: 15) {
+                for el in stride(from: -90, through: 90, by: 15) {
+                    let cam = orbit(azimuth: Float(az), elevation: Float(el), roll: roll)
+                    for f in OrientationCube.faceNormals {
+                        let t = OrientationCube.labelTransform(up: f.up, normal: f.normal, camera: cam)
+                        XCTAssertGreaterThanOrEqual(t.d, -1e-3, "\(f.name) az \(az) el \(el) roll \(roll)")
+                    }
                 }
             }
         }
+    }
+
+    func testASideNameSpunHalfwayRoundIsTurnedToReadUpright() {
+        assertIdentity(transform("Front", orbit(azimuth: 0, elevation: 0, roll: 180)),
+                       "Front spun 180° reads upright")
+    }
+
+    func testASideNameSpunAQuarterFollowsTheFaceUnturned() {
+        // Neither way up is more upright, so the name stays as printed: the
+        // two quarter turns read in opposite directions.
+        let f = face("Front")
+        let right: SIMD3<Float> = simd_cross(f.up, f.normal)
+        var runs: [CGFloat] = []
+        for roll: Float in [90, -90] {
+            let cam = orbit(azimuth: 0, elevation: 0, roll: roll)
+            let view = cam.viewMatrix
+            let camUp = SIMD3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
+            let t = transform("Front", cam)
+            XCTAssertEqual(t.d, 0, accuracy: 1e-4)
+            XCTAssertEqual(t.b, CGFloat(-simd_dot(right, camUp)), accuracy: 1e-4)
+            runs.append(t.b)
+        }
+        XCTAssertEqual(abs(runs[0]), 1, accuracy: 1e-4)
+        XCTAssertEqual(runs[0], -runs[1], accuracy: 1e-4)
     }
 
     func testTransformFollowsTheProjectedFace() {
@@ -297,7 +325,7 @@ final class OrientationCubePaletteTests: XCTestCase {
                 for kind: OrientationCubeRenderer.Facet.Kind in [.face, .edge] {
                     let s = p.shade(kind, lambert: l)
                     let bg = SIMD3(s.x, s.y, s.z)
-                    // Dark ink is drawn at 0.92 opacity over the facet.
+                    // In dark appearance the ink is drawn at 0.92 opacity.
                     let alpha: Float = dark ? 0.92 : 1
                     let ink = p.labelInk * alpha + bg * (1 - alpha)
                     XCTAssertGreaterThanOrEqual(contrast(ink, bg), 4.5, "dark: \(dark) lambert: \(l)")
