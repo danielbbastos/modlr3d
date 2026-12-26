@@ -161,9 +161,10 @@ nonisolated struct AxisDrawable: Equatable {
         end = SIMD3<Float>(ends.end)
     }
 
-    /// Every axis, being placed or finished: the construction planes' blue,
-    /// deep enough to show on a picked face as well as on the canvas.
-    static let color = SIMD4<Float>(0.24, 0.40, 0.74, 1)
+    /// Every axis, being placed or finished: magenta, which nothing else in
+    /// the view uses, so it never blends with a selected (blue) face, a snap
+    /// face (violet) or either canvas.
+    static let color = SIMD4<Float>(0.86, 0.12, 0.50, 1)
     /// What is left of it behind a surface or inside a solid.
     static let hiddenOpacity: Float = 0.6
 }
