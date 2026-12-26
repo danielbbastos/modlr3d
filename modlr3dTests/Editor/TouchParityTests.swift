@@ -3,7 +3,7 @@
 //  modlr3dTests
 //
 //  Finger / Pencil touch handling: the cube's finger-vs-Pencil picks, the
-//  chamfered cube, the tripod, the grid's normal axis, Field of View as a
+//  rounded cube, the tripod, the grid's normal axis, Field of View as a
 //  dolly-zoom, and the Finger Taps Select setting.
 //
 

@@ -55,6 +55,21 @@ nonisolated enum OrientationCube {
         )
     }
 
+    /// The background gradient's colour behind the cube's centre. Mirrors
+    /// fragment_backgroundGradient, vignette included.
+    static func backgroundColor(
+        top: SIMD3<Float>, bottom: SIMD3<Float>, viewSize: CGSize
+    ) -> SIMD3<Float> {
+        guard viewSize.width > 0, viewSize.height > 0 else { return top }
+        let cube = rect(in: viewSize)
+        let u = Float(cube.midX / viewSize.width)
+        let v = min(max(Float(1 - cube.midY / viewSize.height), 0), 1)
+        let color: SIMD3<Float> = bottom + (top - bottom) * v
+        let centered = SIMD2<Float>(u - 0.5, v - 0.45)
+        let vignette: Float = 1 - 0.18 * simd_dot(centered, centered) * 2.2
+        return color * vignette
+    }
+
     // MARK: - Face labels (spec §7.2)
 
     /// A standard-view name drawn over the cube face that snaps to it.
@@ -317,8 +332,6 @@ nonisolated struct OrientationCubePalette: Equatable, Sendable {
     var diffuse: Float
     /// Face-name text colour.
     var labelInk: SIMD3<Float>
-    /// Tripod letter colours, X / Y / Z.
-    var axisLetters: [SIMD3<Float>]
 
     /// Outline colour drawn around each flat face and each spherical corner.
     var outline: SIMD4<Float>
@@ -339,13 +352,44 @@ nonisolated struct OrientationCubePalette: Equatable, Sendable {
             ? Self(face: SIMD3(0.24, 0.245, 0.255), bevel: SIMD3(0.33, 0.335, 0.345),
                    ambient: 0.72, diffuse: 0.45,
                    labelInk: SIMD3(repeating: 1),
-                   axisLetters: [SIMD3(0.92, 0.36, 0.36), SIMD3(0.36, 0.78, 0.40), SIMD3(0.35, 0.55, 0.98)],
                    outline: SIMD4(0.10, 0.105, 0.11, 1))
             : Self(face: SIMD3(0.915, 0.92, 0.935), bevel: SIMD3(0.74, 0.76, 0.80),
                    ambient: 0.90, diffuse: 0.10,
                    labelInk: SIMD3(0.16, 0.17, 0.20),
-                   axisLetters: [SIMD3(0.68, 0.12, 0.12), SIMD3(0.08, 0.40, 0.15), SIMD3(0.12, 0.30, 0.78)],
                    outline: SIMD4(0.47, 0.50, 0.55, 1))
+    }
+
+    /// Tripod letter colours, X / Y / Z: bright for a dark background, deep
+    /// for a light one.
+    static let brightAxisLetters: [SIMD3<Float>] = [
+        SIMD3(0.92, 0.36, 0.36), SIMD3(0.36, 0.78, 0.40), SIMD3(0.35, 0.55, 0.98),
+    ]
+    static let deepAxisLetters: [SIMD3<Float>] = [
+        SIMD3(0.68, 0.12, 0.12), SIMD3(0.08, 0.40, 0.15), SIMD3(0.12, 0.30, 0.78),
+    ]
+
+    /// The letter set that reads better on `background`, judged by its least
+    /// readable letter. The letters sit on the background itself, which
+    /// Visualize sets apart from the app's appearance, so light or dark mode
+    /// alone cannot choose them.
+    static func axisLetters(on background: SIMD3<Float>) -> [SIMD3<Float>] {
+        func worst(_ letters: [SIMD3<Float>]) -> Float {
+            letters.map { contrast($0, background) }.min() ?? 0
+        }
+        return worst(brightAxisLetters) > worst(deepAxisLetters) ? brightAxisLetters : deepAxisLetters
+    }
+
+    /// WCAG contrast ratio of two sRGB colours, 1...21.
+    static func contrast(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    private static func luminance(_ c: SIMD3<Float>) -> Float {
+        func linear(_ v: Float) -> Float {
+            v <= 0.03928 ? v / 12.92 : powf((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(c.x) + 0.7152 * linear(c.y) + 0.0722 * linear(c.z)
     }
 }
 

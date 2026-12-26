@@ -277,14 +277,8 @@ private extension CGRect {
 
 final class OrientationCubePaletteTests: XCTestCase {
 
-    private func luminance(_ c: SIMD3<Float>) -> Float {
-        func lin(_ v: Float) -> Float { v <= 0.03928 ? v / 12.92 : powf((v + 0.055) / 1.055, 2.4) }
-        return 0.2126 * lin(c.x) + 0.7152 * lin(c.y) + 0.0722 * lin(c.z)
-    }
-
     private func contrast(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
-        let la = luminance(a), lb = luminance(b)
-        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        OrientationCubePalette.contrast(a, b)
     }
 
     private let lamberts: [Float] = stride(from: 0, through: 1, by: 0.1).map { Float($0) }
@@ -318,6 +312,11 @@ final class OrientationCubePaletteTests: XCTestCase {
         }
     }
 
+    func testContrastMatchesKnownRatios() {
+        XCTAssertEqual(contrast(SIMD3(repeating: 0), SIMD3(repeating: 1)), 21, accuracy: 0.01)
+        XCTAssertEqual(contrast(SIMD3(repeating: 1), SIMD3(repeating: 1)), 1, accuracy: 1e-5)
+    }
+
     func testLabelInkContrastsWithShadedFace() {
         for dark in [true, false] {
             let p = OrientationCubePalette.palette(dark: dark)
@@ -344,12 +343,60 @@ final class OrientationCubePaletteTests: XCTestCase {
         }
     }
 
-    func testLightAxisLettersContrastWithBackground() {
+    private let portrait = CGSize(width: 834, height: 1194)
+
+    private func canvas(dark: Bool) -> SIMD3<Float> {
+        let g = Renderer.viewportBackground(dark: dark)
+        return OrientationCube.backgroundColor(
+            top: SIMD3(g.top.x, g.top.y, g.top.z),
+            bottom: SIMD3(g.bottom.x, g.bottom.y, g.bottom.z), viewSize: portrait)
+    }
+
+    private func behindCube(_ environment: VisualizationEnvironment) -> SIMD3<Float> {
+        let lighting = VisualizationLighting(environment)
+        return OrientationCube.backgroundColor(
+            top: lighting.backgroundTop, bottom: lighting.backgroundBottom, viewSize: portrait)
+    }
+
+    private func worst(_ letters: [SIMD3<Float>], on background: SIMD3<Float>) -> Float {
+        letters.map { contrast($0, background) }.min() ?? 0
+    }
+
+    func testAxisLettersFollowTheCanvas() {
+        XCTAssertEqual(OrientationCubePalette.axisLetters(on: canvas(dark: false)),
+                       OrientationCubePalette.deepAxisLetters)
+        XCTAssertEqual(OrientationCubePalette.axisLetters(on: canvas(dark: true)),
+                       OrientationCubePalette.brightAxisLetters)
         // The darker end of the canvas gradient: the harder one to read on.
-        let bottom = Renderer.viewportBackground(dark: false).bottom
-        let bg = SIMD3(bottom.x, bottom.y, bottom.z)
-        for c in OrientationCubePalette.palette(dark: false).axisLetters {
-            XCTAssertGreaterThanOrEqual(contrast(c, bg), 4.5, "\(c)")
+        let g = Renderer.viewportBackground(dark: false).bottom
+        XCTAssertGreaterThanOrEqual(
+            worst(OrientationCubePalette.deepAxisLetters, on: SIMD3(g.x, g.y, g.z)), 4.5)
+    }
+
+    func testAxisLettersFollowVisualizesOwnBackground() {
+        // Dark environments take the bright letters and light ones the deep
+        // letters, whatever the app's appearance.
+        for (name, bright) in [("Studio", false), ("Overcast", false), ("Warm Interior", false),
+                               ("Sunset", true), ("Night", true)] {
+            var environment = VisualizationEnvironment()
+            environment.preset = name
+            XCTAssertEqual(OrientationCubePalette.axisLetters(on: behindCube(environment)),
+                           bright ? OrientationCubePalette.brightAxisLetters
+                                  : OrientationCubePalette.deepAxisLetters, name)
         }
+        var custom = VisualizationEnvironment()
+        custom.background = .color
+        custom.backgroundColor = SIMD3(0, 0, 0)
+        XCTAssertEqual(OrientationCubePalette.axisLetters(on: behindCube(custom)),
+                       OrientationCubePalette.brightAxisLetters)
+    }
+
+    func testBackgroundColorFollowsTheGradientDownTheScreen() {
+        // The cube is near the top of a tall view, so its colour is close to
+        // the gradient's top, darkened a little by the vignette.
+        let c = OrientationCube.backgroundColor(
+            top: SIMD3(repeating: 1), bottom: SIMD3(repeating: 0), viewSize: portrait)
+        XCTAssertGreaterThan(c.x, 0.65)
+        XCTAssertLessThan(c.x, 0.9)
     }
 }

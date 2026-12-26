@@ -17,14 +17,27 @@ import SwiftUI
 struct OrientationCubeLabels: View {
     @Bindable var viewModel: EditorViewModel
 
-    static func axisColor(_ name: String, dark: Bool) -> Color {
-        let letters = OrientationCubePalette.palette(dark: dark).axisLetters
-        let c = switch name {
-        case "X": letters[0]
-        case "Y": letters[1]
-        default: letters[2]
+    /// The tripod letters' colours by name, for the background on screen
+    /// behind the cube: the canvas's, or Visualize's own.
+    private func axisColors(viewSize: CGSize) -> [String: Color] {
+        let top: SIMD3<Float>
+        let bottom: SIMD3<Float>
+        if viewModel.visualizeActive {
+            let lighting = VisualizationLighting(viewModel.visualizationEnvironment)
+            top = lighting.backgroundTop
+            bottom = lighting.backgroundBottom
+        } else {
+            let canvas = Renderer.viewportBackground(dark: viewModel.darkCanvas)
+            top = SIMD3(canvas.top.x, canvas.top.y, canvas.top.z)
+            bottom = SIMD3(canvas.bottom.x, canvas.bottom.y, canvas.bottom.z)
         }
-        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
+        let letters = OrientationCubePalette.axisLetters(
+            on: OrientationCube.backgroundColor(top: top, bottom: bottom, viewSize: viewSize))
+        var colors: [String: Color] = [:]
+        for (axis, c) in zip(OrientationCube.tripodAxes, letters) {
+            colors[axis.name] = Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
+        }
+        return colors
     }
 
     /// Face-name ink: white at 0.92 on the dark cube, dark ink on the light one.
@@ -50,27 +63,30 @@ struct OrientationCubeLabels: View {
         let _ = viewModel.cameraEpoch
         let dark = viewModel.darkCanvas
         let width = OrientationCube.faceLabelWidth
-        ZStack(alignment: .topLeading) {
-            ForEach(viewModel.cameraControl?.orientationCubeLabels() ?? []) { label in
-                // Ink on the face: no shadow, and the face's own projection
-                // applied about the frame's centre.
-                Text(label.title)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .foregroundStyle(Self.labelColor(dark: dark))
-                    .frame(width: width, height: Self.faceLabelHeight)
-                    .transformEffect(Self.aboutCentre(label.transform, width: width))
-                    .opacity(label.opacity)
-                    .position(label.point)
-            }
-            // The tripod's letters, in the axis colours.
-            ForEach(viewModel.cameraControl?.orientationCubeAxisLabels() ?? []) { label in
-                Text(label.name)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Self.axisColor(label.name, dark: dark))
-                    .opacity(label.opacity)
-                    .position(label.point)
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                ForEach(viewModel.cameraControl?.orientationCubeLabels() ?? []) { label in
+                    // Ink on the face: no shadow, and the face's own projection
+                    // applied about the frame's centre.
+                    Text(label.title)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(Self.labelColor(dark: dark))
+                        .frame(width: width, height: Self.faceLabelHeight)
+                        .transformEffect(Self.aboutCentre(label.transform, width: width))
+                        .opacity(label.opacity)
+                        .position(label.point)
+                }
+                // The tripod's letters, in the axis colours.
+                let axisColors = axisColors(viewSize: proxy.size)
+                ForEach(viewModel.cameraControl?.orientationCubeAxisLabels() ?? []) { label in
+                    Text(label.name)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(axisColors[label.name] ?? .primary)
+                        .opacity(label.opacity)
+                        .position(label.point)
+                }
             }
         }
         // The cube's own tap/drag handling lives in the viewport; the names
