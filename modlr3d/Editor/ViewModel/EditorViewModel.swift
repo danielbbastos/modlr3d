@@ -5556,10 +5556,8 @@ final class EditorViewModel {
 
     var pendingAxisPreview: ConstructionAxis?
 
-    /// Names the construction the current picks resolve to, for the bar;
-    /// for an explicit construction, what to do next.
+    /// Names what Automatic's picks resolve to, for the bar.
     var axisConstructionLabel: String {
-        if axisConstruction != .automatic { return axisToolPrompt }
         switch axisPicks.count {
         case 0: return L("Tap an edge or face")
         case 1:

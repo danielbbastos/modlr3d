@@ -278,8 +278,11 @@ extension EditorViewModel {
             if pickedConstructionPoint(under: ray) != nil {
                 return removeAxisPicks(at: [point])
             }
+            // Another face's own snap points mean that face; a sketch point
+            // counts whatever it lies on.
             if let hit = constructionPointHit(ray: ray, reachPoints: reach), hit.snapped,
-               hit.host == nil || hit.host == constructionFaceHost || hit.host == constructionPointHost {
+               hit.host == constructionFaceHost || hit.host == constructionPointHost
+                || !(hit.host?.hints.contains(hit.point) ?? false) {
                 moveAxisPoint(to: hit)
             } else if let tapped = faceReferenceHit(ray: ray) {
                 let source = tapped.reference.constructionSource
@@ -477,6 +480,9 @@ extension EditorViewModel {
         case 2:
             guard case let .planarFace(originA, normalA) = picks[0],
                   case let .planarFace(originB, normalB) = picks[1],
+                  // Mesh normals are single precision: closer to parallel
+                  // than this is noise, and the line would be far away.
+                  simd_length(simd_cross(simd_normalize(normalA), simd_normalize(normalB))) > 1e-4,
                   var axis = ConstructionAxisKit.intersection(
                       planeAOrigin: originA, planeANormal: normalA,
                       planeBOrigin: originB, planeBNormal: normalB)

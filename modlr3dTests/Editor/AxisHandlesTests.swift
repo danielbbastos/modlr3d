@@ -179,6 +179,27 @@ final class AxisHandlesTests: XCTestCase {
         assertAlong(direction(vm), SIMD3(0, 0, 1), "the front face's normal")
     }
 
+    /// A sketch point moves the point there even on a face that is not picked.
+    func testATapOnASketchPointOnAnotherFaceMovesThePoint() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        // Lying on the box's front face (z = 5).
+        let plane = SketchPlane(origin: SIMD3(0, 0, 5), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
+        vm.session.perform(AddSketchCommand(sketch: Sketch(plane: plane, entities: [
+            .line(id: UUID(), a: SIMD2(38, 3), b: SIMD2(42, 7)),
+        ])))
+        vm.beginAxisTool(.perpendicularToFaceAtPoint)
+        vm.handle(.tap(ray: down(42, 1.3)))
+        vm.handle(.tap(ray: front(38.03, 3.03)))
+        XCTAssertEqual(vm.axisPicks.map(\.kind), [.face, .point])
+        assertClose(points(vm).first, SIMD3(38, 3, 5))
+        assertAlong(direction(vm), SIMD3(0, 1, 0), "the direction stays the top face's")
+
+        // The dot is on the front face now, so its corners count too.
+        vm.handle(.tap(ray: front(44.95, 0.05)))
+        assertClose(points(vm).first, SIMD3(45, 0, 5), "a corner of the face under the dot")
+    }
+
     func testARoundFaceIsRefusedWithANoticeAndThePicksStay() throws {
         let vm = try makeViewModel()
         try addBox(vm)

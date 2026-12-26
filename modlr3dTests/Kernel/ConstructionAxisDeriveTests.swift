@@ -147,6 +147,19 @@ final class ConstructionAxisDeriveTests: XCTestCase {
         XCTAssertEqual(simd_length(axis.origin - SIMD3(40, 10, 5)), 0, accuracy: 1e-9)
     }
 
+    /// Mesh normals are single precision: two parallel faces can be a hair
+    /// off, and their line would then be kilometres away.
+    func testNearlyParallelPlanesGiveNoAxis() {
+        func axis(tilt: Double) -> ConstructionAxis? {
+            EditorViewModel.deriveAxis(from: [
+                .planarFace(origin: SIMD3(0, 10, 0), normal: SIMD3(0, 1, 0)),
+                .planarFace(origin: SIMD3(0, 0, 0), normal: SIMD3(sin(tilt), cos(tilt), 0)),
+            ], construction: .twoPlanes, length: 10)
+        }
+        XCTAssertNil(axis(tilt: 1e-5))
+        XCTAssertNotNil(axis(tilt: 0.1 * .pi / 180), "a tenth of a degree is meant")
+    }
+
     func testSuggestedLengths() {
         let fallback = 77.0
         func suggested(_ picks: [Pick], _ construction: AxisConstruction) -> Double {

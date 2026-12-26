@@ -313,8 +313,8 @@ nonisolated enum ConstructionPicker {
     /// Where the tapped spot counts, once every slot is filled.
     enum SpotRule {
         case none
-        /// One slot whose spot matters (a face at a point, a curve at a
-        /// point): the same reference at another spot moves the pick.
+        /// One slot whose spot matters (a curve at a point): the same
+        /// reference at another spot moves the pick.
         case own
     }
 
