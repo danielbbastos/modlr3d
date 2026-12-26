@@ -1715,6 +1715,15 @@ extension EditorViewModel {
         return spec
     }
 
+    /// The largest count a one-direction or circular step may take, so its
+    /// bodies × positions stay within the pattern limit.
+    func patternMaxCount(_ id: FeatureID) -> Int {
+        guard case let .pattern(_, _, extras)? = session.document.features.node(id)?.kind else {
+            return PatternKit.maxPatternResult
+        }
+        return PatternKit.maxQuantity(forDirection: 0, of: [], bodyCount: 1 + (extras?.count ?? 0))
+    }
+
     /// History-panel edit: change a pattern's total instance count (incl. the
     /// original). Rebuilds the full spec with the one field changed and routes
     /// through `session.editPatternFeature`, which resizes the node's
@@ -1723,7 +1732,7 @@ extension EditorViewModel {
     func editPatternCount(_ id: FeatureID, _ count: Int) {
         // A multi-direction step is edited in its tool, not inline.
         guard var spec = patternSpec(of: id), spec.directions == nil else { return }
-        let clamped = max(1, count)
+        let clamped = min(max(1, count), patternMaxCount(id))
         guard clamped != spec.count else { return }
         spec.count = clamped
         prepareForHistoryChange()

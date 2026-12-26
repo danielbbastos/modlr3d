@@ -402,7 +402,8 @@ struct BodyToolOptionsForm: View {
                             value: Binding(get: { Double(viewModel.patternState?.count ?? 3) },
                                            set: { viewModel.patternState?.count = PatternKit.quantity($0) }),
                             // A reopened step allows what its History field did.
-                            kind: .plain, clamp: viewModel.bodyStepEdit == nil ? 1...64 : 1...999,
+                            kind: .plain, clamp: viewModel.bodyStepEdit == nil ? 1...64
+                                : 1...Double(min(999, viewModel.openPatternStepMaxCount)),
                             width: 90, identifier: "PatternCount")
                     }
                     if state.kind == .linear {
@@ -461,9 +462,7 @@ struct BodyToolOptionsForm: View {
     @ViewBuilder
     private func linearDirectionRows(_ i: Int, _ state: LinearPatternState) -> some View {
         let direction = state.directions[i]
-        let axes = viewModel.session.document.axes
-        let worldAxis = LinearPatternState.worldAxes.contains { simd_distance($0, direction.axis) < 1e-9 }
-        if !axes.isEmpty || !worldAxis {
+        if !viewModel.session.document.axes.isEmpty || !state.hasDefaultAxes {
             OptionRow(L("Axis")) { linearAxisMenu(i, direction) }
         }
         OptionPickerRow(L("Distance Type"), "PatternDistanceType\(i + 1)", selection: Binding(

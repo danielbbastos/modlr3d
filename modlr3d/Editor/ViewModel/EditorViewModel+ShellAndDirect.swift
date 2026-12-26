@@ -1192,20 +1192,23 @@ extension EditorViewModel {
         guard case .patterning = mode, let state = patternState, state.linear == nil,
               let body = patternSourceBody(state)
         else { return }
-        let aabb = body.render.localAABB
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
         var hi = -lo
-        for transform in patternTransforms(state) {
-            let matrix = Self.composedPatternTransform(transform, base: body.transform).matrixFloat
-            for i in 0..<8 {
-                let corner = SIMD3<Float>(
-                    (i & 1) == 0 ? aabb.min.x : aabb.max.x,
-                    (i & 2) == 0 ? aabb.min.y : aabb.max.y,
-                    (i & 4) == 0 ? aabb.min.z : aabb.max.z
-                )
-                let world = matrix * SIMD4(corner, 1)
-                lo = simd_min(lo, SIMD3(world.x, world.y, world.z))
-                hi = simd_max(hi, SIMD3(world.x, world.y, world.z))
+        let transforms = patternTransforms(state)
+        for body in [body] + state.extraSources {
+            let aabb = body.render.localAABB
+            for transform in transforms {
+                let matrix = Self.composedPatternTransform(transform, base: body.transform).matrixFloat
+                for i in 0..<8 {
+                    let corner = SIMD3<Float>(
+                        (i & 1) == 0 ? aabb.min.x : aabb.max.x,
+                        (i & 2) == 0 ? aabb.min.y : aabb.max.y,
+                        (i & 4) == 0 ? aabb.min.z : aabb.max.z
+                    )
+                    let world = matrix * SIMD4(corner, 1)
+                    lo = simd_min(lo, SIMD3(world.x, world.y, world.z))
+                    hi = simd_max(hi, SIMD3(world.x, world.y, world.z))
+                }
             }
         }
         guard lo.x <= hi.x else { return }

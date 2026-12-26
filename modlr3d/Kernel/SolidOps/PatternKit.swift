@@ -113,9 +113,9 @@ nonisolated enum PatternKit {
 
     /// Output ids for a pattern step after an edit, so each copy keeps its id
     /// while its (source body, grid position) survives. Output order is: for
-    /// each source, its instances 1..<instanceCount. Old directions match new
-    /// ones by equal axis, else by index if that slot is free; a new key gets
-    /// a fresh id. Circular matches by instance index.
+    /// each source, its instances 1..<instanceCount. Directions pair up as
+    /// `matchedDirections` says; a new key gets a fresh id. Circular matches
+    /// by instance index.
     static func remappedOutputIDs(
         oldSpec: PatternSpec, oldSources: [BodyID], oldOutputs: [BodyID],
         newSpec: PatternSpec, newSources: [BodyID],
@@ -136,17 +136,8 @@ nonisolated enum PatternKit {
         // Which old direction slot feeds each new slot (nil = new direction).
         var slotMap: [Int?] = [nil, nil, nil]
         if oldSpec.kind == .linear, newSpec.kind == .linear {
-            let oldDirs = Array(oldSpec.linearDirections.prefix(3))
-            let newDirs = Array(newSpec.linearDirections.prefix(3))
-            var claimed = Set<Int>()
-            for (n, nd) in newDirs.enumerated() {
-                if let o = oldDirs.indices.first(where: { !claimed.contains($0) && sameAxis(oldDirs[$0].axis, nd.axis) }) {
-                    slotMap[n] = o; claimed.insert(o)
-                }
-            }
-            for n in newDirs.indices where slotMap[n] == nil && n < oldDirs.count && !claimed.contains(n) {
-                slotMap[n] = n; claimed.insert(n)
-            }
+            slotMap = matchedDirections(old: Array(oldSpec.linearDirections.prefix(3)),
+                                        new: Array(newSpec.linearDirections.prefix(3)))
         } else if oldSpec.kind == newSpec.kind {
             slotMap[0] = 0
         }
@@ -166,6 +157,30 @@ nonisolated enum PatternKit {
                 } else {
                     result.append(makeID())
                 }
+            }
+        }
+        return result
+    }
+
+    /// For each of three new direction slots, the old one its copies come
+    /// from. Only directions with copies (a quantity above 1) pair up: an
+    /// unused one has no ids to pass on, and must not stand in the way of
+    /// one that has. Best match first: the same axis in the same slot, the
+    /// same axis, the same slot (its axis was changed), then what is left in
+    /// order.
+    private static func matchedDirections(old: [PatternDirection], new: [PatternDirection]) -> [Int?] {
+        var result: [Int?] = [nil, nil, nil]
+        var free = old.indices.filter { old[$0].count > 1 }
+        let rules: [(Int, Int) -> Bool] = [
+            { $0 == $1 && sameAxis(old[$0].axis, new[$1].axis) },
+            { sameAxis(old[$0].axis, new[$1].axis) },
+            { $0 == $1 },
+            { _, _ in true },
+        ]
+        for matches in rules {
+            for n in new.indices where new[n].count > 1 && result[n] == nil {
+                guard let at = free.firstIndex(where: { matches($0, n) }) else { continue }
+                result[n] = free.remove(at: at)
             }
         }
         return result

@@ -460,6 +460,33 @@ extension PatternTextTests {
         XCTAssertEqual(out, start)
     }
 
+    func testChangingAUsedAxisKeepsItsCopiesIDs() {
+        let x = SIMD3<Double>(1, 0, 0), y = SIMD3<Double>(0, 1, 0), z = SIMD3<Double>(0, 0, 1)
+        let src = BodyID()
+        func remap(_ old: [PatternDirection], _ outputs: [BodyID], _ new: [PatternDirection]) -> [BodyID] {
+            PatternKit.remappedOutputIDs(
+                oldSpec: PatternSpec(kind: .linear, directions: old), oldSources: [src], oldOutputs: outputs,
+                newSpec: PatternSpec(kind: .linear, directions: new), newSources: [src])
+        }
+        let start = ids(2)
+        let opened = [dir(x, 10, 3), dir(y, 0, 1), dir(z, 0, 1)]
+        XCTAssertEqual(remap(opened, start, [dir(y, 10, 3), dir(y, 0, 1), dir(z, 0, 1)]), start,
+                       "the unused Y must not claim the changed direction")
+        XCTAssertEqual(remap(opened, start, [dir(y, 10, 3), dir(x, 0, 1), dir(z, 0, 1)]), start,
+                       "nor an unused X the recorded one")
+        XCTAssertEqual(remap(opened, start, [dir(x, 0, 1), dir(y, 10, 3), dir(z, 0, 1)]), start)
+        // An older Y step sits in slot 2; its axis changes there.
+        let older = PatternKit.remappedOutputIDs(
+            oldSpec: PatternSpec(kind: .linear, axis: y, count: 3, spacing: 5), oldSources: [src], oldOutputs: start,
+            newSpec: PatternSpec(kind: .linear, directions: [dir(x, 0, 1), dir(z, 5, 3), dir(z, 0, 1)]),
+            newSources: [src])
+        XCTAssertEqual(older, start)
+        // A grid: the direction left alone keeps its row, the changed one its own.
+        let grid = ids(5)
+        XCTAssertEqual(remap([dir(x, 10, 3), dir(y, 10, 2)], grid, [dir(z, 10, 3), dir(y, 10, 2)]), grid)
+        XCTAssertEqual(remap([dir(x, 10, 3), dir(y, 10, 2)], grid, [dir(y, 10, 3), dir(y, 10, 2)]), grid)
+    }
+
     func testCircularKeepsItsTailBehaviour() {
         let src = BodyID()
         let start = ids(3)

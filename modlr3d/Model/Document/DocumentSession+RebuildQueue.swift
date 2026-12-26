@@ -828,23 +828,32 @@ extension DocumentSession {
     /// node exists and is a `.pattern`.
     @discardableResult
     func editPatternFeature(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil,
+                            replacing: BodyID? = nil,
                             mode: RebuildMode = .detached,
                             then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
         enqueueRebuild(mode, then: then) { [weak self] in
-            self?.patternEditRequest(id, spec: spec, sources: sources)
+            self?.patternEditRequest(id, spec: spec, sources: sources, replacing: replacing)
         }
     }
 
     /// `sources` (body, then extras) replaces the step's bodies when given.
     /// Ids are remapped by (source, grid position) so a surviving copy keeps
-    /// its id; the rebuild diff deletes ids no longer produced.
-    func patternEditRequest(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil) -> RebuildRequest? {
+    /// its id; the rebuild diff deletes ids no longer produced. `replacing` is
+    /// the old source the first of `sources` stands in for: its copies pass
+    /// their ids on, so later steps, names and materials follow the new body.
+    /// A body that was already a source keeps its own copies' ids instead.
+    func patternEditRequest(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil,
+                            replacing: BodyID? = nil) -> RebuildRequest? {
         guard let node = document.features.node(id),
               case let .pattern(bodyRef, oldSpec, oldExtras) = node.kind else { return nil }
         let oldSources = [bodyRef] + (oldExtras ?? [])
         let newSources = (sources?.isEmpty == false) ? sources! : oldSources
+        var oldSourceIDs = oldSources.map(\.bodyID)
+        if let replacing, let i = oldSourceIDs.firstIndex(of: replacing), !oldSourceIDs.contains(newSources[0].bodyID) {
+            oldSourceIDs[i] = newSources[0].bodyID
+        }
         let afterOutputs = PatternKit.remappedOutputIDs(
-            oldSpec: oldSpec, oldSources: oldSources.map(\.bodyID), oldOutputs: node.outputBodyIDs,
+            oldSpec: oldSpec, oldSources: oldSourceIDs, oldOutputs: node.outputBodyIDs,
             newSpec: spec, newSources: newSources.map(\.bodyID))
         let extras = Array(newSources.dropFirst())
         let kind = FeatureKind.pattern(body: newSources[0], spec: spec, extraBodies: extras.isEmpty ? nil : extras)

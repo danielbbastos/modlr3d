@@ -613,10 +613,13 @@ extension EditorViewModel {
     }
 
     private func routeDoubleTap(ray: Ray) {
-        // A step open in its tool stays open: a body does nothing, empty
-        // space fits the view.
-        if bodyStepEdit != nil || isEditingOffsetFaceStep {
-            if HitTester.pickBody(ray: ray, in: scene) == nil { cameraControl?.fitScene() }
+        // A step open in its tool stays open, and so does Pattern – Linear
+        // with its values: a body or a preview copy does nothing, empty space
+        // fits the view.
+        if bodyStepEdit != nil || isEditingOffsetFaceStep || isLinearPatternOpen {
+            let scene = scene
+            if HitTester.pickBody(ray: ray, in: scene) == nil,
+               !HitTester.previewIsNearest(ray: ray, in: scene) { cameraControl?.fitScene() }
             return
         }
         // Measure keeps double-taps to itself: Object Measurements takes the

@@ -147,6 +147,32 @@ final class LinearPatternStateTests: XCTestCase {
         XCTAssertEqual(back, ids)
     }
 
+    func testAShorterStepFillsItsSlotsWithTheAxesItDoesNotUse() {
+        func axes(_ recorded: [SIMD3<Double>]) -> [SIMD3<Double>] {
+            let dirs = recorded.map { PatternDirection(axis: $0, distance: 5, count: 2) }
+            let s = LinearPatternState.from(spec: PatternSpec(kind: .linear, directions: dirs), sources: [a])
+            XCTAssertEqual(s.directions.map(\.count), recorded.map { _ in 2 } + Array(repeating: 1, count: 3 - recorded.count))
+            return s.directions.map(\.axis)
+        }
+        let x = SIMD3<Double>(1, 0, 0), y = SIMD3<Double>(0, 1, 0), z = SIMD3<Double>(0, 0, 1)
+        XCTAssertEqual(axes([x]), [x, y, z])
+        XCTAssertEqual(axes([y]), [y, x, z])
+        XCTAssertEqual(axes([z, x]), [z, x, y])
+        XCTAssertEqual(axes([-y]), [-y, x, z], "running backwards still uses it")
+        XCTAssertEqual(axes([y, y]), [y, y, x])
+        let odd = SIMD3<Double>(1, 1, 0) / 2.0.squareRoot()
+        XCTAssertEqual(axes([odd]), [odd, x, y])
+    }
+
+    func testOnlyXYZInOrderNeedNoAxisRows() {
+        var s = LinearPatternState.opening(sources: [a], spacing: 10)
+        XCTAssertTrue(s.hasDefaultAxes)
+        s.setAxis(1, SIMD3(1, 0, 0))
+        XCTAssertFalse(s.hasDefaultAxes, "two along X must stay changeable")
+        s.setAxis(1, SIMD3(0, -1, 0))
+        XCTAssertFalse(s.hasDefaultAxes)
+    }
+
     func testMixedOwnedAndUnownedSourcesArePartitionedInOrder() {
         let c = BodyID()
         let parts = LinearPatternState.partition([a, b, c]) { $0 != b }

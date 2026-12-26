@@ -342,6 +342,8 @@ extension EditorViewModel {
         state.totalAngle = spec.totalAngle * 180 / .pi
         state.rotateInstances = spec.rotateInstances
         state.bodyID = ref.bodyID
+        let refs = [ref] + (extras ?? [])
+        state.extraSources = refs.dropFirst().compactMap { before.bodies[$0.bodyID] }
         switch patternAxisChoice(for: spec) {
         case let .world(axis): state.axis = axis
         case let .construction(axisID): state.constructionAxisID = axisID
@@ -349,7 +351,7 @@ extension EditorViewModel {
             state.recordedAxis = PatternState.RecordedAxis(direction: spec.axis, center: spec.center)
         }
         bodyStepEdit = BodyStepEdit(
-            edit: bodyHistoryStepEdit(id, before: before, operand: ref.bodyID), body: ref, source: source,
+            edit: bodyHistoryStepEdit(id, before: before, operands: refs.map(\.bodyID)), body: ref, source: source,
             kind: .pattern(PatternStepState(axis: state.axis, constructionAxisID: state.constructionAxisID,
                                             degrees: state.totalAngle)))
         patternState = state
@@ -596,6 +598,11 @@ extension EditorViewModel {
 
     // MARK: Pattern
 
+    /// `patternMaxCount` of the pattern step open in the tool.
+    var openPatternStepMaxCount: Int {
+        bodyStepEdit.map { patternMaxCount($0.edit.featureID) } ?? PatternKit.maxPatternResult
+    }
+
     /// Apply on an open pattern step: its values written into the step,
     /// those left alone exactly as recorded.
     func commitPatternStepEdit(_ state: PatternState) {
@@ -606,7 +613,7 @@ extension EditorViewModel {
         }
         var spec = recorded
         spec.kind = state.kind == .linear ? .linear : .circular
-        spec.count = state.count
+        spec.count = min(state.count, openPatternStepMaxCount)
         spec.spacing = state.spacing
         // Degrees and back would not always give the recorded radians.
         if state.totalAngle != opened.degrees { spec.totalAngle = state.totalAngle * .pi / 180 }

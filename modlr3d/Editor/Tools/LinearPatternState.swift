@@ -130,6 +130,12 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
         }
     }
 
+    /// X, Y and Z, each in its own slot, as the tool opens. Anything else
+    /// needs the Axis rows to say, and change, what each direction runs along.
+    var hasDefaultAxes: Bool {
+        zip(directions, Self.worldAxes).allSatisfy { simd_distance($0.axis, $1) < 1e-9 }
+    }
+
     var instanceCount: Int { PatternKit.saturatingProduct(directions.map { max(1, $0.count) }) }
 
     /// Bodies the result has, originals included.
@@ -154,15 +160,21 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
     }
 
     /// The tool filled from a recorded linear step. A step with
-    /// `directions` fills the slots in order; an older one-direction step
-    /// lands in the X, Y or Z slot its line runs along (keeping its own
-    /// vector, so it is written back exactly), else slot 1.
+    /// `directions` fills the slots in order, and the slots it leaves take
+    /// the world axes it does not use, so all three stay reachable; an older
+    /// one-direction step lands in the X, Y or Z slot its line runs along
+    /// (keeping its own vector, so it is written back exactly), else slot 1.
     static func from(spec: PatternSpec, sources: [BodyID]) -> LinearPatternState {
         var dirs = worldAxes.map { Direction(axis: $0) }
         if let recorded = spec.directions {
             for (i, d) in recorded.prefix(3).enumerated() {
                 dirs[i] = Direction(axis: d.axis, distanceType: d.distanceType, distance: d.distance, count: d.count)
             }
+            let taken = recorded.prefix(3).filter { simd_length($0.axis) > 1e-12 }.map { simd_normalize($0.axis) }
+            let unused = worldAxes.filter { axis in
+                !taken.contains { abs(abs(simd_dot($0, axis)) - 1) < 1e-9 }
+            }
+            for (i, axis) in zip(dirs.indices.dropFirst(recorded.count), unused) { dirs[i].axis = axis }
         } else {
             let unit = simd_length(spec.axis) > 1e-12 ? simd_normalize(spec.axis) : SIMD3(1, 0, 0)
             let slot = worldAxes.firstIndex { abs(abs(simd_dot($0, unit)) - 1) < 1e-9 } ?? 0

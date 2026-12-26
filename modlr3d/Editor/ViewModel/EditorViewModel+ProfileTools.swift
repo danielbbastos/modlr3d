@@ -175,6 +175,7 @@ extension EditorViewModel {
         let ref = BodyRef(producer: owner.id, bodyID: hit.bodyID)
         let after: FeatureKind
         var patternSources: [BodyRef]?
+        var replacedSource: BodyID?
         switch node.kind {
         case let .mirror(body, plane, keepOriginal):
             guard body != ref else { cancelFeatureBodyPick(); return }
@@ -184,6 +185,7 @@ extension EditorViewModel {
             // Keep the other sources; one equal to the new body would be a duplicate.
             let kept = (extras ?? []).filter { $0.bodyID != ref.bodyID }
             patternSources = [ref] + kept
+            replacedSource = body.bodyID
             after = .pattern(body: ref, spec: spec, extraBodies: kept.isEmpty ? nil : kept)
         case let .transform(body, delta):
             guard body != ref else { cancelFeatureBodyPick(); return }
@@ -207,9 +209,11 @@ extension EditorViewModel {
                 }
             }
         }
-        // A pattern's ids are keyed by source body, so it re-keys them.
+        // A pattern's ids are keyed by source body: the new one takes over
+        // the old one's, so its copies stay the same bodies.
         if let patternSources, case let .pattern(_, spec, _) = after {
-            session.editPatternFeature(featureID, spec: spec, sources: patternSources, then: done)
+            session.editPatternFeature(featureID, spec: spec, sources: patternSources,
+                                       replacing: replacedSource, then: done)
         } else {
             session.editFeature(featureID, to: after, then: done)
         }

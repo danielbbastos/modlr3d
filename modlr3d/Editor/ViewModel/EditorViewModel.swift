@@ -1460,19 +1460,22 @@ final class EditorViewModel {
             if state.linear != nil {
                 appendLinearPatternGhosts(to: &scene)
             } else if state.bodyID != nil, let body = patternSourceBody(state) {
-                for transform in patternTransforms(state).dropFirst() {
-                    scene.bodies.append(BodyDrawable(
-                        id: body.id,
-                        renderMesh: body.render,
-                        edges: body.edges,
-                        meshRevision: body.meshRevision,
-                        modelMatrix: Self.composedPatternTransform(
-                            transform, base: body.transform
-                        ).matrixFloat,
-                        baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                        selectionState: SelectionStatePreview.rawValue,
-                        isTranslucent: true
-                    ))
+                let transforms = patternTransforms(state).dropFirst()
+                for body in [body] + state.extraSources {
+                    for transform in transforms {
+                        scene.bodies.append(BodyDrawable(
+                            id: body.id,
+                            renderMesh: body.render,
+                            edges: body.edges,
+                            meshRevision: body.meshRevision,
+                            modelMatrix: Self.composedPatternTransform(
+                                transform, base: body.transform
+                            ).matrixFloat,
+                            baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                            selectionState: SelectionStatePreview.rawValue,
+                            isTranslucent: true
+                        ))
+                    }
                 }
             } else if let sketchID = state.sketchID,
                       let sketch = session.document.sketches.first(where: { $0.id == sketchID }) {
@@ -1612,9 +1615,7 @@ final class EditorViewModel {
             // Caps: each body's cut drawn solid, in its own color (a distinct
             // hue while it still has the default color), red where bodies
             // overlap. Nudged to the kept side like the rectangle.
-            let cutBodies = scene.bodies.filter {
-                !$0.isTranslucent && session.document.body(with: $0.id) != nil
-            }
+            let cutBodies = sectionCutBodies(of: scene)
             let caps = sectionCaps(plane: plane, bodies: cutBodies)
             let interfering = SectionCapKit.interfering(caps.map(\.cap.regions))
             let nudge = SIMD3<Float>(keep * 2e-3)
@@ -1655,9 +1656,7 @@ final class EditorViewModel {
             )
             var capPlane = plane
             capPlane.origin += cut.keep * 0.02
-            let cutBodies = scene.bodies.filter {
-                !$0.isTranslucent && session.document.body(with: $0.id) != nil
-            }
+            let cutBodies = sectionCutBodies(of: scene)
             for (i, entry) in sectionCaps(plane: capPlane, bodies: cutBodies).enumerated()
             where !entry.cap.outline.isEmpty && !entry.cap.triangles.isEmpty {
                 var color: SIMD4<Float>
@@ -3250,6 +3249,8 @@ final class EditorViewModel {
         var totalAngle = 360.0
         /// Body being patterned; nil for a sketch-profile pattern.
         var bodyID: BodyID?
+        /// A reopened circular step's further bodies, as they were before it.
+        var extraSources: [Body] = []
         /// Sketch-profile pattern (armed from extrude mode): source sketch
         /// plus the profile's entities.
         var sketchID: SketchID?
@@ -3700,15 +3701,19 @@ final class EditorViewModel {
     /// another body's (spec §16.1 interference highlighting).
     var sectionInterferingBodyIDs: Set<BodyID> {
         guard let section = sectionState else { return [] }
-        let bodies = sceneBodiesForSection
+        let bodies = sectionCutBodies(of: scene)
         let caps = sectionCaps(plane: section.plane, bodies: bodies)
         let hits = SectionCapKit.interfering(caps.map(\.cap.regions))
         return Set(hits.map { caps[$0].id })
     }
 
     /// The document's visible, opaque bodies as drawn — what a section cuts.
-    private var sceneBodiesForSection: [BodyDrawable] {
-        scene.bodies.filter { !$0.isTranslucent && session.document.body(with: $0.id) != nil }
+    /// A tool's preview copies (not pickable) carry their source's id but are
+    /// not document bodies, so they get no cap and never count as overlaps.
+    private func sectionCutBodies(of scene: ViewportScene) -> [BodyDrawable] {
+        scene.bodies.filter {
+            !$0.isTranslucent && $0.isPickable && session.document.body(with: $0.id) != nil
+        }
     }
 
     /// A finger tap in a selecting mode that Settings ▸ Finger Taps Select
