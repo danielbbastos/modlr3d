@@ -157,3 +157,34 @@ enum ModifyRailLayout {
         CGFloat(split.rail.count + (split.showsMore ? 1 : 0)) * rowPitch + fixedHeight
     }
 }
+
+/// Reference ▸ Plane / Axis: whether the constructions of the tapped one fit
+/// under the two in the Reference column. When they do not, Plane and Axis
+/// take the main rail's place and the constructions stand beside them.
+enum ReferenceMenuLayout {
+    /// The longer of the two lists decides for both, so Plane and Axis always
+    /// open the same way in a given window.
+    static let longestList = max(PlaneConstruction.allCases.count, AxisConstruction.allCases.count)
+
+    /// `row` is Reference's place among the main rail's `count` rows; the
+    /// rail is centred in `available` (<= 0 means unknown: it fits). Its
+    /// dividers all come before Reference.
+    static func fitsBelow(row: Int, of count: Int, available: CGFloat,
+                          rowPitch: CGFloat, railDividers: Int, dividerPitch: CGFloat) -> Bool {
+        guard available > 0 else { return true }
+        let dividers = CGFloat(railDividers) * dividerPitch
+        // n rows, the spacing between them and the padding: n pitches + 2.
+        let rail = CGFloat(count) * rowPitch + 2 + dividers
+        // Plane, Axis, the divider and the constructions, level with Reference.
+        let column = CGFloat(longestList + 2) * rowPitch + 2 + dividerPitch
+        let top = max((available - rail) / 2, 0) + CGFloat(row) * rowPitch + dividers
+        return top + column <= available
+    }
+
+    /// The constructions listed beside Plane and Axis, and those behind More.
+    static func split(rows: [String], available: CGFloat, active: String?,
+                      rowPitch: CGFloat) -> ModifyRailLayout.Split {
+        ModifyRailLayout.split(rows: rows, available: available, active: active,
+                               rowPitch: rowPitch, fixedHeight: 2, margin: 0)
+    }
+}

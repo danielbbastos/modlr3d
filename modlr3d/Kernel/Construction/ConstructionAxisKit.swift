@@ -327,6 +327,18 @@ nonisolated enum AxisConstruction: String, CaseIterable, Codable, Sendable {
     /// Menu label: the automatic entry reads as a choice, not a bare noun.
     var menuTitle: String { self == .automatic ? L("Automatic") : title }
 
+    /// The tool rail's label under Reference ▸ Axis, without the "Axis".
+    var railLabel: (title: String, mode: String?) {
+        switch self {
+        case .automatic: return (L("Automatic"), nil)
+        case .twoPoints: return (L("Through 2 Points"), nil)
+        case .twoPlanes: return (L("Through 2 Planes"), nil)
+        case .cylinder: return (L("Cylinder or Cone"), nil)
+        case .alongEdge: return (L("Along Edge"), nil)
+        case .perpendicularToFaceAtPoint: return (L("Perpendicular to Face"), L("at point"))
+        }
+    }
+
     var symbol: String {
         switch self {
         case .automatic: return "wand.and.stars"

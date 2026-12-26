@@ -17,7 +17,12 @@ Palette, body mode (top to bottom; positions follow the rail's vertical
 centring, so find them by id): Sketch (`SketchGroup`), Modify (`ModifyGroup`:
 Extrude, Revolve, Sweep, Loft, Chamfer, Fillet, Shell, Replace Face,
 Imprint Edge, Delete Face, then Union, Subtract and Intersect), Transform
-(`TransformGroup`), Reference (`ConstructGroup`) and Measure
+(`TransformGroup`), Reference (`ConstructGroup`: Plane and Axis; a tap on
+either lists its constructions below a divider in the same column. Where
+they do not fit below, as in landscape, Plane and Axis take the rail's place
+and the constructions stand beside them, the last ones behind
+`ReferenceMoreButton` in a short window. Another tap, or one on empty canvas,
+folds them) and Measure
 (`MeasureButton`). Bottom-left corner: History (`HistoryButton`) and
 Variables (`VariablesButton`) above Undo | Redo (`UndoButton`, `RedoButton`)
 and Delete (`DeleteButton`); Items (`ItemsButton`) bottom right. Top bar:

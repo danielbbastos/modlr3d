@@ -34,6 +34,20 @@ nonisolated enum PlaneConstruction: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The tool rail's label under Reference ▸ Plane, where "Plane" goes
+    /// without saying: a short title and, below it, what else is picked.
+    var railLabel: (title: String, mode: String?) {
+        switch self {
+        case .offset: return (L("Offset"), nil)
+        case .midplane: return (L("Midplane"), nil)
+        case .threePoints: return (L("Through 3 Points"), nil)
+        case .onCurveAtPoint: return (L("On Curve"), L("at point"))
+        case .perpendicularToEdgeAtPoint: return (L("Perpendicular to Edge"), L("at point"))
+        case .throughEdgeAtAngle: return (L("Through Edge"), L("at angle"))
+        case .parallelToFaceAtPoint: return (L("Parallel to Face"), L("at point"))
+        }
+    }
+
     var symbol: String {
         switch self {
         case .offset: return "square.3.layers.3d.top.filled"

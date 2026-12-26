@@ -195,3 +195,35 @@ final class ModifyRailLayoutTests: XCTestCase {
         XCTAssertFalse(s.showsMore)
     }
 }
+
+final class ReferenceMenuLayoutTests: XCTestCase {
+    /// The main rail: Sketch, Modify, Transform, Reference, Measure.
+    private func fits(_ available: CGFloat, dividers: Int = 0) -> Bool {
+        ReferenceMenuLayout.fitsBelow(row: 3 + dividers, of: 5 + dividers, available: available,
+                                      rowPitch: 50,
+                                      railDividers: dividers, dividerPitch: 19)
+    }
+
+    func testFitsOnlyWithRoomBelowReference() {
+        // Plane's seven constructions, for Axis too: a 471 pt column, 24 pt
+        // below the middle.
+        XCTAssertEqual(ReferenceMenuLayout.longestList, PlaneConstruction.allCases.count)
+        XCTAssertTrue(fits(990))
+        XCTAssertTrue(fits(2 * (471 + 24)))
+        XCTAssertFalse(fits(2 * (471 + 24) - 1))
+        XCTAssertTrue(fits(0), "unknown height")
+    }
+
+    func testCancelSelectionPushesReferenceDown() {
+        XCTAssertFalse(fits(990, dividers: 1))
+    }
+
+    func testShortWindowMovesTheRestIntoMore() {
+        let rows = PlaneConstruction.allCases.map(\.rawValue)
+        XCTAssertFalse(ReferenceMenuLayout.split(rows: rows, available: 352, active: nil, rowPitch: 50).showsMore)
+        let short = ReferenceMenuLayout.split(rows: rows, available: 351, active: "parallelToFaceAtPoint", rowPitch: 50)
+        XCTAssertEqual(short.rail.count, 5)
+        XCTAssertEqual(short.rail.last, "parallelToFaceAtPoint")
+        XCTAssertEqual(Set(short.rail + short.more), Set(rows))
+    }
+}
