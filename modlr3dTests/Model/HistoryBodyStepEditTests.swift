@@ -680,6 +680,40 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertNil(vm.linearResult)
     }
 
+    /// A Union's result wears its first body's id, which later steps read.
+    func testTakingTheFirstBodyOutAndBackKeepsAUnionsResult() throws {
+        let vm = try makeViewModel()
+        let a = box(0, size: 10), b = box(10, size: 10)
+        record(vm, [a.node, b.node])
+        let first = a.ref.bodyID, second = b.ref.bodyID
+        let pattern = FeatureNode(name: "Pattern", kind: .pattern(
+            body: a.ref, spec: PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 2, spacing: 20),
+            extraBodies: [b.ref], result: BooleanIntent(op: .union, resolvedTargets: [])), outputBodyIDs: [first])
+        record(vm, [pattern])
+        XCTAssertNotNil(vm.session.document.body(with: first))
+        let undo = undos(vm)
+
+        vm.selectHistoryRow(pattern.id)
+        vm.linearPattern?.toggleSource(first)
+        vm.linearPattern?.toggleSource(first)
+        XCTAssertEqual(vm.linearPattern?.sources, [second, first])
+        waitUntil("result") { vm.currentLinearResult?.bodies != nil }
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(undos(vm), undo, "the same bodies: nothing changed")
+
+        vm.selectHistoryRow(pattern.id)
+        vm.linearPattern?.toggleSource(first)
+        vm.linearPattern?.toggleSource(first)
+        vm.setLinearPatternCount(0, 3)
+        waitUntil("result") { vm.currentLinearResult?.bodies != nil }
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(vm.session.document.features.node(pattern.id)?.outputBodyIDs, [first])
+        XCTAssertNotNil(vm.session.document.body(with: first))
+        XCTAssertNil(vm.session.document.body(with: second))
+    }
+
     func testGrowingAndShrinkingTheCountEditsTheSameStep() throws {
         let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 5))
         let vm = f.vm

@@ -564,7 +564,7 @@ extension EditorViewModel {
 
     /// Apply on a reopened linear step: written into the same step, copies
     /// that survive keeping their ids. Nothing changed, nothing written.
-    private func commitLinearPatternStepEdit(_ state: LinearPatternState) {
+    private func commitLinearPatternStepEdit(_ applied: LinearPatternState) {
         guard let step = bodyStepEdit,
               case let .pattern(body, _, extras, recordedResult)? = session.document.features.node(step.edit.featureID)?.kind
         else {
@@ -573,6 +573,11 @@ extension EditorViewModel {
         }
         let id = step.edit.featureID
         let opened = patternState?.linearOpened
+        var state = applied
+        if let opened {
+            state.sources = PatternBuild.recordedOrder(applied.sources, opened.sources)
+            state.targets = PatternBuild.recordedOrder(applied.targets, opened.targets)
+        }
         let meshLost = currentLinearResult?.meshLost ?? false
         let recorded = [body] + (extras ?? []) + (recordedResult?.resolvedTargets ?? [])
         let ref = { (source: BodyID) -> BodyRef? in

@@ -319,15 +319,17 @@ nonisolated enum BooleanBuild {
             }
             if request.kind == .union, let joined = results.first?.output.handle,
                !hangsTogether(joined, of: request.targets) {
-                return .failed(L("The bodies don't all touch, so they can't be joined into one"))
+                return .failed(apartMessage)
             }
             return .bodies(bodies, usedMesh: usedMesh)
         }
     }
 
+    static var apartMessage: String { L("The bodies don't all touch, so they can't be joined into one") }
+
     /// Bodies that all hang together lose at least one solid per join. The
     /// inputs' own counts matter: a body can already be several solids.
-    private static func hangsTogether(_ joined: BRepHandle, of bodies: [Body]) -> Bool {
+    static func hangsTogether(_ joined: BRepHandle, of bodies: [Body]) -> Bool {
         let before = bodies.compactMap(\.brep).reduce(0) { $0 + OCCTKernel.solidCount($1) }
         return OCCTKernel.solidCount(joined) <= before - (bodies.count - 1)
     }

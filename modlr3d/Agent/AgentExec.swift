@@ -471,7 +471,9 @@ nonisolated enum AgentExec {
                 return .failure(.init(code: "pattern_too_large",
                                       message: "\(bodies.count) bodies × \(spec.instanceCount) instances = \(total), over the limit of \(maxPatternCount); larger patterns can stall the kernel."))
             }
-            let (op, targets) = try booleanIntent(a, unionNeedsTargets: false)
+            let (op, listed) = try booleanIntent(a, unionNeedsTargets: false)
+            // A target named twice is one target.
+            let targets = listed.enumerated().filter { listed.firstIndex(of: $1) == $0 }.map(\.element)
             if let both = targets.first(where: bodies.contains) {
                 return .failure(.init(code: "target_is_source",
                                       message: "Body \(both.raw.uuidString) is both patterned and in \"booleanTargets\"; a body can be only one."))

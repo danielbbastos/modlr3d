@@ -140,6 +140,54 @@ final class PatternResultTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(volume(result, plate.body)), 40_000, accuracy: 1)
     }
 
+    /// The replay refuses what the live tool refuses, and says the same.
+    func testAReplayThatDoesNotTouchFailsAndLeavesTheBodies() throws {
+        let peg = Box(), apart = FeatureID()
+        let union = evaluate([pegNode(peg),
+                              patternNode(apart, sources: [peg], spec: spec(count: 2, spacing: 50), op: .union, targets: [])])
+        XCTAssertEqual(union.errors[apart], .kernelFailure(BooleanBuild.apartMessage))
+        XCTAssertEqual(ids(union), [peg.body])
+        XCTAssertEqual(try XCTUnwrap(volume(union, peg.body)), 640, accuracy: 1)
+
+        let plate = Box(), far = Box(), missed = FeatureID()
+        let cut = evaluate([plateNode(plate), plateNode(far, x: 500), pegNode(peg),
+                            patternNode(missed, sources: [peg], spec: spec(count: 4), op: .subtract,
+                                        targets: [plate, far])])
+        guard case .kernelFailure? = cut.errors[missed] else { return XCTFail("\(cut.errors)") }
+        XCTAssertEqual(ids(cut), [plate.body, far.body, peg.body])
+        XCTAssertEqual(try XCTUnwrap(volume(cut, plate.body)), 40_000, accuracy: 1)
+    }
+
+    /// Boxes that meet but bodies that do not: only the kernel can tell.
+    func testAUnionOfPiecesWhoseBoxesMeetFails() throws {
+        let rod = Box(), pattern = FeatureID()
+        let node = FeatureNode(id: rod.node, name: "Rod",
+                               kind: .primitive(spec: .cylinder(radius: 5, height: 10), placement: .identity),
+                               outputBodyIDs: [rod.body])
+        // 9 along X and 9 along Z: the boxes overlap, the round sides are 2.7 apart.
+        let diagonal = PatternSpec(kind: .linear, directions: [
+            PatternDirection(axis: simd_normalize(SIMD3(1, 0, 1)), distance: 9 * 2.0.squareRoot(), count: 2)])
+        let result = evaluate([node, patternNode(pattern, sources: [rod], spec: diagonal, op: .union, targets: [])])
+        XCTAssertEqual(result.errors[pattern], .kernelFailure(BooleanBuild.apartMessage))
+        XCTAssertEqual(ids(result), [rod.body])
+    }
+
+    /// Sizes that single precision rounds: the boxes fall just short of each
+    /// other, the solids do not.
+    func testCopiesFaceToFaceJoin() throws {
+        for (x, width) in [(0.0, 10.3), (7.7, 10.2), (-30.1, 0.7), (512.3, 33.3)] {
+            let peg = Box(), pattern = FeatureID(), flush = spec(count: 3, spacing: width)
+            let source = pegNode(peg, x: x, width: width)
+            let body = try XCTUnwrap(bodies([source])[peg.body])
+            let live = PatternBuild.run(.init(kind: .union, sources: [body], targets: [], spec: flush),
+                                        isCancelled: { false })
+            guard case .bodies = live else { XCTFail("\(width) at \(x): \(live)"); continue }
+            let replay = evaluate([source, patternNode(pattern, sources: [peg], spec: flush, op: .union, targets: [])])
+            XCTAssertNil(replay.errors[pattern], "\(width) at \(x)")
+            XCTAssertEqual(try XCTUnwrap(volume(replay, peg.body)), 3 * width * 160, accuracy: 1)
+        }
+    }
+
     // MARK: Copy names
 
     func testCopyNamesAreDistinctAndKeyedByGridPosition() throws {
@@ -228,6 +276,14 @@ final class PatternResultTests: XCTestCase {
                                                   newResult: union, replacing: source), [other],
                        "a target-less union follows its new first source")
         XCTAssertNil(PatternBuild.normalised(BooleanIntent(op: .newBody, resolvedTargets: [])))
+    }
+
+    func testRecordedOrderSurvivesTakingABodyOutAndBack() {
+        let a = BodyID(), b = BodyID(), c = BodyID()
+        XCTAssertEqual(PatternBuild.recordedOrder([b, a], [a, b]), [a, b])
+        XCTAssertEqual(PatternBuild.recordedOrder([c, b, a], [a, b]), [a, b, c], "new bodies go last")
+        XCTAssertEqual(PatternBuild.recordedOrder([c, b], [a, b]), [b, c])
+        XCTAssertEqual(PatternBuild.recordedOrder([c], []), [c])
     }
 
     func testConsumedBodiesIncludeTheTargets() {

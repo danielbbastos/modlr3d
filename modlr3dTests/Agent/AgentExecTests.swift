@@ -658,6 +658,11 @@ final class AgentExecTests: XCTestCase {
         """) else { return XCTFail("subtract") }
         XCTAssertEqual(cut, .subtract)
         XCTAssertEqual(targets.map(\.raw.uuidString), [other])
+        guard case let .pattern(_, _, _, _, once)? = op("""
+        {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":3,"spacing":7,
+         "boolean":"subtract","booleanTargets":["\(other)","\(other)"]}}
+        """) else { return XCTFail("repeated target") }
+        XCTAssertEqual(once.map(\.raw.uuidString), [other], "a target named twice is one target")
         let base = #""bodyID":"\#(bodyUUID)","count":3,"spacing":7"#
         XCTAssertEqual(code(#"{"op":"feature.pattern","args":{\#(base),"boolean":"subtract"}}"#),
                        "missing_boolean_targets")

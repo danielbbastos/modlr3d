@@ -51,6 +51,13 @@ nonisolated enum PatternBuild {
         return result
     }
 
+    /// `ids` with those already in `recorded` first, in the order recorded.
+    /// A Union's result wears its first body's id, so a body taken out and put
+    /// back must not move it.
+    static func recordedOrder(_ ids: [BodyID], _ recorded: [BodyID]) -> [BodyID] {
+        recorded.filter(ids.contains) + ids.filter { !recorded.contains($0) }
+    }
+
     // MARK: Operands
 
     /// A copy's kernel-face name. The index is negative so it can never equal
@@ -98,6 +105,8 @@ nonisolated enum PatternBuild {
     }
 
     /// The boolean of `instances` (originals and copies) with `targets`.
+    /// Refuses what the live tool refuses: a union left in several pieces and
+    /// a Subtract target nothing reaches.
     static func design(
         _ kind: BooleanKind,
         instances: [BooleanCore.Operand],
@@ -107,11 +116,21 @@ nonisolated enum PatternBuild {
         next nextRevision: () -> UInt64,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> Result<[BooleanCore.DesignResult], BooleanCore.Failure> {
+        if kind != .intersect,
+           case let .failed(message)? = touchRefusal(kind, instances: instances.map(\.body), targets: targets.map(\.body),
+                                                     isCancelled: isCancelled) {
+            return .failure(.failed(.kernelFailure(message)))
+        }
         if kind == .union {
             let all = targets + instances
-            return BooleanCore.design(.union, targets: all, tools: [], resultIDs: Array(all.prefix(1).map(\.body.id)),
-                                      operation: operation, naming: naming, next: nextRevision,
-                                      isCancelled: isCancelled)
+            let joined = BooleanCore.design(.union, targets: all, tools: [], resultIDs: Array(all.prefix(1).map(\.body.id)),
+                                            operation: operation, naming: naming, next: nextRevision,
+                                            isCancelled: isCancelled)
+            if case let .success(results) = joined, let solid = results.first?.output.handle,
+               !BooleanBuild.hangsTogether(solid, of: all.map(\.body)) {
+                return .failure(.failed(.kernelFailure(BooleanBuild.apartMessage)))
+            }
+            return joined
         }
         return BooleanCore.design(kind, targets: targets, tools: instances, resultIDs: targets.map(\.body.id),
                                   operation: operation, naming: naming, next: nextRevision,
@@ -147,7 +166,8 @@ nonisolated enum PatternBuild {
         return BooleanBuild.run(build, isCancelled: isCancelled)
     }
 
-    /// Why the bodies cannot combine, by their world bounds, or nil.
+    /// Why the bodies cannot combine, by their world bounds, or nil. Only
+    /// what is clearly apart: bodies placed face to face go on to the kernel.
     static func touchRefusal(_ kind: BooleanKind, instances: [Body], targets: [Body],
                              isCancelled: () -> Bool = { false }) -> BooleanBuild.Outcome? {
         let instanceBoxes = instances.map(Self.bounds)
@@ -166,7 +186,7 @@ nonisolated enum PatternBuild {
                 }
             }
             if reached.count < boxes.count {
-                return .failed(L("The bodies don't all touch, so they can't be joined into one"))
+                return .failed(BooleanBuild.apartMessage)
             }
         case .subtract:
             for (target, box) in zip(targets, targetBoxes) {
@@ -187,7 +207,8 @@ nonisolated enum PatternBuild {
         return nil
     }
 
-    /// World box from the render mesh's local box.
+    /// World box from the render mesh's local box, grown past the rounding of
+    /// its single-precision corners so that bodies face to face still meet.
     static func bounds(_ body: Body) -> Euclid.Bounds {
         let box = body.render.localAABB
         var lo = SIMD3<Double>(repeating: .infinity), hi = -lo
@@ -199,6 +220,9 @@ nonisolated enum PatternBuild {
             lo = simd_min(lo, world)
             hi = simd_max(hi, world)
         }
+        let pad = 1e-4 + 1e-6 * max(simd_reduce_max(simd_abs(lo)), simd_reduce_max(simd_abs(hi)))
+        lo -= pad
+        hi += pad
         return Euclid.Bounds(min: Vector(lo.x, lo.y, lo.z), max: Vector(hi.x, hi.y, hi.z))
     }
 }
