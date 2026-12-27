@@ -293,12 +293,17 @@ final class BodyToolModelTests: XCTestCase {
     func testShellAndOffsetPlaneCarryAValuePill() {
         XCTAssertTrue(BodyTool.shell.hasValuePill)
         XCTAssertTrue(BodyTool.plane.hasValuePill, "Offset Plane's distance rides its arrow")
-        for tool: BodyTool in [.chamfer, .fillet, .axis, .scale, .rotate, .pattern, .primitive] {
+        XCTAssertTrue(BodyTool.pattern.hasValuePill, "Pattern's badges ride its arrow")
+        for tool: BodyTool in [.chamfer, .fillet, .axis, .scale, .rotate, .primitive] {
             XCTAssertFalse(tool.hasValuePill, "\(tool)")
         }
         // Only while the pill is drawn.
         XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
         XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.topPill, pillOnScreen: true), .topPill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.railLabel, pillOnScreen: true), .topPill)
     }
 
     func testOptions() {

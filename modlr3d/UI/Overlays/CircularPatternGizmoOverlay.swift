@@ -15,6 +15,7 @@ import simd
 
 struct CircularPatternGizmoOverlay: View {
     @Bindable var viewModel: EditorViewModel
+    @State private var reportedValuePill = false
 
     struct ScreenRing {
         var ringIndex: Int?
@@ -73,31 +74,74 @@ struct CircularPatternGizmoOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
-        if viewModel.isCircularPatternOpen, let state = viewModel.circularPattern,
-           let cam = viewModel.cameraControl,
-           let centerPt = cam.worldToScreenPoint(state.center) {
-            let rings = Self.screenRings(viewModel, control: cam)
-            let editing = viewModel.patternState?.circularEditing
-            let showActive = state.showsActiveRing || viewModel.patternState?.circularRingDrag != nil
-            GeometryReader { geo in
-                ZStack {
-                    if showActive, let active = rings.first {
-                        orbitRing(active.handle, cam: cam)
-                        radialGuide(from: centerPt, to: active.point)
-                        ringSlab(active, lit: true, identifier: "CircularPatternRingHandle")
-                        badges(state, center: centerPt, handle: active.point, editing: editing, size: geo.size)
-                    } else {
-                        ForEach(rings, id: \.ringIndex) { ring in
-                            ringSlab(ring, lit: false,
-                                     identifier: "CircularPatternIdleRing\((ring.ringIndex ?? 0) + 1)")
+        let owns = viewModel.isCircularPatternOpen
+        let state = owns ? viewModel.circularPattern : nil
+        let cam = state != nil ? viewModel.cameraControl : nil
+        let centerPt: CGPoint? = if let state, let cam {
+            cam.worldToScreenPoint(state.center)
+        } else {
+            nil
+        }
+        let rings: [ScreenRing] = if centerPt != nil, let cam {
+            Self.screenRings(viewModel, control: cam)
+        } else {
+            []
+        }
+        let editing = owns ? viewModel.patternState?.circularEditing : nil
+        let showActive = (state?.showsActiveRing ?? false) || viewModel.patternState?.circularRingDrag != nil
+        let pillDrawn = state != nil && centerPt != nil && showActive && rings.first != nil && editing == nil
+        Group {
+            if let state, let cam, let centerPt {
+                GeometryReader { geo in
+                    ZStack {
+                        if showActive, let active = rings.first {
+                            orbitRing(active.handle, cam: cam)
+                            radialGuide(from: centerPt, to: active.point)
+                            ringSlab(active, lit: true, identifier: "CircularPatternRingHandle")
+                            badges(state, center: centerPt, handle: active.point, editing: editing, size: geo.size)
+                        } else {
+                            ForEach(rings, id: \.ringIndex) { ring in
+                                ringSlab(ring, lit: false,
+                                         identifier: "CircularPatternIdleRing\((ring.ringIndex ?? 0) + 1)")
+                            }
                         }
+                        centerDot(at: centerPt, active: state.pickingCenter)
                     }
-                    centerDot(at: centerPt, active: state.pickingCenter)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+            }
+        }
+        .onChange(of: pillDrawn, initial: true) { _, isDrawn in
+            syncValuePill(isDrawn, owns: owns)
+        }
+        .onChange(of: owns) { _, nowOwns in
+            syncValuePill(pillDrawn, owns: nowOwns)
+        }
+        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
+            if owns, !onScreen, pillDrawn { syncValuePill(true, owns: true) }
+        }
+        .onDisappear {
+            if reportedValuePill {
+                reportedValuePill = false
+                if viewModel.toolOutline == nil, viewModel.activeBodyTool != .pattern,
+                   viewModel.valuePillOnScreen {
+                    viewModel.valuePillOnScreen = false
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
         }
+    }
+
+    private func syncValuePill(_ isDrawn: Bool, owns: Bool) {
+        let otherToolOpen = viewModel.toolOutline != nil
+            || (viewModel.activeBodyTool != nil && viewModel.activeBodyTool != .pattern)
+        guard RingHandleOverlay.reportsPill(
+            isDrawn: isDrawn, owns: owns, reported: reportedValuePill, toolOpen: otherToolOpen) else {
+            if !owns, !isDrawn { reportedValuePill = false }
+            return
+        }
+        reportedValuePill = isDrawn
+        if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
     }
 
     // MARK: Guides & Handles
@@ -192,7 +236,7 @@ struct CircularPatternGizmoOverlay: View {
             let angle = PatternGizmoOverlay.uprightAngle(direction)
             let along = cos(angle) * Double(direction.dx) + sin(angle) * Double(direction.dy)
             let outward = along > 0
-            badgeRow(state)
+            badgeRow(state, outward: outward, angle: angle)
                 .fixedSize()
                 .frame(width: 0, alignment: outward ? .leading : .trailing)
                 .offset(x: outward ? Self.badgeGap : -Self.badgeGap)
@@ -201,8 +245,13 @@ struct CircularPatternGizmoOverlay: View {
         }
     }
 
-    private func badgeRow(_ state: CircularPatternState) -> some View {
-        HStack(spacing: 6) {
+    private func badgeRow(_ state: CircularPatternState, outward: Bool, angle: Double) -> some View {
+        let showOptions = viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
+        return HStack(spacing: 6) {
+            if showOptions, !outward {
+                ToolOptionsButton(viewModel: viewModel)
+                    .rotationEffect(.radians(-angle))
+            }
             Menu {
                 Picker(L("Angle Type"), selection: Binding(
                     get: { state.angleType },
@@ -227,6 +276,11 @@ struct CircularPatternGizmoOverlay: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("CircularPatternQuantityBadge")
+
+            if showOptions, outward {
+                ToolOptionsButton(viewModel: viewModel)
+                    .rotationEffect(.radians(-angle))
+            }
         }
     }
 

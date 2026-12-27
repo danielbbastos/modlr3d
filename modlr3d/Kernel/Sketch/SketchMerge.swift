@@ -145,6 +145,8 @@ nonisolated enum SketchMerge {
             case .circular:
                 guard simd_length(map.offset) < 1e-9 else { return nil }
                 if map.mirrored { link.spec.totalAngle = -link.spec.totalAngle }
+            case .alongPath:
+                return nil
             }
             return link
         }

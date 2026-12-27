@@ -908,6 +908,7 @@ extension EditorView {
                     LoftGizmoOverlay(viewModel: viewModel)
                     PatternGizmoOverlay(viewModel: viewModel)
                     CircularPatternGizmoOverlay(viewModel: viewModel)
+                    PathPatternGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
                     GizmoOptionsOverlay(viewModel: viewModel)

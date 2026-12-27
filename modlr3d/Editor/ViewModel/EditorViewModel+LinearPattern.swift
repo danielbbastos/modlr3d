@@ -52,9 +52,11 @@ extension EditorViewModel {
     }
 
     /// A mouse click acts at once, without waiting to see whether a second
-    /// one follows. Not in a sketch, nor in Pattern – Linear / Circular: there
-    /// the first click of a double-click would apply the pattern or change its bodies.
-    var prefersImmediatePointerClick: Bool { !mode.isSketching && !isLinearPatternOpen && !isCircularPatternOpen }
+    /// one follows. Not in a sketch, nor in Pattern – Linear / Circular / Along Path:
+    /// there the first click of a double-click would apply the pattern or change its bodies.
+    var prefersImmediatePointerClick: Bool {
+        !mode.isSketching && !isLinearPatternOpen && !isCircularPatternOpen && !isPathPatternOpen
+    }
 
     /// A source as the tool copies it: a reopened step's as before it,
     /// else the document's.
@@ -690,8 +692,8 @@ extension EditorViewModel {
     }
 
     /// What a result build would read now, or nil when none is wanted (no
-    /// result, values incomplete, a handle being dragged). Works for both
-    /// Pattern – Linear and Pattern – Circular.
+    /// result, values incomplete, a handle being dragged). Works for Pattern –
+    /// Linear, Pattern – Circular, and Pattern – Along Path.
     private func linearPatternResultKey() -> LinearPatternResultKey? {
         if isLinearPatternOpen, let state = linearPattern, state.hasResult, state.canApply,
            patternState?.linearDrag == nil {
@@ -703,6 +705,13 @@ extension EditorViewModel {
         if isCircularPatternOpen, let state = circularPattern, state.hasResult, state.canApply,
            patternState?.circularRingDrag == nil, patternState?.circularCenterDrag != true {
             let bodies = (state.sources + state.targets).compactMap(circularPatternBody)
+            guard bodies.count == state.sources.count + state.targets.count else { return nil }
+            return LinearPatternResultKey(op: state.op, sources: state.sources, targets: state.targets,
+                                          spec: state.spec, inputs: bodies.map(BooleanToolInput.init))
+        }
+        if isPathPatternOpen, let state = pathPattern, state.hasResult, state.canApply,
+           patternState?.pathDrag == nil {
+            let bodies = (state.sources + state.targets).compactMap(pathPatternBody)
             guard bodies.count == state.sources.count + state.targets.count else { return nil }
             return LinearPatternResultKey(op: state.op, sources: state.sources, targets: state.targets,
                                           spec: state.spec, inputs: bodies.map(BooleanToolInput.init))
@@ -735,6 +744,10 @@ extension EditorViewModel {
         } else if let state = circularPattern {
             sources = state.sources.compactMap(circularPatternBody)
             targets = state.targets.compactMap(circularPatternBody)
+            instanceCount = state.instanceCount
+        } else if let state = pathPattern {
+            sources = state.sources.compactMap(pathPatternBody)
+            targets = state.targets.compactMap(pathPatternBody)
             instanceCount = state.instanceCount
         } else {
             return

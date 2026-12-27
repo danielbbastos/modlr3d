@@ -96,14 +96,24 @@ nonisolated enum PatternKit {
                 direction: axis(0) ?? SIMD3(1, 0, 0), spacing: step(0), count: count(0),
                 secondDirection: axis(1), secondSpacing: step(1), secondCount: count(1),
                 thirdDirection: axis(2), thirdSpacing: step(2), thirdCount: count(2))
+        case .alongPath:
+            return pathTransforms(
+                segments: spec.path ?? [],
+                reverseDirection: spec.isPathReversed,
+                count: clampedCount(spec.count),
+                distanceType: spec.resolvedPathDistanceType,
+                spacing: spec.spacing.isFinite ? spec.spacing : 0,
+                rotateInstances: spec.rotateInstances,
+                referencePoint: finiteOrZero(referencePoint))
         }
     }
 
     /// Grid index (i, j, k) of each element of `transforms(for:)` — the key
-    /// that lets a copy keep its id when quantities change. Circular uses i.
+    /// that lets a copy keep its id when quantities change. Circular and
+    /// along-path patterns use i.
     static func gridKeys(for spec: PatternSpec) -> [SIMD3<Int>] {
         switch spec.kind {
-        case .circular:
+        case .circular, .alongPath:
             return (0..<clampedCount(spec.count)).map { SIMD3($0, 0, 0) }
         case .linear:
             let counts = gridCounts(Array(spec.linearDirections.prefix(3)))
@@ -259,6 +269,58 @@ nonisolated enum PatternKit {
     /// within `maxPatternResult`.
     static func maxCircularQuantity(bodyCount: Int) -> Int {
         max(1, maxPatternResult / max(1, bodyCount))
+    }
+
+    /// Largest quantity a path pattern may take so sources × count stays
+    /// within `maxPatternResult`.
+    static func maxPathQuantity(bodyCount: Int) -> Int {
+        max(1, maxPatternResult / max(1, bodyCount))
+    }
+
+    /// Pattern along a connected 3D curve path (`segments`, world space mm).
+    /// Under `.spacing`, copies step by `spacing` in arc length along the path
+    /// (extrapolating along the end tangent past an open path's ends, or
+    /// wrapping modulo length on a closed loop). Under `.total`, copies spread
+    /// evenly over the full path length (`L / (count - 1)` when open,
+    /// `L / count` when closed so the last copy doesn't overlap the original).
+    /// `rotateInstances == false` (Uniform) keeps orientation; `true` (Follow
+    /// Path) transports copies rigidly about `referencePoint` using a
+    /// rotation-minimizing (Bishop) frame so S-curves and straight segments
+    /// never flip. Element 0 is always `.identity`.
+    static func pathTransforms(
+        segments: [SweepPathSegment],
+        reverseDirection: Bool = false,
+        count: Int,
+        distanceType: PatternDirection.DistanceType = .spacing,
+        spacing: Double = 0,
+        rotateInstances: Bool = false,
+        referencePoint: SIMD3<Double> = .zero
+    ) -> [Transform3D] {
+        let n = max(1, count)
+        guard n > 1, let path = PatternPath(segments: segments, reverseDirection: reverseDirection) else {
+            return Array(repeating: .identity, count: n)
+        }
+        let step: Double
+        switch distanceType {
+        case .total:
+            step = path.isClosed ? path.totalLength / Double(n) : path.totalLength / Double(n - 1)
+        case .spacing:
+            step = spacing.isFinite ? spacing : 0
+        }
+        let ref = finiteOrZero(referencePoint)
+        return (0..<n).map { i in
+            if i == 0 { return .identity }
+            let sample = path.sample(at: step * Double(i))
+            let delta = sample.point - path.startPoint
+            var t = Transform3D.identity
+            if rotateInstances {
+                t.rotation = sample.rotation
+                t.translation = (ref + delta) - sample.rotation.act(ref)
+            } else {
+                t.translation = delta
+            }
+            return t
+        }
     }
 
     /// Circular pattern about `axis` through `center` (spec §5.7). Under
@@ -423,5 +485,165 @@ nonisolated enum PatternKit {
 
     private static func isPureTranslation(_ t: SketchPatternTransform) -> Bool {
         abs(sin(t.rotation)) < 1e-12 && cos(t.rotation) > 0
+    }
+}
+
+/// Arc-length parameterized 3D path with rotation-minimizing (Bishop) frames,
+/// used by `PatternKit.pathTransforms` and the live Pattern – Along Path tool.
+nonisolated struct PatternPath: Sendable {
+    struct Sample: Sendable {
+        var segmentIndex: Int
+        var u: Double
+        var s: Double
+        var point: SIMD3<Double>
+        var tangent: SIMD3<Double>
+        /// Minimal-twist rotation mapping `startTangent` to `tangent`.
+        var rotation: simd_quatd
+    }
+
+    let segments: [SweepPathSegment]
+    let samples: [Sample]
+    let totalLength: Double
+    let isClosed: Bool
+
+    var startPoint: SIMD3<Double> { samples[0].point }
+    var startTangent: SIMD3<Double> { samples[0].tangent }
+    var endPoint: SIMD3<Double> { samples[samples.count - 1].point }
+    var endTangent: SIMD3<Double> { samples[samples.count - 1].tangent }
+    var endRotation: simd_quatd { samples[samples.count - 1].rotation }
+
+    /// Closed-loop endpoint tolerance (mm).
+    static let closedGap = 1e-4
+
+    init?(segments rawSegments: [SweepPathSegment], reverseDirection: Bool = false) {
+        let usable = rawSegments.filter(\.isUsable)
+        guard !usable.isEmpty else { return nil }
+        let ordered = reverseDirection ? usable.reversed().map { $0.reversed() } : usable
+
+        var rawSamples: [(segIndex: Int, u: Double, pt: SIMD3<Double>, tangent: SIMD3<Double>?)] = []
+        var cumulativeS = 0.0
+        var lastPoint: SIMD3<Double>?
+
+        for (segIndex, segment) in ordered.enumerated() {
+            let curve = SweepCurve(segment)
+            let params = Self.denseParameters(for: segment, curve: curve)
+            for u in params {
+                let pt = curve.point(u)
+                let rawT = curve.tangent(u)
+                let tLen = simd_length(rawT)
+                let validT: SIMD3<Double>? = (rawT.x.isFinite && rawT.y.isFinite && rawT.z.isFinite && tLen > 1e-12)
+                    ? rawT / tLen : nil
+                if let prev = lastPoint {
+                    cumulativeS += simd_distance(prev, pt)
+                }
+                rawSamples.append((segIndex, u, pt, validT))
+                lastPoint = pt
+            }
+        }
+        guard rawSamples.count >= 2, cumulativeS > 1e-9 else { return nil }
+
+        // Resolve any leading degenerate/NaN tangents from the first valid
+        // tangent or forward chord on the path, never an arbitrary world axis.
+        var leadingTangent = rawSamples.compactMap(\.tangent).first
+        if leadingTangent == nil {
+            let p0 = rawSamples[0].pt
+            if let next = rawSamples.dropFirst().first(where: { simd_distance($0.pt, p0) > 1e-12 }) {
+                leadingTangent = simd_normalize(next.pt - p0)
+            }
+        }
+        guard let fallbackTangent = leadingTangent else { return nil }
+
+        var built: [Sample] = []
+        built.reserveCapacity(rawSamples.count)
+        var s = 0.0
+        var currentRotation = simd_quatd(ix: 0, iy: 0, iz: 0, r: 1)
+        var prevPoint: SIMD3<Double>?
+        var prevTangent: SIMD3<Double>?
+
+        for entry in rawSamples {
+            let tangent = entry.tangent ?? prevTangent ?? fallbackTangent
+            if let prev = prevPoint {
+                s += simd_distance(prev, entry.pt)
+            }
+            if let prevT = prevTangent {
+                let dq = SweepLoftKit.rotation(from: prevT, to: tangent)
+                currentRotation = simd_normalize(dq * currentRotation)
+            }
+            built.append(Sample(
+                segmentIndex: entry.segIndex, u: entry.u, s: s,
+                point: entry.pt, tangent: tangent, rotation: currentRotation))
+            prevPoint = entry.pt
+            prevTangent = tangent
+        }
+        guard built.count >= 2, s > 1e-9 else { return nil }
+        self.segments = ordered
+        self.samples = built
+        self.totalLength = s
+        self.isClosed = simd_distance(ordered[0].start, ordered[ordered.count - 1].end) <= Self.closedGap
+    }
+
+    /// Evaluate exact point, unit tangent, and RMF rotation at arc length `distance`.
+    /// Open paths extrapolate linearly along the start/end tangent past `[0, totalLength]`;
+    /// closed loops wrap modulo `totalLength`.
+    func sample(at distance: Double) -> (point: SIMD3<Double>, tangent: SIMD3<Double>, rotation: simd_quatd) {
+        guard distance.isFinite, totalLength > 1e-9 else {
+            return (startPoint, startTangent, simd_quatd(ix: 0, iy: 0, iz: 0, r: 1))
+        }
+        let s: Double
+        if isClosed {
+            var wrapped = distance.truncatingRemainder(dividingBy: totalLength)
+            if wrapped < 0 { wrapped += totalLength }
+            if abs(wrapped - totalLength) <= 1e-12 { wrapped = 0 }
+            s = wrapped
+        } else if distance <= 0 {
+            return (startPoint + startTangent * distance, startTangent, simd_quatd(ix: 0, iy: 0, iz: 0, r: 1))
+        } else if distance >= totalLength {
+            return (endPoint + endTangent * (distance - totalLength), endTangent, endRotation)
+        } else {
+            s = distance
+        }
+
+        // Binary search for the rightmost sample with sample.s <= s.
+        var lo = 0
+        var hi = samples.count - 1
+        while lo + 1 < hi {
+            let mid = (lo + hi) / 2
+            if samples[mid].s <= s { lo = mid } else { hi = mid }
+        }
+        // Advance past zero-length joint samples (segment boundaries share the same s).
+        while lo + 1 < samples.count && samples[lo + 1].s <= s && samples[lo + 1].segmentIndex != samples[lo].segmentIndex {
+            lo += 1
+        }
+        let a = samples[lo]
+        let b = samples[min(lo + 1, samples.count - 1)]
+        let span = b.s - a.s
+        guard span > 1e-12, a.segmentIndex == b.segmentIndex else {
+            return (a.point, a.tangent, a.rotation)
+        }
+        let alpha = min(max((s - a.s) / span, 0), 1)
+        let u = a.u + (b.u - a.u) * alpha
+        let curve = SweepCurve(segments[a.segmentIndex])
+        let pt = curve.point(u)
+        let rawT = curve.tangent(u)
+        let t = simd_length(rawT) > 1e-12 ? simd_normalize(rawT) : a.tangent
+        let rot = simd_normalize(SweepLoftKit.rotation(from: a.tangent, to: t) * a.rotation)
+        return (pt, t, rot)
+    }
+
+    private static func denseParameters(for segment: SweepPathSegment, curve: SweepCurve) -> [Double] {
+        switch segment.shape {
+        case .line:
+            return [0, 1]
+        case .arc:
+            let base = curve.parameters(maxTurn: 1.5 * .pi / 180)
+            if base.count >= 17 { return base }
+            let n = 16
+            return (0...n).map { Double($0) / Double(n) }
+        case .spline:
+            let spans = max(1, (segment.points.count - 1) / 3)
+            let stepsPerSpan = 32
+            let total = spans * stepsPerSpan
+            return (0...total).map { Double($0) / Double(total) }
+        }
     }
 }

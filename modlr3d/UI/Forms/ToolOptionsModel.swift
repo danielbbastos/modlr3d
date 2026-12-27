@@ -297,11 +297,12 @@ nonisolated enum BodyTool: Equatable, Sendable {
     }
 
     /// The tool's arrow carries a value pill (Shell's thickness, once a face
-    /// is open; Offset Plane's distance, once its reference is picked).
-    var hasValuePill: Bool { self == .shell || self == .plane }
+    /// is open; Offset Plane's distance, once its reference is picked;
+    /// Pattern's on-arrow badges once drawn).
+    var hasValuePill: Bool { self == .shell || self == .plane || self == .pattern }
 
     /// Where the options button goes for these tools: beside the value pill
-    /// only while Shell's is drawn, and the rail label needs a lit rail row
+    /// only while it is drawn, and the rail label needs a lit rail row
     /// (Modify-group tools).
     func optionsLocation(_ setting: ModifyToolOptionsLocation,
                          pillOnScreen: Bool) -> ModifyToolOptionsLocation {

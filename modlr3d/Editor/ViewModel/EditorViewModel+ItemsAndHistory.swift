@@ -1023,8 +1023,14 @@ extension EditorViewModel {
         // spec is replayed by the feature graph, which has no view model, and
         // baking the line keeps a rebuild working after the axis is deleted.
         let line = patternAxisLine(state)
+        let kind: PatternSpec.Kind
+        switch state.kind {
+        case .linear: kind = .linear
+        case .circular: kind = .circular
+        case .alongPath: kind = .alongPath
+        }
         return PatternSpec(
-            kind: state.kind == .linear ? .linear : .circular,
+            kind: kind,
             axis: line.direction,
             center: line.center,
             count: state.count,

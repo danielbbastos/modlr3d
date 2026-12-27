@@ -386,6 +386,8 @@ struct BodyToolOptionsForm: View {
             linearPatternOptions(linear)
         } else if let circular = viewModel.circularPattern {
             circularPatternOptions(circular)
+        } else if let path = viewModel.pathPattern {
+            pathPatternOptions(path)
         } else if let state = viewModel.patternState {
             let axisChoices: [EditorViewModel.PatternState.Axis] = {
                 guard state.isSketchPattern else { return [.x, .y, .z] }
@@ -429,6 +431,150 @@ struct BodyToolOptionsForm: View {
                 }
             }
         }
+    }
+
+    // MARK: Pattern – Along Path
+
+    private func pathPatternOptions(_ state: PathPatternState) -> some View {
+        let fillsBodies = state.pickMode == .bodies
+        let fillsPath = state.pickMode == .path
+        let fillsTargets = state.hasResult && state.pickMode == .targets && !state.sources.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
+            OptionGroup {
+                VStack(alignment: .leading, spacing: 0) {
+                    OptionRow(L("Bodies")) {
+                        HStack(spacing: 8) {
+                            if state.sources.isEmpty {
+                                Text(L("None")).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("PatternBodiesEmpty")
+                            }
+                            patternListFill(filling: fillsBodies, identifier: "PatternBodiesAdd") {
+                                viewModel.setPathPatternPickMode(.bodies)
+                            }
+                        }
+                    }
+                    if !state.sources.isEmpty {
+                        OptionChipList(names: state.sources.map(viewModel.pathPatternBodyName),
+                                       clear: L("Remove body"), identifier: "PatternBodyChip") { index in
+                            guard state.sources.indices.contains(index) else { return }
+                            viewModel.pathPattern?.toggleSource(state.sources[index])
+                            if let centre = viewModel.pathPatternSourcesCentre {
+                                viewModel.pathPattern?.sourcesCenter = centre
+                            }
+                        }
+                    }
+                }
+            }
+            OptionGroup {
+                VStack(alignment: .leading, spacing: 0) {
+                    OptionRow(L("Path")) {
+                        HStack(spacing: 8) {
+                            if state.pathPieces.isEmpty {
+                                Text(L("None")).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("PathPatternPathEmpty")
+                            }
+                            if fillsPath {
+                                Text(L("Tap curves")).font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                Button(L("Edit")) { viewModel.setPathPatternPickMode(.path) }
+                                    .font(.footnote)
+                                    .accessibilityIdentifier("PathPatternEditPath")
+                            }
+                            if !state.pathPieces.isEmpty {
+                                Button(L("Clear")) { viewModel.clearPathPatternPath() }
+                                    .font(.footnote)
+                                    .accessibilityIdentifier("PathPatternClearPath")
+                            }
+                        }
+                    }
+                    if !state.pathPieces.isEmpty {
+                        OptionChipList(names: state.pathPieces.map(\.label),
+                                       clear: L("Remove segment"), identifier: "PathPatternSegmentChip") { index in
+                            viewModel.removePathPatternPiece(at: index)
+                        }
+                    }
+                    if state.pathInvalid {
+                        Text(PathPatternText.invalidPathMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 8)
+                            .accessibilityIdentifier("PathPatternInvalidNotice")
+                    }
+                }
+            }
+            OptionResultSection(selected: Self.resultChoice(state.op),
+                                choices: [.newBody, .union, .subtract, .intersect],
+                                identifierPrefix: "PatternResult") { choice in
+                viewModel.setPathPatternResult(Self.resultOp(choice))
+            }
+            if state.hasResult {
+                OptionGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        OptionRow(Self.targetsTitle(state.op)) {
+                            HStack(spacing: 8) {
+                                if state.targets.isEmpty {
+                                    Text(L("None")).foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("PatternTargetsEmpty")
+                                }
+                                patternListFill(filling: fillsTargets, identifier: "PatternTargetsAdd") {
+                                    viewModel.setPathPatternPickMode(.targets)
+                                }
+                            }
+                        }
+                        if !state.targets.isEmpty {
+                            OptionChipList(names: state.targets.map(viewModel.pathPatternBodyName),
+                                           clear: L("Remove body"), identifier: "PatternTargetChip") { index in
+                                guard state.targets.indices.contains(index) else { return }
+                                viewModel.removePathPatternTarget(state.targets[index])
+                            }
+                        }
+                    }
+                }
+            }
+            OptionGroup {
+                OptionRow(L("Quantity")) {
+                    OptionStepper(prefix: "PathPatternQuantity", decrease: L("Decrease quantity"),
+                                  increase: L("Increase quantity"),
+                                  step: { viewModel.stepPathPatternCount(up: $0) }) {
+                        ExpressionValueField(placeholder: L("Quantity"), value: Binding(
+                            get: { Double(viewModel.pathPattern?.count ?? 1) },
+                            set: { viewModel.setPathPatternCount(PatternKit.quantity($0)) }),
+                                             kind: .plain, clamp: 1...Double(state.maxQuantity), width: 60,
+                                             identifier: "PathPatternQuantity")
+                    }
+                }
+                OptionPickerRow(L("Distance Type"), "PathPatternDistanceType", selection: Binding(
+                    get: { viewModel.pathPattern?.distanceType ?? .spacing },
+                    set: { viewModel.setPathPatternDistanceType($0) }),
+                                choices: [.total, .spacing], name: Self.distanceTypeName)
+                if state.distanceType == .spacing {
+                    OptionRow(L("Distance")) {
+                        OptionStepper(prefix: "PathPatternDistance", decrease: L("Decrease distance"),
+                                      increase: L("Increase distance"),
+                                      step: { viewModel.stepPathPatternSpacing(up: $0) }) {
+                            ExpressionValueField(placeholder: unit.symbol, value: Binding(
+                                get: { viewModel.pathPattern?.spacing ?? 0 },
+                                set: { viewModel.setPathPatternSpacing($0) }),
+                                                 clamp: 0...1_000_000, width: 80,
+                                                 identifier: "PathPatternDistance")
+                        }
+                    }
+                }
+                OptionPickerRow(L("Orientation"), "PathPatternOrientation", selection: Binding(
+                    get: { viewModel.pathPattern?.rotateInstances ?? false },
+                    set: { viewModel.setPathPatternRotateInstances($0) }),
+                                choices: [false, true], name: { $0 ? L("Follow Path") : L("Uniform") })
+                OptionRow(L("Reverse Direction")) {
+                    Toggle(L("Reverse Direction"), isOn: Binding(
+                        get: { viewModel.pathPattern?.reverseDirection ?? false },
+                        set: { viewModel.setPathPatternReverseDirection($0) }))
+                    .labelsHidden()
+                    .accessibilityIdentifier("PathPatternReverseDirection")
+                }
+            }
+        }
+        .disabled(viewModel.isComputingLinearPattern)
     }
 
     // MARK: Pattern – Circular

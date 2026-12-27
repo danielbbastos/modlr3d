@@ -660,7 +660,10 @@ final class EditorViewModel {
         let replaceFacePreviewSource: BodyID? =
             replaceFacePreview != nil ? replaceFaceBodyID : nil
         // …and the armed boolean draws its picks itself.
-        let booleanHidden = booleanHiddenBodyIDs.union(linearPatternHiddenBodyIDs).union(circularPatternHiddenBodyIDs)
+        let booleanHidden = booleanHiddenBodyIDs
+            .union(linearPatternHiddenBodyIDs)
+            .union(circularPatternHiddenBodyIDs)
+            .union(pathPatternHiddenBodyIDs)
 
         // A preview that replaces its source body IS that body mid-edit, so it
         // wears the source's material — without this, a blue part turned the
@@ -674,10 +677,11 @@ final class EditorViewModel {
         // selection tint, so the preview reads as the result.
         let approxNeutralBodyID: BodyID? = approxSource?.source.id
             ?? (blendEditingFeature == nil ? approxBlendSource?.source.id : nil)
-        // Pattern – Linear / Circular lights the bodies it copies, not the selection.
+        // Pattern – Linear / Circular / Along Path lights the bodies it copies, not the selection.
         let highlighted: Set<BodyID> = isLinearPatternOpen
             ? Set(linearPattern?.sources ?? [])
-            : isCircularPatternOpen ? Set(circularPattern?.sources ?? []) : selection
+            : isCircularPatternOpen ? Set(circularPattern?.sources ?? [])
+            : isPathPatternOpen ? Set(pathPattern?.sources ?? []) : selection
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -721,11 +725,13 @@ final class EditorViewModel {
             }
             // The body Shell is hollowing shows its hidden edges.
             drawable.showsHiddenEdges = body.id == shellHiddenEdgesID
-            // Pattern – Linear / Circular originals stay visible through overlapping copies.
+            // Pattern – Linear / Circular / Along Path originals stay visible through overlapping copies.
             drawable.showsThrough = Self.linearPatternShowsThrough(
                 body.id, isOpen: isLinearPatternOpen, sources: linearPattern?.sources)
                 || Self.linearPatternShowsThrough(
                     body.id, isOpen: isCircularPatternOpen, sources: circularPattern?.sources)
+                || Self.linearPatternShowsThrough(
+                    body.id, isOpen: isPathPatternOpen, sources: pathPattern?.sources)
             if let preview = deviationPreview, preview.reference == body.id,
                preview.meshRevision == body.meshRevision, preview.texcoords.count == body.render.positions.count {
                 // The reference wears the deviation colours: its own mesh
@@ -1470,6 +1476,8 @@ final class EditorViewModel {
                 appendLinearPatternGhosts(to: &scene)
             } else if state.circular != nil {
                 appendCircularPatternGhosts(to: &scene)
+            } else if state.path != nil {
+                appendPathPatternGhosts(to: &scene)
             } else if state.bodyID != nil, let body = patternSourceBody(state) {
                 let transforms = patternTransforms(state).dropFirst()
                 for body in [body] + state.extraSources {
@@ -3222,6 +3230,7 @@ final class EditorViewModel {
         enum Kind: String, CaseIterable {
             case linear = "Linear"
             case circular = "Circular"
+            case alongPath = "Along Path"
         }
 
         /// A construction axis chosen instead of a world axis. The manual's
@@ -3279,7 +3288,7 @@ final class EditorViewModel {
             var center: SIMD3<Double>
         }
 
-        var isSketchPattern: Bool { bodyID == nil && linear == nil && circular == nil }
+        var isSketchPattern: Bool { bodyID == nil && linear == nil && circular == nil && path == nil }
 
         /// Linear on bodies: the three-direction tool (`EditorViewModel+LinearPattern`).
         var linear: LinearPatternState?
@@ -3301,6 +3310,16 @@ final class EditorViewModel {
         var circularCenterDrag = false
         /// The badge value being typed (angle or quantity).
         var circularEditing: CircularPatternField?
+
+        /// Along Path on bodies: curve/edge chain tool (`EditorViewModel+PathPattern`).
+        var path: PathPatternState?
+        /// What it opened with, so an unchanged Apply on a step does nothing.
+        var pathOpened: PathPatternState?
+        /// A reopened step's sources as they were before it.
+        var pathBefore: [BodyID: Body] = [:]
+        var pathDrag: PathPatternDrag?
+        /// The badge value being typed (spacing or quantity).
+        var pathEditing: PathPatternField?
     }
 
     var patternState: PatternState? {
@@ -3320,9 +3339,11 @@ final class EditorViewModel {
     /// sketch profile armed in the extrude tool.
     var canBeginPattern: Bool { canBeginPattern(.circular) }
 
-    /// Linear and Circular both take one or more bodies, or an armed sketch profile.
+    /// Linear and Circular take one or more bodies or an armed sketch profile;
+    /// Along Path takes one or more bodies.
     func canBeginPattern(_ kind: PatternState.Kind) -> Bool {
         if !selection.isEmpty { return true }
+        if kind == .alongPath { return false }
         // The outline, not `toolContext`: the palette reads this, and must
         // not be rebuilt on every step of an arrow drag (#139).
         if case .extruding = mode, let outline = toolOutline, outline.kind == .extrude, outline.hasSketch {
@@ -7603,9 +7624,11 @@ final class EditorViewModel {
 
         /// True when this row edits a linear/circular pattern.
         var isPattern: Bool { patternSpec != nil }
-        /// The inline count / spacing / angle fields. Not for a step with
-        /// several directions: it opens in its tool instead.
-        var showsPatternFields: Bool { isPattern && patternSpec?.directions == nil }
+        /// The inline count / spacing / angle fields. Not for a multi-direction
+        /// linear step or an along-path step: those open in their tool instead.
+        var showsPatternFields: Bool {
+            isPattern && patternSpec?.directions == nil && patternSpec?.kind != .alongPath
+        }
         /// Total instance count (incl. original), or nil for non-pattern rows.
         var patternCount: Int? { patternSpec?.count }
         /// A typed Count as the step will take it, so the field never shows

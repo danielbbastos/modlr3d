@@ -141,6 +141,8 @@ nonisolated enum SketchPatternKit {
             all = PatternKit.circularSketchTransforms(
                 center: .zero, count: spec.count,
                 totalAngle: spec.totalAngle, rotateInstances: spec.rotateInstances)
+        case .alongPath:
+            return []
         }
         return Array(all.dropFirst())
     }

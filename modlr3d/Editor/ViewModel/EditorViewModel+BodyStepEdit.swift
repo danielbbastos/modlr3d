@@ -334,6 +334,11 @@ extension EditorViewModel {
             return beginLinearPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
                                               result: PatternBuild.normalised(result), before: before)
         }
+        // An along-path step opens in Pattern – Along Path.
+        if spec.kind == .alongPath {
+            return beginPathPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
+                                            result: PatternBuild.normalised(result), before: before)
+        }
         // A circular step opens in Pattern – Circular's 3-ring pivot tool.
         return beginCircularPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
                                             result: PatternBuild.normalised(result), before: before)

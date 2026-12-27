@@ -239,6 +239,27 @@ struct ToolPillContent {
                     content.note = L("Mesh result")
                     content.noteID = "BooleanMeshHint"
                 }
+            } else if let path = vm.pathPattern {
+                content.title = PathPatternText.title
+                setStatus(vm.pathPatternStatus)
+                switch path.pickMode {
+                case .bodies:
+                    content.description = PathPatternText.pickBodiesInstruction
+                case .targets:
+                    content.description = PathPatternText.pickTargetsInstruction
+                case .path:
+                    if !path.hasValidPath {
+                        content.description = PathPatternText.pickPathInstruction
+                    } else if path.distanceType == .total {
+                        content.description = PathPatternText.totalInstruction
+                    } else {
+                        content.description = PathPatternText.dragInstruction
+                    }
+                }
+                if vm.currentLinearResult?.meshLost == true {
+                    content.note = L("Mesh result")
+                    content.noteID = "BooleanMeshHint"
+                }
             } else {
                 content.title = vm.patternState?.kind == .circular ? L("Pattern – Circular") : L("Pattern")
                 content.description = L("Set the pattern in the options, then Apply")

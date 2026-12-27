@@ -105,6 +105,8 @@ final class CommandAvailabilityTests: XCTestCase {
         XCTAssertNil(blocker("transform.patternCircular") { $0.canBeginPattern = true })
         XCTAssertEqual(blocker("transform.patternLinear")?.code, "needs_body_selected")
         XCTAssertNil(blocker("transform.patternLinear") { $0.canBeginLinearPattern = true })
+        XCTAssertEqual(blocker("transform.patternAlongPath")?.code, "needs_body_selected")
+        XCTAssertNil(blocker("transform.patternAlongPath") { $0.canBeginPathPattern = true })
         // The old id still answers, as Linear.
         XCTAssertNil(blocker("transform.pattern") { $0.canBeginLinearPattern = true })
     }
@@ -114,8 +116,9 @@ final class CommandAvailabilityTests: XCTestCase {
         XCTAssertEqual(CommandRegistry.command(inCatalog: "transform.pattern")?.id, "transform.patternLinear")
         XCTAssertFalse(CommandRegistry.all.contains { $0.id == "transform.pattern" })
         XCTAssertEqual(CommandRegistry.launchableCommands.filter { $0.id.hasPrefix("transform.pattern") }.map(\.id).sorted(),
-                       ["transform.patternCircular", "transform.patternLinear"])
+                       ["transform.patternAlongPath", "transform.patternCircular", "transform.patternLinear"])
         XCTAssertEqual(CommandRegistry.command(inCatalog: "transform.patternCircular")?.title, "Pattern – Circular")
+        XCTAssertEqual(CommandRegistry.command(inCatalog: "transform.patternAlongPath")?.title, "Pattern – Along Path")
     }
 
     func testEditCommands() {
@@ -163,6 +166,7 @@ final class CommandAvailabilityTests: XCTestCase {
             "model.offsetFace",
             "bool.union", "bool.subtract", "bool.intersect",
             "model.move", "transform.scaleUniform", "transform.patternLinear", "transform.patternCircular",
+            "transform.patternAlongPath",
             "edit.undo", "edit.redo", "edit.delete", "edit.cut", "edit.copy", "edit.paste",
             "view.accuracyReport", "view.deviationPreview",
             "view.editSection", "view.section2D", "view.sectionOnly", "view.sectionFlip",

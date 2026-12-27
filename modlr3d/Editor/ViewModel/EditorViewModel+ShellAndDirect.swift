@@ -1188,8 +1188,9 @@ extension EditorViewModel {
     /// Keep every ghost instance in frame while the pattern bar is up —
     /// param changes can push instances far outside the current view.
     func fitCameraToPatternGhosts() {
-        // Linear and Circular on bodies never move the camera by themselves.
-        guard case .patterning = mode, let state = patternState, state.linear == nil, state.circular == nil,
+        // Linear, Circular and Along Path on bodies never move the camera by themselves.
+        guard case .patterning = mode, let state = patternState,
+              state.linear == nil, state.circular == nil, state.path == nil,
               let body = patternSourceBody(state)
         else { return }
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
@@ -1222,7 +1223,7 @@ extension EditorViewModel {
         // Read first: closing the picks closes a step open from History.
         let armed: ToolContext? = if case .extruding = mode { toolContext } else { nil }
         cancelTransientPicks()
-        if let context = armed, case .extrude = context.kind, let sketchID = context.sketchID {
+        if kind != .alongPath, let context = armed, case .extrude = context.kind, let sketchID = context.sketchID {
             var ids = context.profile.sourceEntityIDs
             for hole in context.holes {
                 ids.formUnion(hole.sourceEntityIDs)
@@ -1240,6 +1241,7 @@ extension EditorViewModel {
         switch kind {
         case .linear: beginLinearPattern()
         case .circular: beginCircularPattern()
+        case .alongPath: beginPathPattern()
         }
     }
 
@@ -1298,6 +1300,8 @@ extension EditorViewModel {
                 totalAngle: state.totalAngle * .pi / 180,
                 rotateInstances: true
             )
+        case .alongPath:
+            return [.identity]
         }
     }
 
@@ -1311,6 +1315,10 @@ extension EditorViewModel {
         }
         if state.circular != nil {
             commitCircularPattern()
+            return
+        }
+        if state.path != nil {
+            commitPathPattern()
             return
         }
         guard state.count >= 2 else {

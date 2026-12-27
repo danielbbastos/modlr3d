@@ -54,6 +54,7 @@ nonisolated struct CommandContext: Equatable, Sendable {
     /// One body selected, or a profile armed for extrude.
     var canBeginPattern = false
     var canBeginLinearPattern = false
+    var canBeginPathPattern = false
     /// The pointer is over the viewport (a hover-capable device).
     var hasHover = false
     var sectionActive = false
@@ -164,6 +165,10 @@ nonisolated enum CommandAvailability {
             return context.canBeginPattern ? nil : CommandBlocker(
                 code: "needs_body_selected",
                 message: L("Select one or more bodies to pattern, or arm a profile for extrude to pattern its sketch."))
+        case "transform.patternAlongPath":
+            return context.canBeginPathPattern ? nil : CommandBlocker(
+                code: "needs_body_selected",
+                message: L("Select one or more bodies to pattern."))
 
         case "edit.undo":
             return context.canUndo ? nil : CommandBlocker(code: "nothing_to_undo", message: L("There is nothing to undo."))
@@ -220,6 +225,7 @@ extension EditorViewModel {
         context.canPaste = canPaste
         context.canBeginPattern = canBeginPattern
         context.canBeginLinearPattern = canBeginPattern(.linear)
+        context.canBeginPathPattern = canBeginPattern(.alongPath)
         context.hasHover = hoverRay != nil
         context.sectionActive = sectionState != nil
         if case .pickingBooleanTool(let kind) = mode {
