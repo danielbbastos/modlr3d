@@ -1201,12 +1201,29 @@ extension EditorViewModel {
         session.save()
     }
 
-    /// "Split" in the palette: the next tap picks the cutter — a world or
-    /// construction plane tile, or a sketch profile fill.
+    /// Mirror the current selection across the selected construction plane.
+    func mirrorSelectionAcrossSelectedPlane() {
+        guard let plane = selectedPlane else { return }
+        let sketchPlane = plane.plane
+        selectedPlaneID = nil
+        mirrorSelection(across: sketchPlane)
+    }
+
+    /// "Split" in the palette: splits immediately when a construction plane
+    /// is also selected, otherwise waits for a cutter tap.
     func beginSplitCutterPick() {
         guard selection.count == 1, let target = selection.first,
-              session.document.body(with: target) != nil
+              let body = session.document.body(with: target)
         else { return }
+        if let plane = selectedPlane {
+            selectedPlaneID = nil
+            cancelTransientPicks()
+            cancelTool()
+            let world = body.euclidMesh().transformed(by: body.transform.euclid)
+            let halves = KernelOps.split(body: world, byPlane: plane.plane)
+            performSplit(of: body, halves: (halves.kept, halves.other))
+            return
+        }
         cancelTransientPicks()
         cancelTool()
         mode = .pickingSplitCutter(target: target)

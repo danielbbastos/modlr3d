@@ -103,8 +103,9 @@ final class EditorViewModel {
             }
             // A sketch Mirror's line pick belongs to the sketch it started in.
             if mode.sketchID != oldValue.sketchID { pendingSketchMirrorIDs = [] }
-            // An Items plane selection lives only while idle.
-            if mode != .idle { selectedPlaneID = nil; modelSketchMoveToolArmed = false }
+            // A construction plane selection lives across mixed-pick modes.
+            if !mode.holdsMixedPick { selectedPlaneID = nil }
+            if mode != .idle { modelSketchMoveToolArmed = false }
             if mode.primitiveBodyID != oldValue.primitiveBodyID { primitiveEditChanged(from: oldValue) }
             // Picked edges and faces live only while nothing else owns the taps.
             if !mixedPickWriting, !mixedPick.isEmpty, !mode.holdsMixedPick { mixedPick = MixedPick() }
@@ -2166,6 +2167,16 @@ final class EditorViewModel {
     /// Sketch entities selected while idle in model mode, by owning sketch.
     var modelSketchSelection: [(sketch: Sketch, ids: Set<UUID>)] {
         guard mode == .idle, selection.isEmpty, selectedImage == nil,
+              !selectedSketchEntityIDs.isEmpty else { return [] }
+        return session.document.sketches.compactMap { sketch in
+            let ids = Set(sketch.entities.map(\.id)).intersection(selectedSketchEntityIDs)
+            return ids.isEmpty ? nil : (sketch, ids)
+        }
+    }
+
+    /// Sketch entities selected in model mode, including alongside bodies or planes.
+    var selectedModelSketchEntities: [(sketch: Sketch, ids: Set<UUID>)] {
+        guard mode.holdsMixedPick, selectedImage == nil,
               !selectedSketchEntityIDs.isEmpty else { return [] }
         return session.document.sketches.compactMap { sketch in
             let ids = Set(sketch.entities.map(\.id)).intersection(selectedSketchEntityIDs)
@@ -7356,7 +7367,7 @@ final class EditorViewModel {
         _ = session.changeCount
         _ = exactMetricsRevision
         // An Items-selected construction plane reads "1 plane".
-        if selectedPlane != nil {
+        if selectedPlane != nil, selection.isEmpty, selectedSketchEntityIDs.isEmpty {
             return [MeasurementRow(label: L("Selected"), value: L("1 plane"), rank: .count)]
         }
         switch mode {
@@ -7544,9 +7555,9 @@ final class EditorViewModel {
     /// idle; the next sketch tool starts on it (see `startSketch`).
     var selectedPlaneID: ConstructionPlaneID?
 
-    /// The selected construction plane, while the editor is idle.
+    /// The selected construction plane, while no tool owns the taps.
     var selectedPlane: ConstructionPlane? {
-        guard mode == .idle, let id = selectedPlaneID else { return nil }
+        guard mode.holdsMixedPick, let id = selectedPlaneID else { return nil }
         _ = session.changeCount
         return session.document.planes.first { $0.id == id }
     }

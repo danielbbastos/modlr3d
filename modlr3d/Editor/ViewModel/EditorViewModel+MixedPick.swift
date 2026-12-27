@@ -105,11 +105,41 @@ extension EditorViewModel {
     }
 
     /// The rail's count under Cancel selection while nothing is armed:
-    /// "2 edges, 1 body". Nil with nothing picked.
+    /// "1 plane, 2 edges, 1 body". Nil with nothing picked.
     var selectionCountText: String? {
         guard mode.holdsMixedPick else { return nil }
         let pick = livePick
-        return SelectionCountText.text(edges: pick.edgeCount, faces: pick.faceCount, bodies: selection.count)
+        return SelectionCountText.text(
+            planes: selectedPlane != nil ? 1 : 0,
+            shapes: modelSketchEntityCount,
+            edges: pick.edgeCount,
+            faces: pick.faceCount,
+            bodies: selection.count
+        )
+    }
+
+    /// Subtitle under Cancel selection on the selection rail: shows the
+    /// single selected body's name when it is the only selection, otherwise
+    /// falls back to the mixed count text.
+    var selectionRailSubtitle: String? {
+        let shapeCount: Int = {
+            if modelSketchEntityCount > 0 { return modelSketchEntityCount }
+            if case .rotatingAroundAxis = mode, let baselines = rotateAxisState?.sketchBaselines {
+                return baselines.reduce(0) { $0 + $1.ids.count }
+            }
+            return 0
+        }()
+        if selection.count == 1, selectedPlane == nil, shapeCount == 0,
+           livePick.isEmpty, let id = selection.first {
+            return session.document.body(with: id)?.name ?? L("1 body")
+        }
+        return SelectionCountText.text(
+            planes: selectedPlane != nil ? 1 : 0,
+            shapes: shapeCount,
+            edges: livePick.edgeCount,
+            faces: livePick.faceCount,
+            bodies: selection.count
+        )
     }
 
     /// Keeps `selectionOrder` in step, and drops the passive pick when the
@@ -183,7 +213,7 @@ extension EditorViewModel {
         let hasParts = !state.pick.isEmpty
         let touch = tapInput != .pointer
         let settingExtends = AppSettings.shared.selectionExtension.extends(shift: tapShiftHeld)
-        guard settingExtends || (touch && (hasParts || !state.bodies.isEmpty)) else { return false }
+        guard settingExtends || (touch && (hasParts || !state.bodies.isEmpty || selectedPlane != nil)) else { return false }
 
         let onBody = HitTester.pickBody(ray: ray, in: scene)
         // Sketch lines, fills and images in front keep their taps.
@@ -191,6 +221,13 @@ extension EditorViewModel {
         if sketchOutlineHit(ray: ray, occluderDepth: depth) != nil { return false }
         if let fill = profileHit(ray: ray), fill.distance <= depth * 1.001 + 1e-2 { return false }
         if let image = imageHit(ray: ray), image.distance < depth { return false }
+        if mode.holdsMixedPick,
+           let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
+           let planeID = planeHit.tile.planeID,
+           planeHit.distance < depth - 1e-3 {
+            selectedPlaneID = selectedPlaneID == planeID ? nil : planeID
+            return true
+        }
 
         // The armed blend keeps every tap beside a body as today: one beside
         // an unpicked edge of its body adds it, any other ends the tool.

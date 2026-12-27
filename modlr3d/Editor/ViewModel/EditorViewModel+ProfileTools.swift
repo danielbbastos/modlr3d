@@ -277,6 +277,14 @@ extension EditorViewModel {
             cancelBodyTool()
             return
         }
+        if activeBodyTool != nil { cancelBodyTool() }
+        if case .translating = mode { cancelTranslate() }
+        if case .aligning = mode { cancelAlign() }
+        if case .pickingSplitCutter = mode { cancelSplitCutterPick() }
+        modelSketchMoveToolArmed = false
+        selectedPlaneID = nil
+        selectedSketchEntityIDs.removeAll()
+        mixedPick = MixedPick()
         cancelToolCommit()
         cancelTool()
         deselectAfterModification()

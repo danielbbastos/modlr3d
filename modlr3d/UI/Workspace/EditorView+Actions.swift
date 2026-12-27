@@ -1227,7 +1227,7 @@ extension EditorView {
                 let canDelete = viewModel.mode.isSketching
                     ? (!viewModel.selectedSketchEntityIDs.isEmpty || viewModel.hasSketchGlyphSelection)
                     : (!viewModel.selection.isEmpty || viewModel.selectedImage != nil
-                       || !viewModel.selectedSketchEntityIDs.isEmpty)
+                       || !viewModel.selectedSketchEntityIDs.isEmpty || viewModel.selectedPlane != nil)
                 Button {
                     viewModel.deleteSelection()
                 } label: {

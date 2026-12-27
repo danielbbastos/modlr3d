@@ -372,4 +372,118 @@ extension EditorViewModel {
         featureFaceEditSource = nil
         if case .pickingFeatureFace = mode { mode = .idle }
     }
+
+    // MARK: - Selection rail context
+
+    /// Total number of sketch entities selected in model mode.
+    var modelSketchEntityCount: Int {
+        selectedModelSketchEntities.reduce(0) { $0 + $1.ids.count }
+    }
+
+    /// Pure selection snapshot driving the contextual left tool rail.
+    var selectionToolContext: SelectionToolContext {
+        if mode.isSketching || toolOutline != nil || modifyBodyToolArmed {
+            return SelectionToolContext()
+        }
+        switch mode {
+        case .idle, .selected, .editingPrimitive, .translating, .rotatingAroundAxis,
+             .patterning, .aligning, .pickingSplitCutter:
+            break
+        default:
+            return SelectionToolContext()
+        }
+
+        let activeTool: SelectionToolKind? = {
+            if scaleEntryActive { return .scale }
+            switch mode {
+            case .translating: return .move
+            case .rotatingAroundAxis: return .rotate
+            case .aligning: return .align
+            case .pickingSplitCutter: return .split
+            case .patterning:
+                switch openPatternKind {
+                case .linear: return .patternLinear
+                case .circular: return .patternCircular
+                case .alongPath: return .patternAlongPath
+                case nil: return nil
+                }
+            default:
+                return (modelSketchMoveToolArmed && hasModelSketchSelection) ? .move : nil
+            }
+        }()
+
+        let sketchSelections: [(sketch: Sketch, ids: Set<UUID>)] = {
+            if !selectedModelSketchEntities.isEmpty { return selectedModelSketchEntities }
+            if case .rotatingAroundAxis = mode, let baselines = rotateAxisState?.sketchBaselines,
+               !baselines.isEmpty {
+                return baselines
+            }
+            return []
+        }()
+        let sketchEntityCount = sketchSelections.reduce(0) { $0 + $1.ids.count }
+        let closedShapeGroups = sketchSelections
+            .map { closedShapes($0.ids, in: $0.sketch) }
+            .filter { !$0.isEmpty }
+        let closedShapeSketchCount = closedShapeGroups.count
+        let closedShapeCount = closedShapeGroups.reduce(0) { $0 + $1.count }
+
+        var hasSingleSketchLine = false
+        var hasSingleSketchCurve = false
+        if sketchSelections.count == 1,
+           let (sketch, ids) = sketchSelections.first,
+           ids.count == 1,
+           let id = ids.first,
+           let entity = sketch.entities.first(where: { $0.id == id }) {
+            switch entity {
+            case .line:
+                hasSingleSketchLine = true
+                hasSingleSketchCurve = true
+            case .arc, .circle, .ellipse, .spline:
+                hasSingleSketchCurve = true
+            case .rect, .polygon:
+                break
+            }
+        }
+
+        let pick = livePick
+        return SelectionToolContext(
+            bodyCount: selection.count,
+            totalBodyCount: session.document.bodies.count,
+            visibleBodyCount: visibleBodyCount,
+            planeCount: selectedPlane != nil ? 1 : 0,
+            sketchEntityCount: sketchEntityCount,
+            closedShapeSketchCount: closedShapeSketchCount,
+            closedShapeCount: closedShapeCount,
+            hasSingleSketchLine: hasSingleSketchLine,
+            hasSingleSketchCurve: hasSingleSketchCurve,
+            pickedEdgeCount: pick.edgeCount,
+            pickedFaceCount: pick.faceCount,
+            canLoftPickedFaces: canStartLoftFromPickedFaces,
+            canMirror: canMirrorFromModelView,
+            canPatternLinear: canBeginPattern(.linear),
+            canPatternCircular: canBeginPattern(.circular),
+            canPatternAlongPath: canBeginPattern(.alongPath),
+            activeTool: activeTool
+        )
+    }
+
+    /// True when the contextual selection tool rail has tools to show.
+    var showsSelectionToolRail: Bool {
+        !SelectionToolRules.tools(for: selectionToolContext).isEmpty
+    }
+
+    /// Cancels any active transform tool on the selection rail without
+    /// dropping the current selection, so another tool can start on it.
+    func cancelActiveTransformToolWithoutDeselecting() {
+        if scaleEntryActive { cancelScaleEntry() }
+        if case .patterning = mode { cancelPattern() }
+        if case .translating = mode { cancelTranslate() }
+        if case .rotatingAroundAxis = mode { cancelRotateAxis() }
+        if case .aligning = mode { cancelAlign() }
+        if case .pickingSplitCutter = mode { cancelSplitCutterPick() }
+        modelSketchMoveToolArmed = false
+        if !selection.isEmpty, mode == .idle {
+            updateModeForSelection()
+        }
+    }
 }
