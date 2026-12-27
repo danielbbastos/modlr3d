@@ -76,6 +76,7 @@ struct PatternGizmoOverlay: View {
                         guide(from: origin, to: a)
                         slab(a)
                     }
+                    originDot(at: origin)
                     ForEach(arrows, id: \.arrow.index) { a in
                         let busy = editing?.index ?? dragging
                         if a.arrow.isUsed || a.arrow.isActive, busy == nil || busy == a.arrow.index {
@@ -101,7 +102,7 @@ struct PatternGizmoOverlay: View {
             p.addLine(to: CGPoint(x: tail.x - ux * 2 + uy * 4, y: tail.y - uy * 2 - ux * 4))
             p.closeSubpath()
         }
-        let color = ExtrudeGizmoOverlay.axisLineColor(darkCanvas: viewModel.darkCanvas)
+        let color = Self.guideLineColor(darkCanvas: viewModel.darkCanvas)
         return ZStack {
             Path { p in
                 p.move(to: origin)
@@ -112,6 +113,22 @@ struct PatternGizmoOverlay: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// The centre dot where all three pattern axis guides originate.
+    private func originDot(at origin: CGPoint) -> some View {
+        Circle()
+            .fill(Color.white)
+            .overlay(Circle().stroke(Self.guideLineColor(darkCanvas: viewModel.darkCanvas), lineWidth: 1.5))
+            .frame(width: 8, height: 8)
+            .position(origin)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Axis guide colour: near-white on dark canvas, medium grey on light canvas.
+    nonisolated static func guideLineColor(darkCanvas: Bool) -> Color {
+        darkCanvas ? Color(white: 0.96, opacity: 0.9) : Color(white: 0.45, opacity: 0.85)
     }
 
     @ViewBuilder
@@ -156,7 +173,7 @@ struct PatternGizmoOverlay: View {
             let angle: Double = Self.uprightAngle(a.direction)
             let along: Double = cos(angle) * Double(a.direction.dx) + sin(angle) * Double(a.direction.dy)
             let outward = along > 0
-            badgeRow(i, d)
+            badgeRow(i, d, active: a.arrow.isActive)
                 .fixedSize()
                 // Grown outwards from the arrow whatever the text's width, then
                 // turned about the arrow's middle.
@@ -167,7 +184,7 @@ struct PatternGizmoOverlay: View {
         }
     }
 
-    private func badgeRow(_ i: Int, _ d: LinearPatternState.Direction) -> some View {
+    private func badgeRow(_ i: Int, _ d: LinearPatternState.Direction, active: Bool) -> some View {
         HStack(spacing: 6) {
             Menu {
                 Picker(L("Distance Type"), selection: Binding(
@@ -178,16 +195,16 @@ struct PatternGizmoOverlay: View {
                     }
                 }
             } label: {
-                badge(BodyToolOptionsForm.distanceTypeName(d.distanceType), menu: true)
+                badge(BodyToolOptionsForm.distanceTypeName(d.distanceType), menu: true, active: active)
             }
             .accessibilityIdentifier("PatternDistanceTypeBadge\(i + 1)")
             Button { viewModel.beginLinearPatternFieldEdit(i, quantity: false) } label: {
-                badge(AppSettings.shared.unit.compactLengthString(fromMM: d.distance))
+                badge(AppSettings.shared.unit.compactLengthString(fromMM: d.distance), active: active)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PatternDistanceBadge\(i + 1)")
             Button { viewModel.beginLinearPatternFieldEdit(i, quantity: true) } label: {
-                badge("\(d.count)×")
+                badge("\(d.count)×", active: active)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PatternQuantityBadge\(i + 1)")
@@ -212,8 +229,24 @@ struct PatternGizmoOverlay: View {
         return String(format: "%.\(unit.lengthDecimals)f", unit.display(fromMM: d.distance))
     }
 
-    private func badge(_ text: String, menu: Bool = false) -> some View {
-        HStack(spacing: 3) {
+    struct BadgeStyle: Equatable {
+        var foreground: Color
+        var border: Color
+        var borderWidth: CGFloat
+    }
+
+    /// Active direction's badges highlight in blue; inactive directions stay
+    /// neutral so the active axis reads at a glance.
+    nonisolated static func badgeStyle(active: Bool) -> BadgeStyle {
+        if active {
+            return BadgeStyle(foreground: .blue, border: .blue, borderWidth: 1.5)
+        }
+        return BadgeStyle(foreground: .primary, border: Color.primary.opacity(0.22), borderWidth: 1)
+    }
+
+    private func badge(_ text: String, menu: Bool = false, active: Bool) -> some View {
+        let style = Self.badgeStyle(active: active)
+        return HStack(spacing: 3) {
             Text(text)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
@@ -222,8 +255,8 @@ struct PatternGizmoOverlay: View {
         .padding(.horizontal, 9)
         .frame(minWidth: 44, minHeight: 32)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.blue, lineWidth: 1.5))
-        .foregroundStyle(Color.blue)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.border, lineWidth: style.borderWidth))
+        .foregroundStyle(style.foreground)
         .contentShape(Rectangle())
     }
 }
