@@ -704,7 +704,7 @@ extension DocumentSession {
         // fresh one again in ReplaceBodyCommand.apply). `sketches` override:
         // performWithSketchRebuild evaluates against a preview that already
         // contains its (not-yet-performed) sketch edit.
-        let plan = RebuildPlanner.plan(
+        var plan = RebuildPlanner.plan(
             editedGraph: editedGraph,
             previousGraph: document.features,
             document: document,
@@ -730,6 +730,7 @@ extension DocumentSession {
             evalStateStamp &+= 1
             return
         }
+        plan.commands += plan.ownershipEdits
         if let amend = amendUndoStep,
            amend.resetGeneration == undoResetGeneration,
            undoAppendCount >= amend.appendCount,
@@ -828,11 +829,11 @@ extension DocumentSession {
     /// node exists and is a `.pattern`.
     @discardableResult
     func editPatternFeature(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil,
-                            replacing: BodyID? = nil,
+                            replacing: BodyID? = nil, result: PatternResultEdit = .keep,
                             mode: RebuildMode = .detached,
                             then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
         enqueueRebuild(mode, then: then) { [weak self] in
-            self?.patternEditRequest(id, spec: spec, sources: sources, replacing: replacing)
+            self?.patternEditRequest(id, spec: spec, sources: sources, replacing: replacing, result: result)
         }
     }
 
@@ -843,21 +844,32 @@ extension DocumentSession {
     /// their ids on, so later steps, names and materials follow the new body.
     /// A body that was already a source keeps its own copies' ids instead.
     func patternEditRequest(_ id: FeatureID, spec: PatternSpec, sources: [BodyRef]? = nil,
-                            replacing: BodyID? = nil) -> RebuildRequest? {
+                            replacing: BodyID? = nil, result: PatternResultEdit = .keep) -> RebuildRequest? {
         guard let node = document.features.node(id),
-              case let .pattern(bodyRef, oldSpec, oldExtras) = node.kind else { return nil }
+              case let .pattern(bodyRef, oldSpec, oldExtras, oldResult) = node.kind else { return nil }
         let oldSources = [bodyRef] + (oldExtras ?? [])
         let newSources = (sources?.isEmpty == false) ? sources! : oldSources
-        var oldSourceIDs = oldSources.map(\.bodyID)
-        if let replacing, let i = oldSourceIDs.firstIndex(of: replacing), !oldSourceIDs.contains(newSources[0].bodyID) {
-            oldSourceIDs[i] = newSources[0].bodyID
+        let recorded = PatternBuild.normalised(oldResult)
+        let newResult: BooleanIntent?
+        switch result {
+        case .keep: newResult = recorded
+        case let .set(intent): newResult = PatternBuild.normalised(intent)
         }
-        let afterOutputs = PatternKit.remappedOutputIDs(
-            oldSpec: oldSpec, oldSources: oldSourceIDs, oldOutputs: node.outputBodyIDs,
-            newSpec: spec, newSources: newSources.map(\.bodyID))
+        let afterOutputs = PatternBuild.editedOutputs(
+            oldSpec: oldSpec, oldSources: oldSources.map(\.bodyID), oldOutputs: node.outputBodyIDs,
+            oldResult: recorded, newSpec: spec, newSources: newSources.map(\.bodyID), newResult: newResult,
+            replacing: replacing)
         let extras = Array(newSources.dropFirst())
-        let kind = FeatureKind.pattern(body: newSources[0], spec: spec, extraBodies: extras.isEmpty ? nil : extras)
+        let kind = FeatureKind.pattern(body: newSources[0], spec: spec, extraBodies: extras.isEmpty ? nil : extras,
+                                       result: newResult)
         return outputsEditRequest(node, to: kind, outputs: afterOutputs)
+    }
+
+    /// What an edit does to a pattern step's result.
+    enum PatternResultEdit {
+        case keep
+        /// Nil is New Body.
+        case set(BooleanIntent?)
     }
 
     private func outputsEditRequest(_ node: FeatureNode, to newKind: FeatureKind, outputs: [BodyID]) -> RebuildRequest {

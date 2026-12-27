@@ -60,13 +60,15 @@ nonisolated enum HitTester {
     }
 
     /// True when a preview copy (`isPickable` false) is the nearest thing
-    /// under the ray, so a tap on it is neither a body nor empty space.
+    /// under the ray, so a tap on it is neither a body nor empty space. Where
+    /// their faces coincide the body wins, as it does on screen.
     static func previewIsNearest(ray: Ray, in scene: ViewportScene) -> Bool {
         var previews = ViewportScene()
         previews.bodies = scene.bodies.filter { !$0.isPickable }
         for i in previews.bodies.indices { previews.bodies[i].isPickable = true }
         guard let preview = pickBody(ray: ray, in: previews) else { return false }
-        return preview.distance < (pickBody(ray: ray, in: scene)?.distance ?? .infinity)
+        guard let body = pickBody(ray: ray, in: scene) else { return true }
+        return preview.distance < body.distance * (1 - 1e-4)
     }
 
     /// Select Through (plan §B13, spec §8.3): every body under the ray —

@@ -383,9 +383,7 @@ extension EditorViewModel {
 
     /// The step that made `id` before `featureID` runs.
     func booleanProducer(of id: BodyID, before featureID: FeatureID) -> FeatureID? {
-        let nodes = session.document.features.nodes
-        guard let index = nodes.firstIndex(where: { $0.id == featureID }) else { return nil }
-        return nodes[..<index].last { $0.outputBodyIDs.contains(id) }?.id
+        session.producer(of: id, before: featureID)?.id
     }
 
     // MARK: - Preview

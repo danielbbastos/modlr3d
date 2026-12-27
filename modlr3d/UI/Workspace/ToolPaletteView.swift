@@ -986,7 +986,7 @@ struct ToolPaletteView: View {
                               glyph: linear ? .patternLinear : .patternCircular,
                               active: active, enabled: viewModel.canBeginPattern(kind),
                               begin: { viewModel.beginPattern(kind) }, cancel: { viewModel.cancelPattern() })
-        item.caption = (L("Pattern"), linear ? L("linear") : L("circular"))
+        item.caption = (L("Pattern"), linear ? L("Linear") : L("Circular"))
         return item
     }
 

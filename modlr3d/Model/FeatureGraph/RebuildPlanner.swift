@@ -29,6 +29,10 @@ struct RebuildPlan {
     var warnings: [FeatureID: String] = [:]
     var faceTables: [BodyID: FaceTable]
     var kernelNames: [BodyID: [Int: ElementName]]
+    /// Edits that write down which bodies each pattern's Union made this time.
+    /// Apart from `commands`: on their own they are no undo step, and a live
+    /// preview does not take them.
+    var ownershipEdits: [DocumentCommand] = []
     /// Every body the replay produced — what the naming-revision capture
     /// stamps after apply.
     var resultBodyIDs: [BodyID]
@@ -163,7 +167,27 @@ enum RebuildPlanner {
             warnings: result.warnings,
             faceTables: result.faceTables,
             kernelNames: result.kernelNames,
+            ownershipEdits: unionOwnershipEdits(in: editedGraph, upgrades: result.proposedUpgrades, replay: cache),
             resultBodyIDs: result.bodies.map(\.id))
+    }
+
+    /// What a pattern's Union joins is only known once it ran, and an earlier
+    /// edit can change it: its outputs are brought in line with the replay, so
+    /// the step never claims a body it left alone or used up.
+    private static func unionOwnershipEdits(in graph: FeatureGraph, upgrades: [FeatureID: FeatureKind],
+                                            replay: EvalCache) -> [DocumentCommand] {
+        graph.nodes.compactMap { node in
+            guard case let .pattern(body, _, extras, result) = node.kind,
+                  let used = PatternBuild.unionInputs(node.kind),
+                  let made = replay.entries[node.id]?.delta.putBodyIDs else { return nil }
+            let outputs = PatternBuild.outputIDs(
+                sources: ([body] + (extras ?? [])).map(\.bodyID), result: result,
+                copies: node.outputBodyIDs.filter { !used.contains($0) }, left: Set(made))
+            guard outputs != node.outputBodyIDs else { return nil }
+            let kind = upgrades[node.id] ?? node.kind
+            return EditFeatureOutputsCommand(featureID: node.id, beforeKind: kind, afterKind: kind,
+                                             beforeOutputs: node.outputBodyIDs, afterOutputs: outputs)
+        }
     }
 
     /// Body IDs produced or consumed by any node that failed during evaluation.

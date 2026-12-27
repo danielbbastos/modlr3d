@@ -1063,7 +1063,7 @@ final class FeatureGraphEvalTests: XCTestCase {
             afterOutputs: [copyA, copyB, copyC])          // grown to 3 copies
 
         func spec(_ d: DesignDocument) -> PatternSpec? {
-            if case let .pattern(_, s, _)? = d.features.node(patternFeature)?.kind { return s }
+            if case let .pattern(_, s, _, _)? = d.features.node(patternFeature)?.kind { return s }
             return nil
         }
 
@@ -1389,7 +1389,7 @@ extension FeatureGraphEvalTests {
         XCTAssertFalse(text.contains("extraBodies"), "an old-shape step writes no extraBodies key")
         XCTAssertFalse(text.contains("directions"))
         let decoded = try JSONDecoder().decode(FeatureGraph.self, from: data)
-        guard case let .pattern(_, back, extras)? = decoded.node(patternFeature)?.kind else { return XCTFail() }
+        guard case let .pattern(_, back, extras, _)? = decoded.node(patternFeature)?.kind else { return XCTFail() }
         XCTAssertNil(extras); XCTAssertNil(back.directions)
         let result = decoded.evaluate(sketches: [], planes: [], naming: SignatureNaming(),
                                       nextRevision: RevisionSource().next)

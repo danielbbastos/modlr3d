@@ -21,7 +21,7 @@ extension EditorViewModel {
     var isComputingCommit: Bool {
         isComputingBoolean || isComputingFaceCommit || isComputingBlendCommit
             || isComputingShellCommit || isComputingRevolveCommit || isComputingSweepCommit
-            || isComputingLoftCommit
+            || isComputingLoftCommit || isComputingLinearPattern
     }
 
     /// Something is still on its way into the document.

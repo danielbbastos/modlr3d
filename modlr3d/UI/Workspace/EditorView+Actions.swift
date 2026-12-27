@@ -1639,6 +1639,8 @@ extension EditorView {
                                 viewModel.cancelLoftCommit()
                             } else if viewModel.isComputingSweepCommit {
                                 viewModel.cancelSweepCommit()
+                            } else if viewModel.isComputingLinearPattern {
+                                viewModel.cancelLinearPatternComputation()
                             } else {
                                 viewModel.cancelBooleanComputation()
                             }

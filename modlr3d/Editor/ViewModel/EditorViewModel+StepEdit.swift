@@ -31,7 +31,7 @@ struct HistoryStepEdit {
 }
 
 nonisolated extension FeatureKind {
-    /// The boolean a profile tool's step records; nil for other kinds.
+    /// The boolean a profile tool's or pattern's step records; nil for other kinds.
     var toolBoolean: BooleanIntent? {
         switch self {
         case let .extrude(_, _, _, _, boolean, _): return boolean
@@ -39,6 +39,7 @@ nonisolated extension FeatureKind {
         case let .revolve(_, _, _, _, boolean, _): return boolean
         case let .sweep(_, _, _, boolean, _, _): return boolean
         case let .loft(_, boolean, _): return boolean
+        case let .pattern(_, _, _, result): return result
         default: return nil
         }
     }
