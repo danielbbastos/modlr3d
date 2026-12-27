@@ -87,8 +87,9 @@ struct CircularPatternGizmoOverlay: View {
                         ringSlab(active, lit: true, identifier: "CircularPatternRingHandle")
                         badges(state, center: centerPt, handle: active.point, editing: editing, size: geo.size)
                     } else {
-                        ForEach(Array(rings.enumerated()), id: \.offset) { idx, ring in
-                            ringSlab(ring, lit: false, identifier: "CircularPatternIdleRing\(idx + 1)")
+                        ForEach(rings, id: \.ringIndex) { ring in
+                            ringSlab(ring, lit: false,
+                                     identifier: "CircularPatternIdleRing\((ring.ringIndex ?? 0) + 1)")
                         }
                     }
                     centerDot(at: centerPt, active: state.pickingCenter)

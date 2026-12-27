@@ -149,7 +149,7 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
     mutating func setAngle(_ degrees: Double, dragging: Bool = false) {
         guard degrees.isFinite else { return }
         angleDegrees = degrees
-        if abs(degrees) < 1e-9 {
+        if abs(degrees) <= 1e-9 {
             if !dragging { resetToIdleRing() }
             return
         }
@@ -160,7 +160,7 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
 
     /// Returning to 0° restores the complete 3-ring gizmo and idle 1× state.
     mutating func resetToIdleRing() {
-        guard abs(angleDegrees) < 1e-9 else { return }
+        guard abs(angleDegrees) <= 1e-9 else { return }
         if constructionAxisID == nil {
             activeRing = nil
         }
@@ -270,7 +270,7 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
     var status: Status {
         if sources.isEmpty { return .noBodies }
         if count < 2 { return .needsQuantity }
-        if abs(angleDegrees) < 1e-9 { return .needsAngle }
+        if abs(angleDegrees) <= 1e-9 { return .needsAngle }
         switch op {
         case .newBody: return .ready(bodies: totalBodies)
         case .union: return .ready(bodies: 1)
