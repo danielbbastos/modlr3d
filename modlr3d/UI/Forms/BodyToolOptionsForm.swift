@@ -433,13 +433,21 @@ struct BodyToolOptionsForm: View {
 
     /// The sources as removable chips, then one section per direction.
     private func linearPatternOptions(_ state: LinearPatternState) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let fillsTargets = state.hasResult && state.pickingTargets && !state.sources.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
             OptionGroup {
                 VStack(alignment: .leading, spacing: 0) {
                     OptionRow(L("Bodies")) {
-                        if state.sources.isEmpty {
-                            Text(L("None")).foregroundStyle(.secondary)
-                                .accessibilityIdentifier("PatternBodiesEmpty")
+                        HStack(spacing: 8) {
+                            if state.sources.isEmpty {
+                                Text(L("None")).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("PatternBodiesEmpty")
+                            }
+                            if state.hasResult {
+                                patternListFill(filling: !fillsTargets, identifier: "PatternBodiesAdd") {
+                                    viewModel.setLinearPatternPickingTargets(false)
+                                }
+                            }
                         }
                     }
                     if !state.sources.isEmpty {
@@ -451,11 +459,79 @@ struct BodyToolOptionsForm: View {
                     }
                 }
             }
+            OptionResultSection(selected: Self.resultChoice(state.op),
+                                choices: [.newBody, .union, .subtract, .intersect],
+                                identifierPrefix: "PatternResult") { choice in
+                viewModel.setLinearPatternResult(Self.resultOp(choice))
+            }
+            if state.hasResult {
+                OptionGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        OptionRow(Self.targetsTitle(state.op)) {
+                            HStack(spacing: 8) {
+                                if state.targets.isEmpty {
+                                    Text(L("None")).foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("PatternTargetsEmpty")
+                                }
+                                patternListFill(filling: fillsTargets, identifier: "PatternTargetsAdd") {
+                                    viewModel.setLinearPatternPickingTargets(true)
+                                }
+                            }
+                        }
+                        if !state.targets.isEmpty {
+                            OptionChipList(names: state.targets.map(viewModel.linearPatternBodyName),
+                                           clear: L("Remove body"), identifier: "PatternTargetChip") { index in
+                                guard state.targets.indices.contains(index) else { return }
+                                viewModel.removeLinearPatternTarget(state.targets[index])
+                            }
+                        }
+                    }
+                }
+            }
             ForEach(0..<3, id: \.self) { i in
                 OptionSection(title: L("Direction \(i + 1)")) {
                     OptionGroup { linearDirectionRows(i, state) }
                 }
             }
+        }
+        .disabled(viewModel.isComputingLinearPattern)
+    }
+
+    /// The list a tap fills says so; the other offers to be the one.
+    @ViewBuilder
+    private func patternListFill(filling: Bool, identifier: String, add: @escaping () -> Void) -> some View {
+        if filling {
+            Text(L("Tap a body")).font(.footnote).foregroundStyle(.secondary)
+        } else {
+            Button(L("Add"), action: add)
+                .font(.footnote)
+                .accessibilityIdentifier(identifier)
+        }
+    }
+
+    nonisolated static func targetsTitle(_ op: BooleanIntent.Op) -> String {
+        switch op {
+        case .newBody, .union: L("Join With")
+        case .subtract: L("Cut From")
+        case .intersect: L("Intersect With")
+        }
+    }
+
+    nonisolated static func resultChoice(_ op: BooleanIntent.Op) -> BooleanOverride {
+        switch op {
+        case .newBody: .newBody
+        case .union: .union
+        case .subtract: .subtract
+        case .intersect: .intersect
+        }
+    }
+
+    nonisolated static func resultOp(_ choice: BooleanOverride) -> BooleanIntent.Op {
+        switch choice {
+        case .auto, .newBody: .newBody
+        case .union: .union
+        case .subtract: .subtract
+        case .intersect: .intersect
         }
     }
 

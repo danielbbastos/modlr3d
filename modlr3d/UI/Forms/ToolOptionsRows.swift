@@ -397,13 +397,16 @@ struct FlowLayout: Layout {
 /// one's name at the end of the section's title.
 struct OptionResultSection: View {
     let selected: BooleanOverride?
+    var choices: [BooleanOverride] = BooleanOverride.allCases
+    /// Accessibility identifiers are this plus "Name", and "-" plus a choice.
+    var identifierPrefix = "ExtrudeResult"
     let pick: (BooleanOverride) -> Void
 
     var body: some View {
         OptionSection(title: L("Result"), value: selected.map { LKey($0.rawValue) },
-                      valueIdentifier: "ExtrudeResultName") {
+                      valueIdentifier: identifierPrefix + "Name") {
             HStack(spacing: 4) {
-                ForEach(BooleanOverride.allCases, id: \.self) { kind in
+                ForEach(choices, id: \.self) { kind in
                     button(kind, selected: selected == kind)
                 }
             }
@@ -428,7 +431,7 @@ struct OptionResultSection: View {
         .help(LKey(kind.rawValue))
         .accessibilityLabel(LKey(kind.rawValue))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("ExtrudeResult-" + kind.rawValue)
+        .accessibilityIdentifier(identifierPrefix + "-" + kind.rawValue)
     }
 }
 

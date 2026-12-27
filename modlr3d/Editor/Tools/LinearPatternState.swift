@@ -35,12 +35,24 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
         case noBodies
         case needsDistance
         case needsQuantity
+        /// Subtract or Intersect with no body to act on.
+        case needsTargets(BooleanIntent.Op)
         case ready(bodies: Int)
     }
 
     static let worldAxes: [SIMD3<Double>] = [SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)]
 
     var sources: [BodyID]
+    /// New Body, or what the originals and copies do to `targets`.
+    var op: BooleanIntent.Op = .newBody
+    /// The bodies a result acts on. Remembered, and ignored, under New Body.
+    /// Losing the last one a result needs makes it what the next tap fills, as
+    /// the status line then asks for.
+    var targets: [BodyID] = [] {
+        didSet { if !oldValue.isEmpty, lacksTargets { pickingTargets = true } }
+    }
+    /// A tap on a new body fills `targets`, not `sources`.
+    var pickingTargets = false
     /// Always three, in slot order.
     var directions: [Direction]
     /// The arrow lit blue: the one last dragged, tapped or typed.
@@ -113,14 +125,55 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
         if let i = sources.firstIndex(of: id) {
             sources.remove(at: i)
         } else {
+            targets.removeAll { $0 == id }
             sources.append(id)
             clampCounts()
         }
     }
 
-    /// Drop sources that no longer exist.
+    var hasResult: Bool { op != .newBody }
+
+    /// The result choice. Leaving New Body with no targets takes `touching`
+    /// and starts filling the targets; back to New Body fills the sources.
+    mutating func setOp(_ next: BooleanIntent.Op, touching: [BodyID]) {
+        guard next != op else { return }
+        let wasNewBody = op == .newBody
+        op = next
+        if next == .newBody {
+            pickingTargets = false
+            return
+        }
+        if wasNewBody, targets.isEmpty { targets = touching.filter { !sources.contains($0) } }
+        if wasNewBody || lacksTargets { pickingTargets = true }
+    }
+
+    /// Subtract and Intersect act on something; a Union can join the copies alone.
+    private var lacksTargets: Bool { targets.isEmpty && (op == .subtract || op == .intersect) }
+
+    /// A tap on a body: a source or target leaves its list; a new body joins
+    /// the list being filled (the sources while there are none).
+    mutating func tap(_ id: BodyID) {
+        if sources.contains(id) {
+            toggleSource(id)
+        } else if hasResult, let i = targets.firstIndex(of: id) {
+            targets.remove(at: i)
+        } else if sources.isEmpty || !hasResult || !pickingTargets {
+            toggleSource(id)
+        } else {
+            targets.append(id)
+        }
+    }
+
+    /// Drop sources and targets that no longer exist.
     mutating func keepSources(where exists: (BodyID) -> Bool) {
         sources.removeAll { !exists($0) }
+        targets.removeAll { !exists($0) }
+    }
+
+    /// The result a step records: nil for New Body.
+    func result(ref: (BodyID) -> BodyRef?) -> BooleanIntent? {
+        guard hasResult else { return nil }
+        return BooleanIntent(op: op, resolvedTargets: targets.compactMap(ref))
     }
 
     /// Bring every quantity back within the limit, last directions first.
@@ -145,7 +198,11 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
         if sources.isEmpty { return .noBodies }
         if directions.contains(where: { $0.isUsed && abs($0.distance) < 1e-9 }) { return .needsDistance }
         if !directions.contains(where: \.isUsed) { return .needsQuantity }
-        return .ready(bodies: totalBodies)
+        switch op {
+        case .newBody: return .ready(bodies: totalBodies)
+        case .union: return .ready(bodies: 1)
+        case .subtract, .intersect: return targets.isEmpty ? .needsTargets(op) : .ready(bodies: targets.count)
+        }
     }
 
     var canApply: Bool {
@@ -164,7 +221,7 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
     /// the world axes it does not use, so all three stay reachable; an older
     /// one-direction step lands in the X, Y or Z slot its line runs along
     /// (keeping its own vector, so it is written back exactly), else slot 1.
-    static func from(spec: PatternSpec, sources: [BodyID]) -> LinearPatternState {
+    static func from(spec: PatternSpec, sources: [BodyID], result: BooleanIntent? = nil) -> LinearPatternState {
         var dirs = worldAxes.map { Direction(axis: $0) }
         if let recorded = spec.directions {
             for (i, d) in recorded.prefix(3).enumerated() {
@@ -180,7 +237,12 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
             let slot = worldAxes.firstIndex { abs(abs(simd_dot($0, unit)) - 1) < 1e-9 } ?? 0
             dirs[slot] = Direction(axis: spec.axis, distanceType: .spacing, distance: spec.spacing, count: spec.count)
         }
-        return LinearPatternState(sources: sources, directions: dirs)
+        var state = LinearPatternState(sources: sources, directions: dirs)
+        if let result, result.op != .newBody {
+            state.op = result.op
+            state.targets = result.resolvedTargets.map(\.bodyID)
+        }
+        return state
     }
 
     // MARK: Arrows
@@ -219,6 +281,11 @@ nonisolated enum LinearPatternText {
         case .noBodies: BodyToolText.Status(text: L("Tap a body to pattern"), isFailure: true)
         case .needsDistance: BodyToolText.Status(text: L("Set a distance"), isFailure: true)
         case .needsQuantity: BodyToolText.Status(text: L("Set a quantity of 2 or more"), isFailure: true)
+        case let .needsTargets(op):
+            BodyToolText.Status(text: op == .intersect
+                                    ? BooleanToolText.emptyList(.intersect, primary: false)
+                                    : BooleanToolText.emptyList(.subtract, primary: true),
+                                isFailure: true)
         case let .ready(n): BodyToolText.Status(text: LCount(n, one: "\(n) body", other: "\(n) bodies"),
                                                 isFailure: false)
         }

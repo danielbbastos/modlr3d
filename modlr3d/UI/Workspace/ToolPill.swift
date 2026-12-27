@@ -223,8 +223,12 @@ struct ToolPillContent {
             content.glyph = .system(ToolGlyphs.pattern)
             if let linear = vm.linearPattern {
                 content.title = LinearPatternText.title
-                setStatus(LinearPatternText.status(linear.status))
+                setStatus(vm.linearPatternResultStatus ?? LinearPatternText.status(linear.status))
                 content.description = LinearPatternText.instruction
+                if vm.currentLinearResult?.meshLost == true {
+                    content.note = L("Mesh result")
+                    content.noteID = "BooleanMeshHint"
+                }
             } else {
                 content.title = vm.patternState?.kind == .circular ? L("Pattern – Circular") : L("Pattern")
                 content.description = L("Set the pattern in the options, then Apply")

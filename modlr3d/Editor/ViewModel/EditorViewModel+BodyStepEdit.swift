@@ -326,12 +326,13 @@ extension EditorViewModel {
     /// recorded.
     @discardableResult
     func beginPatternStepEdit(_ id: FeatureID) -> Bool {
-        guard case let .pattern(ref, spec, extras)? = session.document.features.node(id)?.kind else { return false }
+        guard case let .pattern(ref, spec, extras, result)? = session.document.features.node(id)?.kind else { return false }
         if bodyStepEdit?.edit.featureID == id { return true }
         guard let before = stepEditBefore(id) else { return false }
         // A linear step opens in Pattern – Linear's three arrows.
         if spec.kind == .linear {
-            return beginLinearPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec, before: before)
+            return beginLinearPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
+                                              result: PatternBuild.normalised(result), before: before)
         }
         guard let source = before.bodies[ref.bodyID] else { return false }
         closeForStepEdit()
@@ -607,7 +608,7 @@ extension EditorViewModel {
     /// those left alone exactly as recorded.
     func commitPatternStepEdit(_ state: PatternState) {
         guard let step = bodyStepEdit, case let .pattern(opened) = step.kind,
-              case let .pattern(_, recorded, _)? = session.document.features.node(step.edit.featureID)?.kind else {
+              case let .pattern(_, recorded, _, _)? = session.document.features.node(step.edit.featureID)?.kind else {
             cancelPattern()
             return
         }

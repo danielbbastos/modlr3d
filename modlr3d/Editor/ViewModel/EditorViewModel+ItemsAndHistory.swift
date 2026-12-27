@@ -1711,14 +1711,14 @@ extension EditorViewModel {
     /// pattern (the three panel edit APIs all rebuild from this base spec).
     func patternSpec(of id: FeatureID) -> PatternSpec? {
         guard let node = session.document.features.node(id),
-              case let .pattern(_, spec, _) = node.kind else { return nil }
+              case let .pattern(_, spec, _, _) = node.kind else { return nil }
         return spec
     }
 
     /// The largest count a one-direction or circular step may take, so its
     /// bodies × positions stay within the pattern limit.
     func patternMaxCount(_ id: FeatureID) -> Int {
-        guard case let .pattern(_, _, extras)? = session.document.features.node(id)?.kind else {
+        guard case let .pattern(_, _, extras, _)? = session.document.features.node(id)?.kind else {
             return PatternKit.maxPatternResult
         }
         return PatternKit.maxQuantity(forDirection: 0, of: [], bodyCount: 1 + (extras?.count ?? 0))
@@ -1804,7 +1804,7 @@ extension EditorViewModel {
         case .loft: return L("Loft")
         case .transform: return L("Move")
         case .mirror: return L("Mirror")
-        case let .pattern(_, spec, _): return L("Pattern ×\(spec.instanceCount)")
+        case let .pattern(_, spec, _, _): return L("Pattern ×\(spec.instanceCount)")
         case let .chamfer(_, edges, setback):
             return LCount(edges.count, one: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edge)", other: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edges)")
         case let .fillet(_, edges, radius):

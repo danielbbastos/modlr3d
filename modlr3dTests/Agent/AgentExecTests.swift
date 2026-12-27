@@ -605,7 +605,7 @@ final class AgentExecTests: XCTestCase {
     // MARK: feature.pattern / mirror / boolean
 
     func testCircularPatternCountIsTotalIncludingTheOriginal() {
-        guard case let .pattern(_, spec, _)? = op("""
+        guard case let .pattern(_, spec, _, _, _)? = op("""
         {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","kind":"circular",
          "axis":[0,2,0],"center":[0,0,0],"count":5,"totalAngleDegrees":360}}
         """) else { return }
@@ -617,7 +617,7 @@ final class AgentExecTests: XCTestCase {
 
     func testLinearPatternDirectionsAndBodyIDs() {
         let other = "6B29FC40-CA47-1067-B31D-00DD010662DA"
-        guard case let .pattern(body, spec, extras)? = op("""
+        guard case let .pattern(body, spec, extras, _, _)? = op("""
         {"op":"feature.pattern","args":{"bodyIDs":["\(bodyUUID)","\(other)"],"kind":"linear",
          "directions":[{"axis":[2,0,0],"distance":30,"count":4,"distanceType":"total"},
                        {"axis":[0,0,1],"distance":-5,"count":2}]}}
@@ -632,12 +632,39 @@ final class AgentExecTests: XCTestCase {
     }
 
     func testOldStylePatternCallIsUnchanged() {
-        guard case let .pattern(_, spec, extras)? = op("""
+        guard case let .pattern(_, spec, extras, _, _)? = op("""
         {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","kind":"linear","axis":[1,0,0],"count":3,"spacing":7}}
         """) else { return }
         XCTAssertNil(spec.directions)
         XCTAssertTrue(extras.isEmpty)
         XCTAssertEqual(spec.count, 3); XCTAssertEqual(spec.spacing, 7)
+    }
+
+    func testPatternResultParsing() {
+        let other = "6B29FC40-CA47-1067-B31D-00DD010662DA"
+        guard case let .pattern(_, _, _, plain, none)? = op("""
+        {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":3,"spacing":7}}
+        """) else { return XCTFail("plain pattern") }
+        XCTAssertEqual(plain, .newBody)
+        XCTAssertTrue(none.isEmpty)
+        guard case let .pattern(_, _, _, union, unionTargets)? = op("""
+        {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":3,"spacing":7,"boolean":"union"}}
+        """) else { return XCTFail("union without targets") }
+        XCTAssertEqual(union, .union)
+        XCTAssertTrue(unionTargets.isEmpty)
+        guard case let .pattern(_, _, _, cut, targets)? = op("""
+        {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":3,"spacing":7,
+         "boolean":"subtract","booleanTargets":["\(other)"]}}
+        """) else { return XCTFail("subtract") }
+        XCTAssertEqual(cut, .subtract)
+        XCTAssertEqual(targets.map(\.raw.uuidString), [other])
+        let base = #""bodyID":"\#(bodyUUID)","count":3,"spacing":7"#
+        XCTAssertEqual(code(#"{"op":"feature.pattern","args":{\#(base),"boolean":"subtract"}}"#),
+                       "missing_boolean_targets")
+        XCTAssertEqual(code(#"{"op":"feature.pattern","args":{\#(base),"boolean":"intersect"}}"#),
+                       "missing_boolean_targets")
+        XCTAssertEqual(code(#"{"op":"feature.pattern","args":{\#(base),"boolean":"union","booleanTargets":["\#(bodyUUID)"]}}"#),
+                       "target_is_source")
     }
 
     func testBadPatternDirectionsAreRefused() {
@@ -668,7 +695,7 @@ final class AgentExecTests: XCTestCase {
 
     func testPatternCountAboveCeilingIsRefused() {
         let maxCount = AgentExec.maxPatternCount
-        guard case let .pattern(_, spec, _)? = op("""
+        guard case let .pattern(_, spec, _, _, _)? = op("""
         {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":\(maxCount)}}
         """) else {
             return XCTFail("expected .pattern at ceiling \(maxCount)")

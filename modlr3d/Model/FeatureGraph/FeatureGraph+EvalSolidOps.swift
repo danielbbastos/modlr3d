@@ -725,6 +725,60 @@ nonisolated extension FeatureGraph {
         }
     }
 
+    /// A pattern with a result: originals and copies combined with the
+    /// targets in one boolean. All or nothing: on any error the live bodies
+    /// are left as they were. The sources are used up.
+    func evalPatternResult(
+        _ node: FeatureNode,
+        bodyRefs: [BodyRef],
+        spec: PatternSpec,
+        kind: BooleanKind,
+        targetRefs: [BodyRef],
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        func operand(_ body: Body) -> BooleanCore.Operand {
+            BooleanCore.Operand(body: body, table: state.faceTables[body.id],
+                                names: state.kernelNames[body.id] ?? [:])
+        }
+        let sources = bodyRefs.compactMap { state.bodies[$0.bodyID] }
+        guard sources.count == bodyRefs.count, !sources.isEmpty else {
+            state.errors[node.id] = .brokenRef("pattern body unresolved")
+            return
+        }
+        let targets = targetRefs.compactMap { state.bodies[$0.bodyID] }
+        guard targets.count == targetRefs.count, kind == .union || !targets.isEmpty else {
+            state.errors[node.id] = .brokenRef("pattern target unresolved")
+            return
+        }
+        let naming = state.naming
+        guard let instances = PatternBuild.operands(
+            sources: sources.map(operand), spec: spec, operation: node.id,
+            copyTable: { naming.faceTable(for: $0, createdBy: node.id, scheme: .generic) })
+        else { return }
+        let targetOperands = targets.map(operand)
+        switch PatternBuild.design(kind, instances: instances, targets: targetOperands, operation: node.id,
+                                   naming: state.naming, next: nextRevision) {
+        case let .failure(failure):
+            state.errors[node.id] = failure.featureError ?? .emptyGeometry
+        case let .success(results):
+            var used = Set(sources.map(\.id))
+            if kind == .union {
+                used.formUnion(targets.dropFirst().map(\.id))
+            } else {
+                let kept = Set(results.map(\.targetIndex))
+                used.formUnion(targets.indices.filter { !kept.contains($0) }.map { targets[$0].id })
+            }
+            let resultIDs = Set(results.map(\.output.body.id))
+            for id in used where !resultIDs.contains(id) { state.remove(id) }
+            for result in results {
+                state.put(result.output.body, table: result.table
+                          ?? BooleanCore.table(of: result.output, kind: kind, naming: state.naming))
+                if !result.output.names.isEmpty { state.kernelNames[result.output.body.id] = result.output.names }
+            }
+        }
+    }
+
     /// Compose a pattern instance transform onto the source's base transform:
     /// world = pattern.rotation.act(base(x)) + pattern.translation, so rotation
     /// and translation pre-compose. Mirrors

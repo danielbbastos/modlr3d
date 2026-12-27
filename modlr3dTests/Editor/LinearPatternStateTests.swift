@@ -194,4 +194,99 @@ final class LinearPatternStateTests: XCTestCase {
             XCTAssertEqual(angle, -.pi / 2, accuracy: 6 * .pi / 180, "\(degrees)")
         }
     }
+
+    // MARK: Result
+
+    func testLeavingNewBodyPrefillsTargetsAndFillsThem() {
+        let c = BodyID(), d = BodyID()
+        var s = LinearPatternState.opening(sources: [a], spacing: 10)
+        s.setOp(.subtract, touching: [a, c])
+        XCTAssertEqual(s.targets, [c], "a source is never a target")
+        XCTAssertTrue(s.pickingTargets)
+        s.tap(d)
+        XCTAssertEqual(s.targets, [c, d])
+        s.setOp(.intersect, touching: [b])
+        XCTAssertEqual(s.targets, [c, d], "switching among results keeps the targets")
+        s.setOp(.newBody, touching: [])
+        XCTAssertFalse(s.pickingTargets)
+        XCTAssertEqual(s.targets, [c, d], "remembered")
+        XCTAssertEqual(s.status, .ready(bodies: 3), "and ignored")
+        s.tap(c)
+        XCTAssertEqual(s.sources, [a, c], "under New Body a tap fills the sources")
+        XCTAssertEqual(s.targets, [d], "and a body is never in both lists")
+        s.setOp(.union, touching: [b])
+        XCTAssertEqual(s.targets, [d], "targets already there are kept")
+    }
+
+    func testTapsLeaveTheirListOrJoinTheOneBeingFilled() {
+        let c = BodyID()
+        var s = LinearPatternState.opening(sources: [a], spacing: 10)
+        s.setOp(.subtract, touching: [])
+        s.tap(b)
+        XCTAssertEqual(s.targets, [b])
+        s.tap(b)
+        XCTAssertEqual(s.targets, [], "a target leaves")
+        s.pickingTargets = false
+        s.tap(c)
+        XCTAssertEqual(s.sources, [a, c], "Add on Bodies fills the sources")
+        s.tap(a); s.tap(c)
+        XCTAssertTrue(s.sources.isEmpty)
+        s.pickingTargets = true
+        s.tap(b)
+        XCTAssertEqual(s.sources, [b], "with no source a tap fills the sources")
+        s.tap(c)
+        XCTAssertEqual(s.targets, [c])
+        s.toggleSource(c)
+        XCTAssertEqual(s.sources, [b, c]); XCTAssertEqual(s.targets, [])
+    }
+
+    func testAResultMissingItsTargetsTakesTheNextTap() {
+        let c = BodyID()
+        var s = LinearPatternState.opening(sources: [a], spacing: 10)
+        s.setOp(.subtract, touching: [b])
+        s.pickingTargets = false
+        s.targets.removeAll()
+        XCTAssertTrue(s.pickingTargets, "the last target left a Subtract")
+        s.setOp(.union, touching: [])
+        s.tap(c)
+        s.pickingTargets = false
+        s.targets.removeAll()
+        XCTAssertFalse(s.pickingTargets, "a Union needs none")
+        s.setOp(.intersect, touching: [])
+        s.tap(b)
+        XCTAssertEqual(s.targets, [b]); XCTAssertEqual(s.sources, [a])
+    }
+
+    func testTargetsArePrunedAndCountTheResult() {
+        var s = LinearPatternState.opening(sources: [a], spacing: 10)
+        s.setOp(.intersect, touching: [])
+        XCTAssertEqual(s.status, .needsTargets(.intersect))
+        XCTAssertFalse(s.canApply)
+        XCTAssertEqual(LinearPatternText.status(s.status).text, BooleanToolText.emptyList(.intersect, primary: false))
+        s.setOp(.subtract, touching: [])
+        XCTAssertEqual(LinearPatternText.status(s.status).text, BooleanToolText.emptyList(.subtract, primary: true))
+        let c = BodyID()
+        s.tap(b); s.tap(c)
+        XCTAssertEqual(s.status, .ready(bodies: 2))
+        s.keepSources { $0 != c }
+        XCTAssertEqual(s.targets, [b])
+        s.setOp(.union, touching: [])
+        XCTAssertEqual(s.status, .ready(bodies: 1))
+        s.targets = []
+        XCTAssertTrue(s.canApply, "a union needs no target")
+    }
+
+    func testARecordedResultOpensAndIsWrittenBack() {
+        let producer = FeatureID()
+        let result = BooleanIntent(op: .subtract, resolvedTargets: [BodyRef(producer: producer, bodyID: b)])
+        let s = LinearPatternState.from(spec: PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 5),
+                                        sources: [a], result: result)
+        XCTAssertEqual(s.op, .subtract)
+        XCTAssertEqual(s.targets, [b])
+        XCTAssertEqual(s.result { BodyRef(producer: producer, bodyID: $0) }, result)
+        var plain = s
+        plain.setOp(.newBody, touching: [])
+        XCTAssertNil(plain.result { BodyRef(producer: producer, bodyID: $0) })
+        XCTAssertEqual(LinearPatternState.from(spec: s.spec, sources: [a]).op, .newBody)
+    }
 }

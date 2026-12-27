@@ -310,7 +310,9 @@ nonisolated enum FeatureKind: Codable, Sendable {
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
     /// `extraBodies` are further sources patterned alongside `body` (nil on
     /// single-body patterns and documents written before it existed).
-    case pattern(body: BodyRef, spec: PatternSpec, extraBodies: [BodyRef]? = nil)
+    /// `result` combines the originals and copies with its targets (Union,
+    /// Subtract, Intersect); nil is New Body. Never `.newBody`.
+    case pattern(body: BodyRef, spec: PatternSpec, extraBodies: [BodyRef]? = nil, result: BooleanIntent? = nil)
     case pushPull(face: FaceRef, distance: Expr, mode: PushPullMode)
     /// Spec §5 (face move): translate the referenced planar face by `delta`,
     /// deforming the solid (a lateral move shears it). `delta` is stored in the
@@ -509,8 +511,8 @@ nonisolated extension FeatureNode {
             return ids
         case let .boolean(_, target, tools, design):
             return ([target] + (design?.extraTargets ?? []) + tools).map(\.bodyID)
-        case let .pattern(body, _, extras):
-            return ([body] + (extras ?? [])).map(\.bodyID)
+        case let .pattern(body, _, extras, result):
+            return ([body] + (extras ?? []) + (result?.resolvedTargets ?? [])).map(\.bodyID)
         case let .transform(body, _), let .mirror(body, _, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _, _),
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
@@ -845,8 +847,13 @@ nonisolated extension FeatureGraph {
             evalMirror(
                 node, bodyRef: body, planeRef: plane, keepOriginal: keepOriginal,
                 into: &state, next: nextRevision)
-        case let .pattern(body, spec, extras):
-            evalPattern(node, bodyRefs: [body] + (extras ?? []), spec: spec, into: &state, next: nextRevision)
+        case let .pattern(body, spec, extras, result):
+            if let result = PatternBuild.normalised(result), let kind = result.op.kernelKind {
+                evalPatternResult(node, bodyRefs: [body] + (extras ?? []), spec: spec, kind: kind,
+                                  targetRefs: result.resolvedTargets, into: &state, next: nextRevision)
+            } else {
+                evalPattern(node, bodyRefs: [body] + (extras ?? []), spec: spec, into: &state, next: nextRevision)
+            }
         case let .chamfer(body, edges, setback):
             evalEdgeBlend(
                 node, bodyRef: body, edgeRefs: edges, amount: setback.value,

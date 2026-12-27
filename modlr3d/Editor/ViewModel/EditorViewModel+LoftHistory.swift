@@ -297,6 +297,10 @@ extension EditorViewModel {
                 let targets = ([target] + (design?.extraTargets ?? [])).map(\.bodyID)
                 results += targets
                 if kind != .union { merged = targets }
+            case let .pattern(_, _, _, result?) where result.op != .newBody:
+                let targets = result.resolvedTargets.map(\.bodyID)
+                results += targets
+                if result.op != .union { merged = targets }
             default: break
             }
             guard !affected.isDisjoint(with: later.consumedBodyIDs) || !absorbed.isDisjoint(with: results)

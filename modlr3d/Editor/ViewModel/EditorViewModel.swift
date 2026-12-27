@@ -112,6 +112,8 @@ final class EditorViewModel {
             if case .pickingBooleanTool = oldValue, mode.booleanToolKind == nil { booleanToolLeft() }
             // A reopened Move, Mirror or Pattern step lives only in its mode.
             if bodyStepEdit != nil, mode != oldValue { bodyStepEditModeChanged() }
+            // On opening too: a reopened step's result shows at once.
+            if mode != oldValue, mode == .patterning || oldValue == .patterning { syncLinearPatternResult() }
         }
     }
     /// The WHOLE bodies selected. Edges and faces picked alongside them are
@@ -658,7 +660,7 @@ final class EditorViewModel {
         let replaceFacePreviewSource: BodyID? =
             replaceFacePreview != nil ? replaceFaceBodyID : nil
         // …and the armed boolean draws its picks itself.
-        let booleanHidden = booleanHiddenBodyIDs
+        let booleanHidden = booleanHiddenBodyIDs.union(linearPatternHiddenBodyIDs)
 
         // A preview that replaces its source body IS that body mid-edit, so it
         // wears the source's material — without this, a blue part turned the
@@ -3287,6 +3289,7 @@ final class EditorViewModel {
             let kind = patternState?.kind
             if openPatternKind != kind { openPatternKind = kind }
             fitCameraToPatternGhosts()
+            syncLinearPatternResult()
         }
     }
 
@@ -3778,6 +3781,26 @@ final class EditorViewModel {
         guard case .editingPrimitive(let id) = mode else { return nil }
         return session.document.body(with: id)
     }
+
+    // MARK: - Linear Pattern result
+
+    /// True while Apply waits for the running result (the Computing card).
+    var isComputingLinearPattern = false
+    /// The running result build's token; a newer request cancels it.
+    var linearResultToken: CancelToken?
+    /// Bumped by every request; a result for an older one is dropped.
+    @ObservationIgnored
+    var linearResultRequestID = 0
+    /// What the current request builds, nil when none is wanted.
+    @ObservationIgnored
+    var linearResultKey: LinearPatternResultKey?
+    /// The result for the current request, once it lands.
+    var linearResult: LinearPatternLanded?
+    @ObservationIgnored
+    var linearResultRevision: UInt64 = 0
+    /// Ghost drawables need ids of their own (the result may wear the body's).
+    @ObservationIgnored
+    var linearGhostIDs: [BodyID: BodyID] = [:]
 
     // MARK: - Booleans
 
@@ -7724,7 +7747,7 @@ final class EditorViewModel {
         return nodes.enumerated().map { index, node in
             let error = session.lastEvalErrors[node.id]
             let patternSpec: PatternSpec?
-            if case let .pattern(_, spec, _) = node.kind { patternSpec = spec } else { patternSpec = nil }
+            if case let .pattern(_, spec, _, _) = node.kind { patternSpec = spec } else { patternSpec = nil }
             let opens = Self.reopensInTool(node.kind) && !node.suppressed && index < cut
                 && historyToolRefused != node.id
             return FeatureRow(

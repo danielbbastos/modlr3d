@@ -87,7 +87,10 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
                  angleDegrees: Double, boolean: BooleanIntent.Op, targets: [BodyID],
                  elevation: Double)
     /// `extraBodies` are patterned alongside `body` (from `bodyIDs`).
-    case pattern(body: BodyID, spec: PatternSpec, extraBodies: [BodyID] = [])
+    /// `boolean` combines the originals and copies with `targets` (union may
+    /// have none).
+    case pattern(body: BodyID, spec: PatternSpec, extraBodies: [BodyID] = [],
+                 boolean: BooleanIntent.Op = .newBody, targets: [BodyID] = [])
     case mirror(body: BodyID, plane: SketchPlane, keepOriginal: Bool)
     /// Move a body in place (same id): a rigid delta, rotation already folded
     /// about its centre. Scale is never set here.
@@ -468,7 +471,13 @@ nonisolated enum AgentExec {
                 return .failure(.init(code: "pattern_too_large",
                                       message: "\(bodies.count) bodies × \(spec.instanceCount) instances = \(total), over the limit of \(maxPatternCount); larger patterns can stall the kernel."))
             }
-            return .success(.pattern(body: bodies[0], spec: spec, extraBodies: Array(bodies.dropFirst())))
+            let (op, targets) = try booleanIntent(a, unionNeedsTargets: false)
+            if let both = targets.first(where: bodies.contains) {
+                return .failure(.init(code: "target_is_source",
+                                      message: "Body \(both.raw.uuidString) is both patterned and in \"booleanTargets\"; a body can be only one."))
+            }
+            return .success(.pattern(body: bodies[0], spec: spec, extraBodies: Array(bodies.dropFirst()),
+                                     boolean: op, targets: targets))
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
     }
 
@@ -1093,7 +1102,8 @@ nonisolated enum AgentExec {
         return SketchPlane(origin: origin, xAxis: x, yAxis: simd_normalize(simd_cross(normal, x)))
     }
 
-    private static func booleanIntent(_ a: [String: Any]) throws -> (BooleanIntent.Op, [BodyID]) {
+    private static func booleanIntent(_ a: [String: Any],
+                                      unionNeedsTargets: Bool = true) throws -> (BooleanIntent.Op, [BodyID]) {
         // Distinguish "boolean absent" (the intended newBody default) from
         // "boolean present but the wrong TYPE". A caller who writes
         // {"boolean":{"kind":"subtract",...}} or {"boolean":1} used to get a
@@ -1132,7 +1142,7 @@ nonisolated enum AgentExec {
             }
             targets.append(BodyID(raw: u))
         }
-        if op != .newBody && targets.isEmpty {
+        if op != .newBody && targets.isEmpty && (op != .union || unionNeedsTargets) {
             throw AgentExecError(
                 code: "missing_boolean_targets",
                 message: "boolean '\(name)' needs \"booleanTargets\": which existing bodies it acts on. "

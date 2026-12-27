@@ -174,7 +174,7 @@ final class ProjectMergeTests: XCTestCase {
                 extraBodies: [BodyRef(producer: fb, bodyID: b)]), outputBodyIDs: [BodyID(), BodyID()]),
         ]
         let merged = ProjectMergeKit.insert(guest, into: DesignDocument()).document
-        guard case let .pattern(_, _, extras)? = merged.features.nodes.last?.kind,
+        guard case let .pattern(_, _, extras, _)? = merged.features.nodes.last?.kind,
               let extra = extras?.first else { return XCTFail("pattern lost its extra body") }
         XCTAssertEqual(extra.producer, merged.features.nodes[1].id)
         XCTAssertEqual(extra.bodyID, merged.features.nodes[1].outputBodyIDs.first)

@@ -516,7 +516,7 @@ extension PatternTextTests {
         let extra = BodyRef(producer: FeatureID(), bodyID: BodyID())
         let kind = FeatureKind.pattern(body: BodyRef(producer: FeatureID(), bodyID: BodyID()), spec: spec,
                                        extraBodies: [extra])
-        guard case let .pattern(_, backSpec, extras) = try JSONDecoder().decode(FeatureKind.self, from: JSONEncoder().encode(kind)) else {
+        guard case let .pattern(_, backSpec, extras, _) = try JSONDecoder().decode(FeatureKind.self, from: JSONEncoder().encode(kind)) else {
             return XCTFail("expected a pattern")
         }
         XCTAssertEqual(backSpec, spec)

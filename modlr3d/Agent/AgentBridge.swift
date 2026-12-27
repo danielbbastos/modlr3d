@@ -418,16 +418,19 @@ final class AgentBridge {
                     elevation: elevation == 0 ? nil : Expr(value: elevation)),
                 outputBodyIDs: [BodyID()]), on: viewModel)
 
-        case let .pattern(bodyID, spec, extraIDs):
-            if let bad = missingBody([bodyID] + extraIDs, session) { return bad }
+        case let .pattern(bodyID, spec, extraIDs, booleanOp, targets):
+            if let bad = missingBody([bodyID] + extraIDs + targets, session) { return bad }
+            let result = PatternBuild.normalised(
+                BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) }))
             // instanceCount includes the original, so each source emits
             // instanceCount-1 NEW bodies.
-            let outputs = (0..<((1 + extraIDs.count) * max(0, spec.instanceCount - 1))).map { _ in BodyID() }
+            let outputs = result.map { PatternBuild.resultIDs(sources: [bodyID] + extraIDs, result: $0) }
+                ?? (0..<((1 + extraIDs.count) * max(0, spec.instanceCount - 1))).map { _ in BodyID() }
             let extras = extraIDs.map { bodyRef($0, session) }
             return await record(FeatureNode(
                 name: spec.kind == .circular ? "Circular Pattern" : "Linear Pattern",
                 kind: .pattern(body: bodyRef(bodyID, session), spec: spec,
-                               extraBodies: extras.isEmpty ? nil : extras),
+                               extraBodies: extras.isEmpty ? nil : extras, result: result),
                 outputBodyIDs: outputs), on: viewModel)
 
         case let .mirror(bodyID, plane, keepOriginal):
