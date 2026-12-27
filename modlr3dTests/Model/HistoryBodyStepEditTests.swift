@@ -980,10 +980,10 @@ final class HistoryBodyStepEditTests: XCTestCase {
         let f = try patterned(recorded)
         let vm = f.vm
         vm.selectHistoryRow(f.pattern)
-        XCTAssertEqual(vm.patternState?.recordedAxis,
-                       EditorViewModel.PatternState.RecordedAxis(direction: SIMD3(0, 1, 0), center: SIMD3(10, 0, 0)))
-        XCTAssertEqual(vm.patternState?.rotateInstances, false)
-        vm.patternState?.count = 4
+        XCTAssertEqual(vm.circularPattern?.axis, SIMD3(0, 1, 0))
+        XCTAssertEqual(vm.circularPattern?.center, SIMD3(10, 0, 0))
+        XCTAssertEqual(vm.circularPattern?.rotateInstances, false)
+        vm.setCircularPatternCount(4)
         vm.applyBodyTool()
         settle(vm)
         var expected = recorded
@@ -1009,9 +1009,11 @@ final class HistoryBodyStepEditTests: XCTestCase {
         let f = try patternedBodies(2, PatternSpec(kind: .circular, axis: SIMD3(0, 1, 0), count: 3))
         f.vm.selectHistoryRow(f.pattern)
         XCTAssertEqual(f.vm.mode, .patterning)
-        for id in f.bodies {
-            XCTAssertEqual(f.vm.scene.bodies.filter { $0.id == id }.count, 3, "the body and two ghosts")
-        }
+        XCTAssertTrue(f.vm.isCircularPatternOpen)
+        XCTAssertEqual(f.vm.circularPattern?.sources, f.bodies)
+        // 2 original bodies + 4 non-pickable preview copies (2 per source)
+        XCTAssertEqual(f.vm.scene.bodies.count, 6, "two bodies and four preview copies")
+        XCTAssertEqual(f.vm.scene.bodies.filter { !$0.isPickable }.count, 4)
         f.vm.cancelBodyTool()
         XCTAssertEqual(f.vm.scene.bodies.filter { $0.id == f.bodies[1] }.count, 1)
     }

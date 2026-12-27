@@ -101,7 +101,7 @@ final class CommandAvailabilityTests: XCTestCase {
         XCTAssertNil(blocker("model.move") { $0.hasModelSketchSelection = true })
         XCTAssertEqual(blocker("transform.scaleUniform")?.code, "needs_selection")
         XCTAssertNil(blocker("transform.scaleUniform") { $0.selectionCount = 1 })
-        XCTAssertEqual(blocker("transform.patternCircular")?.code, "needs_one_body_selected")
+        XCTAssertEqual(blocker("transform.patternCircular")?.code, "needs_body_selected")
         XCTAssertNil(blocker("transform.patternCircular") { $0.canBeginPattern = true })
         XCTAssertEqual(blocker("transform.patternLinear")?.code, "needs_body_selected")
         XCTAssertNil(blocker("transform.patternLinear") { $0.canBeginLinearPattern = true })

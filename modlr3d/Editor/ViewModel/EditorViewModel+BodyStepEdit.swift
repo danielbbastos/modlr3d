@@ -334,32 +334,9 @@ extension EditorViewModel {
             return beginLinearPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
                                               result: PatternBuild.normalised(result), before: before)
         }
-        guard let source = before.bodies[ref.bodyID] else { return false }
-        closeForStepEdit()
-        var state = PatternState()
-        state.kind = spec.kind == .linear ? .linear : .circular
-        state.count = spec.count
-        state.spacing = spec.spacing
-        state.totalAngle = spec.totalAngle * 180 / .pi
-        state.rotateInstances = spec.rotateInstances
-        state.bodyID = ref.bodyID
-        let refs = [ref] + (extras ?? [])
-        state.extraSources = refs.dropFirst().compactMap { before.bodies[$0.bodyID] }
-        switch patternAxisChoice(for: spec) {
-        case let .world(axis): state.axis = axis
-        case let .construction(axisID): state.constructionAxisID = axisID
-        case .recorded:
-            state.recordedAxis = PatternState.RecordedAxis(direction: spec.axis, center: spec.center)
-        }
-        bodyStepEdit = BodyStepEdit(
-            edit: bodyHistoryStepEdit(id, before: before, operands: refs.map(\.bodyID)), body: ref, source: source,
-            kind: .pattern(PatternStepState(axis: state.axis, constructionAxisID: state.constructionAxisID,
-                                            degrees: state.totalAngle)))
-        patternState = state
-        mode = .patterning
-        showToolOptions = true
-        fitCameraToPatternGhosts()
-        return true
+        // A circular step opens in Pattern – Circular's 3-ring pivot tool.
+        return beginCircularPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
+                                            result: PatternBuild.normalised(result), before: before)
     }
 
     enum PatternAxisMatch: Equatable {

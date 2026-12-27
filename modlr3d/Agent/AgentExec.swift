@@ -457,6 +457,16 @@ nonisolated enum AgentExec {
                 guard simd_length(axis) > 1e-9 else {
                     return .failure(.init(code: "degenerate_axis", message: "\"axis\" must be non-zero."))
                 }
+                let angleType: PatternDirection.DistanceType?
+                if kind == .circular, let rawType = a["angleType"] as? String {
+                    guard let parsed = PatternDirection.DistanceType(rawValue: rawType) else {
+                        return .failure(.init(code: "bad_angle_type",
+                                              message: "\"angleType\" must be \"total\" or \"spacing\" (got \"\(rawType)\")."))
+                    }
+                    angleType = parsed == .spacing ? .spacing : nil
+                } else {
+                    angleType = nil
+                }
                 spec = PatternSpec(
                     kind: kind,
                     axis: simd_normalize(axis),
@@ -464,7 +474,8 @@ nonisolated enum AgentExec {
                     count: count,
                     spacing: try optionalDouble(a, "spacing") ?? 0,
                     totalAngle: (try angleDegrees(a, "totalAngleDegrees", default: 360)) * .pi / 180,
-                    rotateInstances: a["rotateInstances"] as? Bool ?? true)
+                    rotateInstances: a["rotateInstances"] as? Bool ?? true,
+                    angleType: angleType)
             }
             let total = PatternKit.saturatingProduct([bodies.count, spec.instanceCount])
             guard total <= maxPatternCount else {

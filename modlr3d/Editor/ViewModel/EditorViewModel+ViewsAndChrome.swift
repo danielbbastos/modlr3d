@@ -474,6 +474,9 @@ extension EditorViewModel {
             if patternState?.linear != nil {
                 pruneLinearPattern(live: liveIDs)
                 valid = true
+            } else if patternState?.circular != nil {
+                pruneCircularPattern(live: liveIDs)
+                valid = true
             } else if let bodyID = patternState?.bodyID {
                 valid = liveIDs.contains(bodyID)
             } else if let sketchID = patternState?.sketchID {
