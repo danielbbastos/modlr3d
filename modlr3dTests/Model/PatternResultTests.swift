@@ -45,12 +45,14 @@ final class PatternResultTests: XCTestCase {
     }
 
     private func patternNode(_ id: FeatureID = FeatureID(), sources: [Box], spec: PatternSpec,
-                             op: BooleanIntent.Op, targets: [Box]) -> FeatureNode {
+                             op: BooleanIntent.Op, targets: [Box], copies: [BodyID]? = nil) -> FeatureNode {
         let result = BooleanIntent(op: op, resolvedTargets: targets.map(\.ref))
         return FeatureNode(id: id, name: "Pattern", kind: .pattern(
             body: sources[0].ref, spec: spec,
             extraBodies: sources.count > 1 ? sources.dropFirst().map(\.ref) : nil, result: result),
-            outputBodyIDs: PatternBuild.resultIDs(sources: sources.map(\.body), result: result))
+            outputBodyIDs: PatternBuild.outputIDs(
+                sources: sources.map(\.body), result: result,
+                copies: copies ?? (0..<(sources.count * (spec.instanceCount - 1))).map { _ in BodyID() }))
     }
 
     private func evaluate(_ nodes: [FeatureNode]) -> EvalResult {
@@ -145,7 +147,7 @@ final class PatternResultTests: XCTestCase {
         let peg = Box(), apart = FeatureID()
         let union = evaluate([pegNode(peg),
                               patternNode(apart, sources: [peg], spec: spec(count: 2, spacing: 50), op: .union, targets: [])])
-        XCTAssertEqual(union.errors[apart], .kernelFailure(BooleanBuild.apartMessage))
+        XCTAssertEqual(union.errors[apart], .kernelFailure(PatternBuild.nothingTouchesMessage))
         XCTAssertEqual(ids(union), [peg.body])
         XCTAssertEqual(try XCTUnwrap(volume(union, peg.body)), 640, accuracy: 1)
 
@@ -168,8 +170,111 @@ final class PatternResultTests: XCTestCase {
         let diagonal = PatternSpec(kind: .linear, directions: [
             PatternDirection(axis: simd_normalize(SIMD3(1, 0, 1)), distance: 9 * 2.0.squareRoot(), count: 2)])
         let result = evaluate([node, patternNode(pattern, sources: [rod], spec: diagonal, op: .union, targets: [])])
-        XCTAssertEqual(result.errors[pattern], .kernelFailure(BooleanBuild.apartMessage))
+        XCTAssertEqual(result.errors[pattern], .kernelFailure(PatternBuild.nothingTouchesMessage))
         XCTAssertEqual(ids(result), [rod.body])
+    }
+
+    /// Rows of three that touch, 50 apart: one body per row. The first row
+    /// wears the original's id, the other its first copy's.
+    func testAUnionJoinsEachGroupThatTouches() throws {
+        let peg = Box(), pattern = FeatureID()
+        let grid = PatternSpec(kind: .linear, directions: [
+            PatternDirection(axis: SIMD3(1, 0, 0), distance: 4, count: 3),
+            PatternDirection(axis: SIMD3(0, 0, 1), distance: 50, count: 2)])
+        let copies = (0..<5).map { _ in BodyID() }
+        let node = patternNode(pattern, sources: [peg], spec: grid, op: .union, targets: [], copies: copies)
+        let result = evaluate([pegNode(peg), node])
+        XCTAssertNil(result.errors[pattern], "\(result.errors)")
+        XCTAssertEqual(result.bodies.count, 2)
+        XCTAssertTrue(ids(result).contains(peg.body))
+        XCTAssertTrue(ids(result).isSubset(of: node.outputBodyIDs))
+        for body in result.bodies { XCTAssertEqual(MeasureKit.volume(of: body), 3 * 640, accuracy: 1) }
+        XCTAssertEqual(ids(evaluate([pegNode(peg), node])), ids(result), "a replay leaves the same bodies")
+
+        let live = PatternBuild.run(.init(kind: .union, sources: [try XCTUnwrap(bodies([pegNode(peg)])[peg.body])],
+                                          targets: [], spec: grid, copyIDs: copies), isCancelled: { false })
+        guard case let .bodies(made, kept, _) = live else { return XCTFail("\(live)") }
+        XCTAssertEqual(Set(made.map(\.id)), ids(result), "the live build and the replay agree")
+        XCTAssertTrue(kept.isEmpty)
+    }
+
+    /// The plate takes the pegs that go through it; the others, and a target
+    /// nothing reaches, stay as they are.
+    func testAUnionLeavesWhatTouchesNothingAlone() throws {
+        let plate = Box(), far = Box(), peg = Box(), pattern = FeatureID()
+        let nodes = [plateNode(plate), plateNode(far, x: 500), pegNode(peg)]
+        let node = patternNode(pattern, sources: [peg], spec: spec(count: 3, spacing: 60), op: .union,
+                               targets: [plate, far])
+        let result = evaluate(nodes + [node])
+        XCTAssertNil(result.errors[pattern], "\(result.errors)")
+        XCTAssertEqual(ids(result), [plate.body, far.body, try XCTUnwrap(node.outputBodyIDs.last)])
+        XCTAssertEqual(try XCTUnwrap(volume(result, plate.body)), 40_000 + 2 * (640 - 160), accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(volume(result, far.body)), 40_000, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(volume(result, try XCTUnwrap(node.outputBodyIDs.last))), 640, accuracy: 1)
+
+        let b = bodies(nodes)
+        let live = PatternBuild.run(.init(kind: .union, sources: [try XCTUnwrap(b[peg.body])],
+                                          targets: [try XCTUnwrap(b[plate.body]), try XCTUnwrap(b[far.body])],
+                                          spec: spec(count: 3, spacing: 60), copyIDs: Array(node.outputBodyIDs.suffix(2))),
+                                    isCancelled: { false })
+        guard case let .bodies(made, kept, _) = live else { return XCTFail("\(live)") }
+        XCTAssertEqual(made.map(\.id), [plate.body, try XCTUnwrap(node.outputBodyIDs.last)])
+        XCTAssertEqual(kept, [far.body])
+    }
+
+    /// Edge to edge is not touching: two blocks at a corner stay two.
+    func testAUnionDoesNotJoinAcrossAnEdge() throws {
+        let peg = Box(), pattern = FeatureID()
+        let steps = PatternSpec(kind: .linear, directions: [
+            PatternDirection(axis: simd_normalize(SIMD3(1, 0, 1)), distance: 4 * 2.0.squareRoot(), count: 2)])
+        let result = evaluate([pegNode(peg), patternNode(pattern, sources: [peg], spec: steps, op: .union, targets: [])])
+        XCTAssertEqual(result.errors[pattern], .kernelFailure(PatternBuild.nothingTouchesMessage))
+    }
+
+    /// Recorded before a union could leave several bodies: only the first id.
+    func testAnOlderUnionStepStillReplays() throws {
+        let plate = Box(), peg = Box(), pattern = FeatureID()
+        var node = patternNode(pattern, sources: [peg], spec: spec(count: 4), op: .union, targets: [plate])
+        node.outputBodyIDs = [plate.body]
+        let joined = evaluate([plateNode(plate), pegNode(peg), node])
+        XCTAssertNil(joined.errors[pattern], "\(joined.errors)")
+        XCTAssertEqual(ids(joined), [plate.body])
+        node.kind = patternNode(sources: [peg], spec: spec(count: 3, spacing: 60), op: .union, targets: [plate]).kind
+        let short = evaluate([plateNode(plate), pegNode(peg), node])
+        XCTAssertNotNil(short.errors[pattern], "never an id made up in a replay")
+        XCTAssertEqual(ids(short), [plate.body, peg.body])
+    }
+
+    // MARK: The original as the target
+
+    /// Blocks 20 wide every 15: the first copy covers 5 mm of the original.
+    func testTheCopiesCutOrIntersectTheOriginal() throws {
+        for (op, width) in [(BooleanIntent.Op.subtract, 15.0), (.intersect, 5)] {
+            let block = Box(), pattern = FeatureID(), overlap = spec(count: 3, spacing: 15)
+            let source = pegNode(block, x: 0, width: 20)
+            let node = patternNode(pattern, sources: [block], spec: overlap, op: op, targets: [block])
+            XCTAssertEqual(node.consumedBodyIDs, [block.body])
+            let result = evaluate([source, node])
+            XCTAssertNil(result.errors[pattern], "\(op): \(result.errors)")
+            XCTAssertEqual(ids(result), [block.body], "\(op): the original is what is left")
+            XCTAssertEqual(try XCTUnwrap(volume(result, block.body)), width * 160, accuracy: 1, "\(op)")
+            XCTAssertNotNil(result.bodies.first?.brep)
+
+            let body = try XCTUnwrap(bodies([source])[block.body])
+            let live = PatternBuild.run(.init(kind: try XCTUnwrap(op.kernelKind), sources: [body], targets: [body],
+                                              spec: overlap), isCancelled: { false })
+            guard case let .bodies(made, _, _) = live else { XCTFail("\(live)"); continue }
+            XCTAssertEqual(made.map(\.id), [block.body])
+            XCTAssertEqual(MeasureKit.volume(of: try XCTUnwrap(made.first)), width * 160, accuracy: 1)
+        }
+    }
+
+    func testCopiesClearOfTheOriginalCannotCutIt() throws {
+        let block = Box(), pattern = FeatureID()
+        let result = evaluate([pegNode(block), patternNode(pattern, sources: [block], spec: spec(count: 3), op: .subtract,
+                                                           targets: [block])])
+        XCTAssertNotNil(result.errors[pattern])
+        XCTAssertEqual(ids(result), [block.body])
     }
 
     /// Sizes that single precision rounds: the boxes fall just short of each
@@ -228,7 +333,7 @@ final class PatternResultTests: XCTestCase {
         let apart = PatternBuild.run(.init(kind: .union, sources: [source], targets: [], spec: spec(count: 2, spacing: 50)),
                                      isCancelled: { false })
         guard case let .failed(message) = apart else { return XCTFail("\(apart)") }
-        XCTAssertEqual(message, L("The bodies don't all touch, so they can't be joined into one"))
+        XCTAssertEqual(message, PatternBuild.nothingTouchesMessage)
 
         let untouched = PatternBuild.run(.init(kind: .subtract, sources: [source], targets: [farBody], spec: spec(count: 4)),
                                          isCancelled: { false })
@@ -245,7 +350,7 @@ final class PatternResultTests: XCTestCase {
         let b = bodies([plateNode(plate), pegNode(peg)])
         let request = PatternBuild.Request(kind: .subtract, sources: [try XCTUnwrap(b[peg.body])],
                                            targets: [try XCTUnwrap(b[plate.body])], spec: spec(count: 4))
-        guard case let .bodies(out, usedMesh) = PatternBuild.run(request, isCancelled: { false }) else {
+        guard case let .bodies(out, _, usedMesh) = PatternBuild.run(request, isCancelled: { false }) else {
             return XCTFail("built")
         }
         XCTAssertFalse(usedMesh)
@@ -273,8 +378,20 @@ final class PatternResultTests: XCTestCase {
         let union = BooleanIntent(op: .union, resolvedTargets: [])
         XCTAssertEqual(PatternBuild.editedOutputs(oldSpec: three, oldSources: [source], oldOutputs: [source],
                                                   oldResult: union, newSpec: three, newSources: [other],
-                                                  newResult: union, replacing: source), [other],
+                                                  newResult: union, replacing: source).first, other,
                        "a target-less union follows its new first source")
+        // A union lists every body it can leave, and a copy keeps its id through it.
+        let joined = PatternBuild.editedOutputs(oldSpec: three, oldSources: [source], oldOutputs: copies, oldResult: nil,
+                                                newSpec: three, newSources: [source], newResult: union)
+        XCTAssertEqual(joined, [source] + copies)
+        let onto = BooleanIntent(op: .union, resolvedTargets: cut.resolvedTargets)
+        let four = PatternBuild.editedOutputs(oldSpec: three, oldSources: [source], oldOutputs: joined, oldResult: union,
+                                              newSpec: spec(count: 4), newSources: [source], newResult: onto)
+        XCTAssertEqual(Array(four.prefix(4)), [target, source] + copies)
+        XCTAssertEqual(four.count, 5)
+        XCTAssertEqual(PatternBuild.editedOutputs(oldSpec: spec(count: 4), oldSources: [source], oldOutputs: four,
+                                                  oldResult: onto, newSpec: three, newSources: [source],
+                                                  newResult: nil), copies)
         XCTAssertNil(PatternBuild.normalised(BooleanIntent(op: .newBody, resolvedTargets: [])))
     }
 

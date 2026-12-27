@@ -725,9 +725,10 @@ nonisolated extension FeatureGraph {
         }
     }
 
-    /// A pattern with a result: originals and copies combined with the
-    /// targets in one boolean. All or nothing: on any error the live bodies
-    /// are left as they were. The sources are used up.
+    /// A pattern with a result: originals and copies joined with the targets
+    /// where they touch, or acting on them. All or nothing: on any error the
+    /// live bodies are left as they were. The sources are used up, but for one
+    /// that is itself a target or that a union doesn't reach.
     func evalPatternResult(
         _ node: FeatureNode,
         bodyRefs: [BodyRef],
@@ -754,24 +755,25 @@ nonisolated extension FeatureGraph {
         let naming = state.naming
         guard let instances = PatternBuild.operands(
             sources: sources.map(operand), spec: spec, operation: node.id,
+            copyIDs: kind == .union ? Array(node.outputBodyIDs.dropFirst(targets.count + sources.count)) : [],
             copyTable: { naming.faceTable(for: $0, createdBy: node.id, scheme: .generic) })
         else { return }
         let targetOperands = targets.map(operand)
-        switch PatternBuild.design(kind, instances: instances, targets: targetOperands, operation: node.id,
+        switch PatternBuild.design(kind, instances: instances, sourceCount: sources.count,
+                                   targets: targetOperands, operation: node.id,
                                    naming: state.naming, next: nextRevision) {
         case let .failure(failure):
             state.errors[node.id] = failure.featureError ?? .emptyGeometry
-        case let .success(results):
-            var used = Set(sources.map(\.id))
-            if kind == .union {
-                used.formUnion(targets.dropFirst().map(\.id))
-            } else {
-                let kept = Set(results.map(\.targetIndex))
-                used.formUnion(targets.indices.filter { !kept.contains($0) }.map { targets[$0].id })
+        case let .success(built):
+            let used = Set((sources + targets).map(\.id))
+            let resultIDs = Set(built.results.map(\.output.body.id))
+            // Never mint ids in eval: a copy left on its own has to have one.
+            guard resultIDs.isSubset(of: used.union(node.outputBodyIDs)) else {
+                state.errors[node.id] = .brokenRef("pattern has too few output BodyIDs")
+                return
             }
-            let resultIDs = Set(results.map(\.output.body.id))
-            for id in used where !resultIDs.contains(id) { state.remove(id) }
-            for result in results {
+            for id in used.subtracting(built.kept).subtracting(resultIDs) { state.remove(id) }
+            for result in built.results {
                 state.put(result.output.body, table: result.table
                           ?? BooleanCore.table(of: result.output, kind: kind, naming: state.naming))
                 if !result.output.names.isEmpty { state.kernelNames[result.output.body.id] = result.output.names }

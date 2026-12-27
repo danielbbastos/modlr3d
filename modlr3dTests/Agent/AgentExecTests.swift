@@ -670,6 +670,11 @@ final class AgentExecTests: XCTestCase {
                        "missing_boolean_targets")
         XCTAssertEqual(code(#"{"op":"feature.pattern","args":{\#(base),"boolean":"union","booleanTargets":["\#(bodyUUID)"]}}"#),
                        "target_is_source")
+        guard case let .pattern(_, _, _, own, original)? = op("""
+        {"op":"feature.pattern","args":{\(base),"boolean":"intersect","booleanTargets":["\(bodyUUID)"]}}
+        """) else { return XCTFail("the copies can act on the original") }
+        XCTAssertEqual(own, .intersect)
+        XCTAssertEqual(original.map(\.raw.uuidString), [bodyUUID])
     }
 
     func testBadPatternDirectionsAreRefused() {

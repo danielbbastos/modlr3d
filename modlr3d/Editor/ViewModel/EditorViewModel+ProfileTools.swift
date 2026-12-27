@@ -176,6 +176,7 @@ extension EditorViewModel {
         let after: FeatureKind
         var patternSources: [BodyRef]?
         var replacedSource: BodyID?
+        var patternResult: BooleanIntent?
         switch node.kind {
         case let .mirror(body, plane, keepOriginal):
             guard body != ref else { cancelFeatureBodyPick(); return }
@@ -190,7 +191,12 @@ extension EditorViewModel {
             let kept = (extras ?? []).filter { $0.bodyID != ref.bodyID }
             patternSources = [ref] + kept
             replacedSource = body.bodyID
-            after = .pattern(body: ref, spec: spec, extraBodies: kept.isEmpty ? nil : kept, result: result)
+            // An original that is also a target stays one.
+            patternResult = result.map { old in
+                BooleanIntent(op: old.op, resolvedTargets: old.resolvedTargets.map { $0.bodyID == body.bodyID ? ref : $0 })
+            }
+            after = .pattern(body: ref, spec: spec, extraBodies: kept.isEmpty ? nil : kept,
+                             result: patternResult)
         case let .transform(body, delta):
             guard body != ref else { cancelFeatureBodyPick(); return }
             after = .transform(body: ref, delta: delta)
@@ -217,7 +223,7 @@ extension EditorViewModel {
         // the old one's, so its copies stay the same bodies.
         if let patternSources, case let .pattern(_, spec, _, _) = after {
             session.editPatternFeature(featureID, spec: spec, sources: patternSources,
-                                       replacing: replacedSource, then: done)
+                                       replacing: replacedSource, result: .set(patternResult), then: done)
         } else {
             session.editFeature(featureID, to: after, then: done)
         }

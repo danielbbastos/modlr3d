@@ -474,9 +474,10 @@ nonisolated enum AgentExec {
             let (op, listed) = try booleanIntent(a, unionNeedsTargets: false)
             // A target named twice is one target.
             let targets = listed.enumerated().filter { listed.firstIndex(of: $1) == $0 }.map(\.element)
-            if let both = targets.first(where: bodies.contains) {
+            // An original can be cut by, or intersected with, its copies.
+            if op == .union, let both = targets.first(where: bodies.contains) {
                 return .failure(.init(code: "target_is_source",
-                                      message: "Body \(both.raw.uuidString) is both patterned and in \"booleanTargets\"; a body can be only one."))
+                                      message: "Body \(both.raw.uuidString) is patterned, so the union already has it; leave it out of \"booleanTargets\"."))
             }
             return .success(.pattern(body: bodies[0], spec: spec, extraBodies: Array(bodies.dropFirst()),
                                      boolean: op, targets: targets))

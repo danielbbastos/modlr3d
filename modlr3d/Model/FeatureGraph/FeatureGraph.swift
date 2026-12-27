@@ -512,7 +512,9 @@ nonisolated extension FeatureNode {
         case let .boolean(_, target, tools, design):
             return ([target] + (design?.extraTargets ?? []) + tools).map(\.bodyID)
         case let .pattern(body, _, extras, result):
-            return ([body] + (extras ?? []) + (result?.resolvedTargets ?? [])).map(\.bodyID)
+            // An original can be a target too.
+            let own = ([body] + (extras ?? [])).map(\.bodyID)
+            return own + (result?.resolvedTargets ?? []).map(\.bodyID).filter { !own.contains($0) }
         case let .transform(body, _), let .mirror(body, _, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _, _),
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),

@@ -201,7 +201,7 @@ final class LinearPatternStateTests: XCTestCase {
         let c = BodyID(), d = BodyID()
         var s = LinearPatternState.opening(sources: [a], spacing: 10)
         s.setOp(.subtract, touching: [a, c])
-        XCTAssertEqual(s.targets, [c], "a source is never a target")
+        XCTAssertEqual(s.targets, [c], "a source is a target only when picked")
         XCTAssertTrue(s.pickingTargets)
         s.tap(d)
         XCTAssertEqual(s.targets, [c, d])
@@ -213,7 +213,7 @@ final class LinearPatternStateTests: XCTestCase {
         XCTAssertEqual(s.status, .ready(bodies: 3), "and ignored")
         s.tap(c)
         XCTAssertEqual(s.sources, [a, c], "under New Body a tap fills the sources")
-        XCTAssertEqual(s.targets, [d], "and a body is never in both lists")
+        XCTAssertEqual(s.targets, [d], "and takes a body out of the targets")
         s.setOp(.union, touching: [b])
         XCTAssertEqual(s.targets, [d], "targets already there are kept")
     }
@@ -238,6 +238,27 @@ final class LinearPatternStateTests: XCTestCase {
         XCTAssertEqual(s.targets, [c])
         s.toggleSource(c)
         XCTAssertEqual(s.sources, [b, c]); XCTAssertEqual(s.targets, [])
+    }
+
+    /// The original can be what its copies cut, or are intersected with.
+    func testTheOriginalCanBePickedAsATarget() {
+        for op in [BooleanIntent.Op.subtract, .intersect] {
+            var s = LinearPatternState.opening(sources: [a], spacing: 10)
+            s.setOp(op, touching: [])
+            s.tap(a)
+            XCTAssertEqual(s.sources, [a], "still what is copied"); XCTAssertEqual(s.targets, [a])
+            XCTAssertEqual(s.status, .ready(bodies: 1))
+            s.tap(a)
+            XCTAssertEqual(s.sources, [a]); XCTAssertEqual(s.targets, [])
+            s.tap(a)
+            s.setOp(.union, touching: [])
+            XCTAssertEqual(s.targets, [], "a union already has it")
+            s.setOp(op, touching: [])
+            s.tap(a)
+            s.pickingTargets = false
+            s.tap(a)
+            XCTAssertTrue(s.sources.isEmpty); XCTAssertTrue(s.targets.isEmpty, "gone from both")
+        }
     }
 
     func testAResultMissingItsTargetsTakesTheNextTap() {

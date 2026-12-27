@@ -4338,6 +4338,8 @@ final class EditorViewModel {
     var toolOptionsOpensUnder = false
     /// Where the person dragged the window (its top left corner).
     var toolOptionsPlace: CGPoint?
+    /// The height they dragged its content to. Nil: as `ToolOptionsWindowLayout` caps it.
+    var toolOptionsHeight: CGFloat?
     /// A number field in the window is being typed into: Return is its own.
     var toolOptionsEntryActive = false
 

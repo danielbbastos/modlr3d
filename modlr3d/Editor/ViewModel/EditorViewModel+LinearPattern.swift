@@ -144,68 +144,65 @@ extension EditorViewModel {
 
     // MARK: Preview
 
-    /// Every copy as the source's own mesh at a new matrix: cheap at any
-    /// size. Drawn solid like a new body, and not pickable, so a tap on one
-    /// never reads as its source.
+    /// The copies, and the result once it lands. The originals keep the look
+    /// they have (the main pass draws them, lit), so they always read as what
+    /// is being copied; only one picked as a target shows as the result.
     func appendLinearPatternGhosts(to scene: inout ViewportScene) {
         guard let state = linearPattern else { return }
-        guard state.hasResult else {
-            scene.bodies += linearPatternCopyDrawables(state)
-            return
+        let landed = currentLinearResult
+        for (index, body) in (landed?.bodies ?? []).enumerated() {
+            let source = session.document.body(with: body.id) ?? linearPatternBody(body.id)
+            scene.bodies.append(BodyDrawable(
+                // A Union's result shows beside the original whose id it takes.
+                id: state.op == .union ? linearGhostID(for: body.id) : body.id,
+                renderMesh: body.render, edges: body.edges,
+                meshRevision: (1 << 52) | ((landed?.revision ?? 0) << 8) | UInt64(index & 0xFF),
+                modelMatrix: body.transform.matrixFloat, baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                selectionState: state.op != .union && state.sources.contains(body.id)
+                    ? SelectionStateSelected.rawValue : SelectionStateNone.rawValue,
+                material: source?.material.map {
+                    BodyMaterial(spec: $0, meshHasTexcoords: body.render.texcoords != nil)
+                }))
         }
-        let landed = currentLinearResult?.bodies
-        if let landed {
-            let grey = SIMD4<Float>(0.72, 0.74, 0.78, 1)
-            for (index, body) in landed.enumerated() {
-                let source = session.document.body(with: body.id) ?? linearPatternBody(body.id)
-                scene.bodies.append(BodyDrawable(
-                    id: body.id, renderMesh: body.render, edges: body.edges,
-                    meshRevision: (1 << 52) | ((currentLinearResult?.revision ?? 0) << 8) | UInt64(index & 0xFF),
-                    modelMatrix: body.transform.matrixFloat, baseColor: grey,
-                    selectionState: SelectionStateNone.rawValue,
-                    material: source?.material.map {
-                        BodyMaterial(spec: $0, meshHasTexcoords: body.render.texcoords != nil)
-                    }))
-            }
-        } else if state.op == .union {
+        switch state.op {
+        case .newBody:
             scene.bodies += linearPatternCopyDrawables(state)
-            return
-        }
-        guard state.op != .union else { return }
-        // Subtract and Intersect: the originals and copies as tinted ghosts.
-        let transforms = PatternKit.transforms(for: state.spec)
-        for body in state.sources.compactMap(linearPatternBody) {
-            for transform in transforms {
-                var drawable = BodyDrawable(
-                    id: linearGhostID(for: body.id), renderMesh: body.render, edges: body.edges,
-                    meshRevision: body.meshRevision,
-                    modelMatrix: Self.composedPatternTransform(transform, base: body.transform).matrixFloat,
-                    baseColor: SIMD4(0.72, 0.74, 0.78, 1), isTranslucent: true, isGhost: true)
-                drawable.ghostTint = Self.booleanSecondaryTint
-                drawable.showsHiddenEdges = true
-                drawable.isPickable = false
-                scene.bodies.append(drawable)
+        case .union:
+            if landed?.bodies == nil { scene.bodies += linearPatternCopyDrawables(state) }
+        case .subtract, .intersect:
+            scene.bodies += linearPatternCopyDrawables(state, tint: Self.booleanSecondaryTint)
+            // What an intersected original loses stays faintly in sight.
+            guard state.op == .intersect, landed?.bodies != nil else { break }
+            for body in state.sources.filter(state.targets.contains).compactMap(linearPatternBody) {
+                scene.bodies.append(linearPatternDrawable(body, at: body.transform, tint: Self.booleanPrimaryTint))
             }
         }
     }
 
-    /// Every copy as a solid preview, not pickable.
-    private func linearPatternCopyDrawables(_ state: LinearPatternState) -> [BodyDrawable] {
+    /// Every copy as the source's own mesh at a new matrix: cheap at any size.
+    /// Solid and plain, as the new body will be, or a ghost in `tint`.
+    private func linearPatternCopyDrawables(_ state: LinearPatternState, tint: SIMD4<Float>? = nil) -> [BodyDrawable] {
         let transforms = PatternKit.transforms(for: state.spec).dropFirst()
-        var out: [BodyDrawable] = []
-        for body in state.sources.compactMap(linearPatternBody) {
-            for transform in transforms {
-                var drawable = BodyDrawable(
-                    id: body.id, renderMesh: body.render, edges: body.edges,
-                    meshRevision: body.meshRevision,
-                    modelMatrix: Self.composedPatternTransform(transform, base: body.transform).matrixFloat,
-                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                    selectionState: SelectionStatePreview.rawValue)
-                drawable.isPickable = false
-                out.append(drawable)
+        return state.sources.compactMap(linearPatternBody).flatMap { body in
+            transforms.map {
+                linearPatternDrawable(body, at: Self.composedPatternTransform($0, base: body.transform), tint: tint)
             }
         }
-        return out
+    }
+
+    /// Not pickable, so a tap on it never reads as its source, and under an id
+    /// of its own, so where the two overlap the original is what shows.
+    private func linearPatternDrawable(_ body: Body, at placement: Transform3D, tint: SIMD4<Float>?) -> BodyDrawable {
+        var drawable = BodyDrawable(
+            id: linearGhostID(for: body.id), renderMesh: body.render, edges: body.edges,
+            meshRevision: body.meshRevision, modelMatrix: placement.matrixFloat,
+            baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+            selectionState: SelectionStateNone.rawValue,
+            isTranslucent: tint != nil, isGhost: tint != nil)
+        drawable.ghostTint = tint
+        drawable.showsHiddenEdges = tint != nil
+        drawable.isPickable = false
+        return drawable
     }
 
     private func linearGhostID(for body: BodyID) -> BodyID {
@@ -215,20 +212,17 @@ extension EditorViewModel {
         return id
     }
 
-    /// Bodies the tool draws itself while a result is on (the main pass
-    /// leaves them out).
+    /// The targets, once the result that stands in for them has landed (the
+    /// main pass leaves them out).
     var linearPatternHiddenBodyIDs: Set<BodyID> {
-        guard isLinearPatternOpen, let state = linearPattern, state.hasResult else { return [] }
-        let landed = currentLinearResult?.bodies != nil
-        var hidden = Set<BodyID>()
-        if state.op != .union || landed { hidden.formUnion(state.sources) }
-        if landed { hidden.formUnion(state.targets) }
-        return hidden
+        guard isLinearPatternOpen, let state = linearPattern, state.hasResult,
+              let landed = currentLinearResult, landed.bodies != nil else { return [] }
+        return Set(state.targets).subtracting(landed.kept)
     }
 
     // MARK: Taps
 
-    /// A body adds itself to the sources or leaves them; a preview copy does
+    /// A body goes where `LinearPatternState.tap` says; a preview copy does
     /// nothing; empty space applies when Apply is allowed.
     func handleLinearPatternTap(ray: Ray) {
         guard var state = linearPattern else { return }
@@ -257,10 +251,11 @@ extension EditorViewModel {
     /// not the result or its ghosts, the other shown bodies, and the copies
     /// as previews (a tap on one does nothing).
     private func linearPatternPickScene(_ state: LinearPatternState) -> ViewportScene {
-        let own = Set(state.sources + state.targets).union(linearGhostIDs.values)
+        let picked = state.sources + state.targets.filter { !state.sources.contains($0) }
+        let own = Set(picked).union(linearGhostIDs.values)
         var picks = ViewportScene()
         picks.bodies = scene.bodies.filter { !own.contains($0.id) && $0.isPickable && !$0.isTranslucent }
-        for body in (state.sources + state.targets).compactMap(linearPatternBody) {
+        for body in picked.compactMap(linearPatternBody) {
             picks.bodies.append(BodyDrawable(id: body.id, renderMesh: body.render, edges: nil,
                                              meshRevision: body.meshRevision,
                                              modelMatrix: body.transform.matrixFloat, baseColor: .zero))
@@ -464,7 +459,7 @@ extension EditorViewModel {
             }
             guard let bodies = landed.bodies else { return }
             if bodyStepEdit == nil {
-                commitLinearPatternResult(state, bodies: bodies, meshLost: landed.meshLost)
+                commitLinearPatternResult(state, landed: landed, bodies: bodies)
                 return
             }
         }
@@ -511,30 +506,27 @@ extension EditorViewModel {
     }
 
     /// One undo step: the originals and targets combined into the landed
-    /// result, and a "Pattern" step when every body came from a feature.
-    private func commitLinearPatternResult(_ state: LinearPatternState, bodies: [Body], meshLost: Bool) {
-        guard let kind = state.op.kernelKind else { return }
-        let document = session.document
-        let sources = state.sources.compactMap { document.body(with: $0) }
-        let targets = state.targets.compactMap { document.body(with: $0) }
-        guard sources.count == state.sources.count, targets.count == state.targets.count else { return }
-        let targetsBefore: [Body], toolsBefore: [Body]
-        if kind == .union {
-            let all = targets + sources
-            targetsBefore = Array(all.prefix(1))
-            toolsBefore = Array(all.dropFirst())
-        } else {
-            targetsBefore = targets
-            toolsBefore = sources
-        }
-        var results: [BodyID: Body] = [:]
-        for target in targetsBefore {
-            if let body = bodies.first(where: { $0.id == target.id }) { results[target.id] = body }
-        }
+    /// result, a Union's copies that stand apart from them added, and a
+    /// "Pattern" step when every body came from a feature.
+    private func commitLinearPatternResult(_ state: LinearPatternState, landed: LinearPatternLanded, bodies: [Body]) {
+        var document = session.document // local: unique names + revisions
+        let used = state.targets + state.sources.filter { !state.targets.contains($0) }
+        let inputs = used.compactMap { document.body(with: $0) }
+        guard inputs.count == used.count else { return }
+        let results = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
+        let changed = inputs.filter { !landed.kept.contains($0.id) }
         let title = L("Pattern")
-        let combine = CombineBodiesCommand(
-            title: title, targetsBefore: targetsBefore, toolsBefore: toolsBefore, results: results,
-            keepTargets: false, keepTools: false, orderBefore: document.bodies.map(\.id))
+        var commands: [DocumentCommand] = [CombineBodiesCommand(
+            title: title, targetsBefore: changed.filter { results[$0.id] != nil },
+            toolsBefore: changed.filter { results[$0.id] == nil }, results: results,
+            keepTargets: false, keepTools: false, orderBefore: document.bodies.map(\.id))]
+        for body in bodies where !used.contains(body.id) {
+            var added = body
+            added.name = document.uniqueBodyName(base: body.name)
+            added.meshRevision = document.nextRevision()
+            document.bodies.append(added) // keeps the next name unique
+            commands.append(AddBodyCommand(body: added, title: title))
+        }
         let ref: (BodyID) -> BodyRef? = { id in
             self.featureNode(owning: id).map { BodyRef(producer: $0.id, bodyID: id) }
         }
@@ -550,15 +542,14 @@ extension EditorViewModel {
                 name: title,
                 kind: .pattern(body: first, spec: state.spec, extraBodies: extras.isEmpty ? nil : extras,
                                result: result),
-                outputBodyIDs: PatternBuild.resultIDs(sources: state.sources, result: result))
-            session.perform(CompositeCommand(title: title, commands: [combine, AppendFeatureCommand(node: node)]))
-        } else {
-            session.perform(combine)
+                outputBodyIDs: PatternBuild.outputIDs(sources: state.sources, result: result, copies: landed.copyIDs))
+            commands.append(AppendFeatureCommand(node: node))
         }
-        let produced = targetsBefore.map(\.id).filter { results[$0] != nil && session.document.body(with: $0) != nil }
+        session.perform(CompositeCommand(title: title, commands: commands))
+        let produced = bodies.map(\.id).filter { session.document.body(with: $0) != nil }
         selection = Set(produced)
         mode = produced.first.map { .selected($0) } ?? .idle
-        if meshLost { showNotice(BooleanToolText.meshWarning) }
+        if landed.meshLost { showNotice(BooleanToolText.meshWarning) }
         session.scheduleSave()
     }
 
@@ -616,6 +607,10 @@ struct LinearPatternResultKey: Equatable {
 struct LinearPatternLanded {
     var key: LinearPatternResultKey
     var outcome: BooleanToolResult.Outcome
+    /// The tool's own bodies a Union doesn't reach: they stay as they are.
+    var kept: Set<BodyID> = []
+    /// The ids the build gave a Union's copies.
+    var copyIDs: [BodyID] = []
     var revision: UInt64
 
     var bodies: [Body]? {
@@ -651,10 +646,15 @@ extension EditorViewModel {
         return linearResultToken != nil
     }
 
-    /// The pill's failure when the landed result was refused.
+    /// What the pill says of a result: why it was refused, or how many bodies
+    /// it leaves. How many a Union does is not known before it is built.
     var linearPatternResultStatus: BodyToolText.Status? {
-        guard linearPattern?.hasResult == true, let failure = currentLinearResult?.failure else { return nil }
-        return BodyToolText.Status(text: failure, isFailure: true)
+        guard let state = linearPattern, state.hasResult, state.canApply else { return nil }
+        guard let landed = currentLinearResult else {
+            return state.op == .union ? BodyToolText.Status(text: L("Computing…"), isFailure: false) : nil
+        }
+        if let failure = landed.failure { return BodyToolText.Status(text: failure, isFailure: true) }
+        return LinearPatternText.status(.ready(bodies: (landed.bodies?.count ?? 0) + landed.kept.count))
     }
 
     /// The Computing card's Cancel: stop waiting, keep the tool.
@@ -677,6 +677,7 @@ extension EditorViewModel {
     /// every change of the tool's state and of the document; a change that
     /// leaves what the build reads alone does nothing.
     func syncLinearPatternResult() {
+        if patternState == nil { linearGhostIDs = [:] }
         let key = linearPatternResultKey()
         guard key != linearResultKey else { return }
         linearResultToken?.isCancelled = true
@@ -686,11 +687,13 @@ extension EditorViewModel {
         linearResult = nil
         // An Apply that was waiting was for other values.
         isComputingLinearPattern = false
-        if patternState == nil { linearGhostIDs = [:] }
         guard let key, let state = linearPattern, let kind = state.op.kernelKind else { return }
         let sources = state.sources.compactMap(linearPatternBody)
         let targets = state.targets.compactMap(linearPatternBody)
-        let request = PatternBuild.Request(kind: kind, sources: sources, targets: targets, spec: state.spec)
+        let copyIDs = kind == .union
+            ? (0..<(sources.count * max(0, state.instanceCount - 1))).map { _ in BodyID() } : []
+        let request = PatternBuild.Request(kind: kind, sources: sources, targets: targets, spec: state.spec,
+                                           copyIDs: copyIDs)
         let hadBRep = (sources + targets).contains { $0.brep != nil }
         let requestID = linearResultRequestID
         let token = CancelToken()
@@ -699,14 +702,15 @@ extension EditorViewModel {
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.runLinearPatternResult(request, token: token)
             }.value
-            self?.finishLinearPatternResult(outcome, key: key, requestID: requestID, hadBRep: hadBRep, token: token)
+            self?.finishLinearPatternResult(outcome, key: key, copyIDs: copyIDs, requestID: requestID,
+                                            hadBRep: hadBRep, token: token)
         }
     }
 
     /// The build itself, on deep copies taken under the kernel gate, one per
     /// distinct solid (the copies share them).
     nonisolated static func runLinearPatternResult(_ request: PatternBuild.Request,
-                                                   token: CancelToken) -> BooleanBuild.Outcome {
+                                                   token: CancelToken) -> PatternBuild.Outcome {
         guard !token.isCancelled else { return .cancelled }
         let copied: PatternBuild.Request? = PreviewKernelGate.run {
             var copies: [ObjectIdentifier: BRepHandle] = [:]
@@ -735,11 +739,12 @@ extension EditorViewModel {
         }
     }
 
-    private func finishLinearPatternResult(_ outcome: BooleanBuild.Outcome, key: LinearPatternResultKey,
-                                           requestID: Int, hadBRep: Bool, token: CancelToken) {
+    private func finishLinearPatternResult(_ outcome: PatternBuild.Outcome, key: LinearPatternResultKey,
+                                           copyIDs: [BodyID], requestID: Int, hadBRep: Bool, token: CancelToken) {
         if linearResultToken === token { linearResultToken = nil }
         guard !token.isCancelled, requestID == linearResultRequestID, linearResultKey == key else { return }
         let result: BooleanToolResult.Outcome
+        var untouched: Set<BodyID> = []
         switch outcome {
         case .cancelled:
             return
@@ -747,11 +752,13 @@ extension EditorViewModel {
             result = .failed(BooleanToolText.nothingLeft(key.op.kernelKind ?? .union))
         case let .failed(message):
             result = .failed(message)
-        case let .bodies(bodies, usedMesh):
+        case let .bodies(bodies, kept, usedMesh):
             result = .bodies(bodies, meshLost: usedMesh && hadBRep)
+            untouched = kept
         }
         linearResultRevision &+= 1
-        linearResult = LinearPatternLanded(key: key, outcome: result, revision: linearResultRevision)
+        linearResult = LinearPatternLanded(key: key, outcome: result, kept: untouched, copyIDs: copyIDs,
+                                           revision: linearResultRevision)
         if isComputingLinearPattern {
             isComputingLinearPattern = false
             if currentLinearResult?.bodies != nil { commitPattern() }

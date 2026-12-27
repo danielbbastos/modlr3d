@@ -46,6 +46,7 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
     /// New Body, or what the originals and copies do to `targets`.
     var op: BooleanIntent.Op = .newBody
     /// The bodies a result acts on. Remembered, and ignored, under New Body.
+    /// Subtract and Intersect may act on a source too, with its copies.
     /// Losing the last one a result needs makes it what the next tap fills, as
     /// the status line then asks for.
     var targets: [BodyID] = [] {
@@ -120,12 +121,13 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
         }
     }
 
-    /// Add `id` to the sources, or take it out if it is one.
+    /// Add `id` to the sources, or take it out if it is one. Either way it
+    /// leaves the targets.
     mutating func toggleSource(_ id: BodyID) {
+        targets.removeAll { $0 == id }
         if let i = sources.firstIndex(of: id) {
             sources.remove(at: i)
         } else {
-            targets.removeAll { $0 == id }
             sources.append(id)
             clampCounts()
         }
@@ -139,6 +141,8 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
         guard next != op else { return }
         let wasNewBody = op == .newBody
         op = next
+        // A Union joins its sources as it is.
+        if next == .union { targets.removeAll(where: sources.contains) }
         if next == .newBody {
             pickingTargets = false
             return
@@ -151,9 +155,11 @@ nonisolated struct LinearPatternState: Equatable, Sendable {
     private var lacksTargets: Bool { targets.isEmpty && (op == .subtract || op == .intersect) }
 
     /// A tap on a body: a source or target leaves its list; a new body joins
-    /// the list being filled (the sources while there are none).
+    /// the list being filled (the sources while there are none). While the
+    /// targets of a Subtract or Intersect are filled, a source is a body like
+    /// any other.
     mutating func tap(_ id: BodyID) {
-        if sources.contains(id) {
+        if sources.contains(id), !pickingTargets || (op != .subtract && op != .intersect) {
             toggleSource(id)
         } else if hasResult, let i = targets.firstIndex(of: id) {
             targets.remove(at: i)

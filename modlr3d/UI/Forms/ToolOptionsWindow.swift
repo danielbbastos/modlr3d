@@ -5,7 +5,8 @@
 //  The tool options in a floating window. It opens beside the options button
 //  (`ToolOptionsButton`) and then stays where it is, whatever the button and
 //  the arrow do; its header drags it anywhere over the viewport, and it opens
-//  there again for as long as the design is open. It closes with its x, the
+//  there again for as long as the design is open. A long tool scrolls in it;
+//  its bottom edge drags it taller or shorter. It closes with its x, the
 //  button, or the tool. Taps outside it reach the model.
 //
 
@@ -19,6 +20,26 @@ nonisolated enum ToolOptionsWindowLayout {
 
     /// Narrower where the area is (a phone held upright).
     static func width(in area: CGSize) -> CGFloat { max(0, min(width, area.width - 2 * margin)) }
+
+    static let headerHeight: CGFloat = 50
+    /// The strip under the content that resizes the window.
+    static let gripHeight: CGFloat = 18
+    /// The least content it can be dragged to.
+    static let minContent: CGFloat = 120
+    /// How much of the area's height it opens to at most, and never less than
+    /// `smallestCap` where that is too little to work in.
+    static let openShare: CGFloat = 0.6
+    static let smallestCap: CGFloat = 280
+
+    /// The height the content gets, scrolling what is left over. `chosen` is
+    /// the height it was dragged to.
+    static func contentHeight(of content: CGFloat, area: CGSize, chosen: CGFloat?) -> CGFloat {
+        let room = area.height - 2 * margin
+        let chrome = headerHeight + gripHeight
+        let most = max(80, room - chrome)
+        let cap = chosen.map { max(minContent, $0) } ?? max(room * openShare, smallestCap) - chrome
+        return min(content, cap, most)
+    }
 
     /// Between the options button and the window that opens beside it.
     static let gap: CGFloat = 16
@@ -81,17 +102,20 @@ struct ToolOptionsWindow: View {
 
     @GestureState private var drag: CGSize = .zero
     @State private var contentHeight: CGFloat = 0
+    /// The content's height when a resize began.
+    @State private var resizeStart: CGFloat?
+    @GestureState private var resizing = false
 
     private static let space = "ToolOptionsArea"
-    private static let headerHeight: CGFloat = 50
 
     var body: some View {
         GeometryReader { proxy in
             if viewModel.showToolOptions, viewModel.toolHasOptions {
                 let area = proxy.size
-                let height = min(contentHeight,
-                                 max(80, area.height - Self.headerHeight - 2 * ToolOptionsWindowLayout.margin))
-                let size = CGSize(width: ToolOptionsWindowLayout.width(in: area), height: height + Self.headerHeight)
+                let height = ToolOptionsWindowLayout.contentHeight(of: contentHeight, area: area,
+                                                                   chosen: viewModel.toolOptionsHeight)
+                let chrome = ToolOptionsWindowLayout.headerHeight + ToolOptionsWindowLayout.gripHeight
+                let size = CGSize(width: ToolOptionsWindowLayout.width(in: area), height: height + chrome)
                 let frame = proxy.frame(in: .global)
                 let rest = ToolOptionsWindowLayout.origin(
                     size: size, area: area,
@@ -100,7 +124,17 @@ struct ToolOptionsWindow: View {
                     placed: viewModel.toolOptionsPlace)
                 let origin = ToolOptionsWindowLayout.clamped(
                     CGPoint(x: rest.x + drag.width, y: rest.y + drag.height), size: size, area: area)
-                card(contentHeight: height)
+                card(contentHeight: height, resize: { moved in
+                    // Its top stays where it is while the bottom follows.
+                    let start = resizeStart ?? height
+                    if resizeStart == nil {
+                        resizeStart = start
+                        viewModel.toolOptionsPlace = origin
+                    }
+                    let room = area.height - ToolOptionsWindowLayout.margin - origin.y - chrome
+                    viewModel.toolOptionsHeight = max(ToolOptionsWindowLayout.minContent,
+                                                      min(start + moved, room, contentHeight))
+                })
                     .frame(width: size.width)
                     // Unseen until measured, so it never jumps into place.
                     .opacity(contentHeight > 0 ? 1 : 0)
@@ -121,7 +155,7 @@ struct ToolOptionsWindow: View {
         .animation(.easeOut(duration: 0.15), value: viewModel.showToolOptions)
     }
 
-    private func card(contentHeight height: CGFloat) -> some View {
+    private func card(contentHeight height: CGFloat, resize: @escaping (CGFloat) -> Void) -> some View {
         VStack(spacing: 0) {
             header
             // Always a scroll view: swapping it in only when the content
@@ -132,8 +166,10 @@ struct ToolOptionsWindow: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
             .scrollDisabled(contentHeight <= height)
             .frame(height: height)
+            grip(resize)
         }
         .background(Self.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -147,6 +183,30 @@ struct ToolOptionsWindow: View {
         .onDisappear { viewModel.toolOptionsEntryActive = false }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ToolOptionsWindow")
+    }
+
+    /// The bottom edge: drag it to make the window taller or shorter.
+    private func grip(_ resize: @escaping (CGFloat) -> Void) -> some View {
+        Capsule()
+            .fill(Color.secondary.opacity(0.5))
+            .frame(width: 36, height: 4)
+            // Nothing to resize when all of a short tool shows.
+            .opacity(contentHeight > ToolOptionsWindowLayout.minContent ? 1 : 0)
+            .frame(maxWidth: .infinity)
+            .frame(height: ToolOptionsWindowLayout.gripHeight)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.space))
+                .updating($resizing) { _, state, _ in state = true }
+                .onChanged { resize($0.translation.height) })
+            // Also when the drag is cut short, which never reaches onEnded.
+            .onChange(of: resizing) { _, now in if !now { resizeStart = nil } }
+            .accessibilityElement()
+            .accessibilityLabel(L("Height"))
+            .accessibilityAdjustableAction { direction in
+                resize(direction == .increment ? 60 : -60)
+                resizeStart = nil
+            }
+            .accessibilityIdentifier("ToolOptionsResize")
     }
 
     private var header: some View {
@@ -172,7 +232,7 @@ struct ToolOptionsWindow: View {
         }
         .padding(.leading, 20)
         .padding(.trailing, 6)
-        .frame(height: Self.headerHeight)
+        .frame(height: ToolOptionsWindowLayout.headerHeight)
         .overlay(alignment: .top) {
             Capsule()
                 .fill(Color.secondary.opacity(0.5))

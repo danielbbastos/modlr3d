@@ -50,6 +50,22 @@ final class ToolOptionsWindowTests: XCTestCase {
         XCTAssertEqual(origin(), CGPoint(x: 1180 - 300 - 8, y: 8))
     }
 
+    func testALongToolOpensAtAShareOfTheHeightAndScrolls() {
+        func height(_ content: CGFloat, _ area: CGSize, chosen: CGFloat? = nil) -> CGFloat {
+            ToolOptionsWindowLayout.contentHeight(of: content, area: area, chosen: chosen)
+        }
+        let chrome = ToolOptionsWindowLayout.headerHeight + ToolOptionsWindowLayout.gripHeight
+        XCTAssertEqual(height(200, area), 200, "a short tool shows whole")
+        XCTAssertEqual(height(900, area), (760 - 16) * 0.6 - chrome, accuracy: 0.01)
+        XCTAssertEqual(height(900, area, chosen: 600), 600, "dragged taller")
+        XCTAssertEqual(height(900, area, chosen: 5000), 760 - 16 - chrome, "never past the area")
+        XCTAssertEqual(height(900, area, chosen: 10), ToolOptionsWindowLayout.minContent)
+        XCTAssertEqual(height(200, area, chosen: 600), 200, "never taller than the tool needs")
+        let low = CGSize(width: 800, height: 340)
+        XCTAssertEqual(height(900, low), ToolOptionsWindowLayout.smallestCap - chrome, "room to work in on a low screen")
+        XCTAssertEqual(height(900, CGSize(width: 800, height: 200)), 200 - 16 - chrome)
+    }
+
     func testNarrowsToAPhone() {
         XCTAssertEqual(ToolOptionsWindowLayout.width(in: area), 380)
         XCTAssertEqual(ToolOptionsWindowLayout.width(in: CGSize(width: 375, height: 700)), 359)

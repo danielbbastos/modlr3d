@@ -571,7 +571,8 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(z.axis, SIMD3(0, 0, 1))
         XCTAssertEqual(vm.linearPattern?.directions[0].count, 1)
         XCTAssertTrue(vm.sceneBodies.allSatisfy { !copies.contains($0.id) }, "its copies are taken away")
-        XCTAssertEqual(vm.scene.bodies.filter { $0.id == f.body }.count, 3, "the body and two ghosts")
+        XCTAssertEqual(vm.scene.bodies.filter { $0.id == f.body }.count, 1, "the original, once")
+        XCTAssertEqual(vm.scene.bodies.filter { !$0.isPickable }.count, 2, "and two copies")
     }
 
     func testASubtractPatternStepFollowsItsQuantityInOneUndo() throws {
@@ -680,6 +681,84 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertNil(vm.linearResult)
     }
 
+    /// Three pegs 60 apart, two through the plate: the third is a body of its
+    /// own, all in one undo step that replays to the same bodies.
+    func testAUnionThatLeavesSeveralBodiesIsOneUndoAndReplays() throws {
+        let (vm, plate, peg) = try pegOnPlate()
+        let undo = undos(vm)
+        vm.setLinearPatternDistance(0, 60)
+        vm.setLinearPatternResult(.union)
+        waitUntil("result") { vm.currentLinearResult?.bodies != nil }
+        XCTAssertEqual(vm.linearPatternResultStatus, LinearPatternText.status(.ready(bodies: 2)))
+        vm.applyBodyTool()
+        XCTAssertEqual(undos(vm), undo + 1)
+        let made = Set(vm.session.document.bodies.map(\.id))
+        XCTAssertEqual(made.count, 2)
+        XCTAssertTrue(made.contains(plate)); XCTAssertFalse(made.contains(peg))
+        XCTAssertEqual(Set(vm.session.document.bodies.map(\.name)).count, 2)
+        let alone = try XCTUnwrap(made.subtracting([plate]).first)
+        XCTAssertEqual(MeasureKit.volume(of: try XCTUnwrap(vm.session.document.body(with: alone))), 640, accuracy: 1)
+
+        // Reopened and shortened: the lone peg goes, and comes back as itself.
+        let step = try XCTUnwrap(vm.session.document.features.nodes.last)
+        vm.selectHistoryRow(step.id)
+        vm.setLinearPatternCount(0, 2)
+        waitUntil("two") { vm.currentLinearResult?.bodies != nil }
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(vm.session.document.bodies.map(\.id), [plate])
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(Set(vm.session.document.bodies.map(\.id)), made)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(Set(vm.session.document.bodies.map(\.id)), [plate, peg])
+    }
+
+    /// The original keeps its look whatever the result, and a tap can make it
+    /// what the copies cut.
+    func testTheOriginalStaysSolidAndCanBeCutByItsCopies() throws {
+        let vm = try makeViewModel()
+        let block = box(0, size: 10)
+        record(vm, [block.node])
+        let id = block.ref.bodyID
+        vm.selection = [id]
+        vm.beginLinearPattern()
+        vm.setLinearPatternDistance(0, 6)
+        func original() -> [BodyDrawable] { vm.scene.bodies.filter { $0.id == id } }
+        func isSolid(_ message: String) {
+            XCTAssertEqual(original().count, 1, message)
+            XCTAssertEqual(original().first?.isTranslucent, false, message)
+            XCTAssertEqual(original().first?.selectionState, SelectionStateSelected.rawValue, message)
+        }
+        isSolid("New Body")
+        vm.setLinearPatternResult(.union)
+        waitUntil("union") { vm.currentLinearResult?.bodies != nil }
+        isSolid("Union")
+        vm.setLinearPatternResult(.intersect)
+        isSolid("Intersect, nothing picked")
+        vm.linearPattern?.tap(id)
+        XCTAssertEqual(vm.linearPattern?.targets, [id])
+        isSolid("Intersect, building")
+        waitUntil("intersect") { vm.currentLinearResult?.bodies != nil }
+        isSolid("what the original shares with the copies")
+        vm.setLinearPatternResult(.subtract)
+        waitUntil("subtract") { vm.currentLinearResult?.bodies != nil }
+        isSolid("the original, cut")
+        vm.applyBodyTool()
+        XCTAssertEqual(vm.session.document.bodies.map(\.id), [id])
+        XCTAssertEqual(MeasureKit.volume(of: try XCTUnwrap(vm.session.document.body(with: id))), 6 * 100, accuracy: 1)
+        let step = try XCTUnwrap(vm.session.document.features.nodes.last)
+        vm.selectHistoryRow(step.id)
+        XCTAssertEqual(vm.linearPattern?.sources, [id]); XCTAssertEqual(vm.linearPattern?.targets, [id])
+        waitUntil("reopened") { vm.currentLinearResult?.bodies != nil }
+        vm.setLinearPatternDistance(0, 8)
+        waitUntil("wider") { vm.currentLinearResult?.bodies != nil }
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(MeasureKit.volume(of: try XCTUnwrap(vm.session.document.body(with: id))), 8 * 100, accuracy: 1)
+    }
+
     /// A Union's result wears its first body's id, which later steps read.
     func testTakingTheFirstBodyOutAndBackKeepsAUnionsResult() throws {
         let vm = try makeViewModel()
@@ -709,7 +788,7 @@ final class HistoryBodyStepEditTests: XCTestCase {
         waitUntil("result") { vm.currentLinearResult?.bodies != nil }
         vm.applyBodyTool()
         settle(vm)
-        XCTAssertEqual(vm.session.document.features.node(pattern.id)?.outputBodyIDs, [first])
+        XCTAssertEqual(vm.session.document.features.node(pattern.id)?.outputBodyIDs.first, first)
         XCTAssertNotNil(vm.session.document.body(with: first))
         XCTAssertNil(vm.session.document.body(with: second))
     }

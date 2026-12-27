@@ -424,8 +424,9 @@ final class AgentBridge {
                 BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) }))
             // instanceCount includes the original, so each source emits
             // instanceCount-1 NEW bodies.
-            let outputs = result.map { PatternBuild.resultIDs(sources: [bodyID] + extraIDs, result: $0) }
-                ?? (0..<((1 + extraIDs.count) * max(0, spec.instanceCount - 1))).map { _ in BodyID() }
+            let outputs = PatternBuild.outputIDs(
+                sources: [bodyID] + extraIDs, result: result,
+                copies: (0..<((1 + extraIDs.count) * max(0, spec.instanceCount - 1))).map { _ in BodyID() })
             let extras = extraIDs.map { bodyRef($0, session) }
             return await record(FeatureNode(
                 name: spec.kind == .circular ? "Circular Pattern" : "Linear Pattern",
