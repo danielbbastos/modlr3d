@@ -2,9 +2,9 @@
 //  CircularPatternStateTests.swift
 //  modlr3dTests
 //
-//  Unit tests for CircularPatternState, PatternKit circular angleType /
-//  Uniform orientation (rotateInstances: false), and EditorViewModel circular
-//  pattern commit + History step edit.
+//  Pure-value unit tests for CircularPatternState, CircularPatternText,
+//  CircularPatternGizmoOverlay formatting, and PatternKit circular angleType /
+//  Uniform orientation (rotateInstances: false) math and Codable round-trip.
 //
 
 import XCTest

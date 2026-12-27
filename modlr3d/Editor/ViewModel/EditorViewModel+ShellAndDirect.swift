@@ -1237,24 +1237,10 @@ extension EditorViewModel {
             mode = .patterning
             return
         }
-        if kind == .linear {
-            beginLinearPattern()
-            return
+        switch kind {
+        case .linear: beginLinearPattern()
+        case .circular: beginCircularPattern()
         }
-        if kind == .circular {
-            beginCircularPattern()
-            return
-        }
-        guard selection.count == 1, let id = selection.first,
-              session.document.body(with: id) != nil
-        else { return }
-        cancelTool()
-        var state = PatternState()
-        state.kind = kind
-        state.bodyID = id
-        patternState = state
-        mode = .patterning
-        fitCameraToPatternGhosts() // mode wasn't set yet during didSet
     }
 
     func cancelPattern() {
