@@ -436,8 +436,14 @@ final class AgentBridge {
                 sources: [bodyID] + extraIDs, result: result,
                 copies: (0..<((1 + extraIDs.count) * max(0, spec.instanceCount - 1))).map { _ in BodyID() })
             let extras = extraIDs.map { bodyRef($0, session) }
+            let name: String
+            switch spec.kind {
+            case .linear: name = "Linear Pattern"
+            case .circular: name = "Circular Pattern"
+            case .alongPath: name = "Path Pattern"
+            }
             return await record(FeatureNode(
-                name: spec.kind == .circular ? "Circular Pattern" : "Linear Pattern",
+                name: name,
                 kind: .pattern(body: bodyRef(bodyID, session), spec: spec,
                                extraBodies: extras.isEmpty ? nil : extras, result: result),
                 outputBodyIDs: outputs), on: viewModel)

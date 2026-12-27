@@ -6,7 +6,7 @@ enum ModifyToolIconKind: CaseIterable, Hashable {
     case extrude, offsetFace, revolve, sweep, loft
     case chamfer, fillet, shell, replaceFace, deleteFace, imprintEdge
     case union, subtract, intersect
-    case patternLinear, patternCircular
+    case patternLinear, patternCircular, patternAlongPath
 
     init(_ boolean: BooleanKind) {
         switch boolean {
@@ -72,6 +72,8 @@ extension ReferenceIconScene {
                 let a = degrees * .pi / 180
                 return SIMD2(0.5 + 0.9 * cos(a), 0.5 + 0.9 * sin(a))
             }, original: 3)
+        case .patternAlongPath:
+            patternAlongPath
         case .union:
             coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .ink)])
         case .subtract: subtract
@@ -87,6 +89,31 @@ extension ReferenceIconScene {
     }
 
     // MARK: Glyphs
+
+    /// Three small cubes marching along a gentle S-curve path, the path
+    /// drawn underneath in ink and copies topped in ink.
+    private static var patternAlongPath: ReferenceIconScene {
+        let curve: [P] = steps(24, from: 0, to: 1).map { t in
+            let x = -0.3 + 2.0 * t
+            let y = 0.5 + 0.42 * sin(t * 2 * .pi)
+            return P(x, y, 0.02)
+        }
+        let centers: [SIMD2<Double>] = [0.08, 0.50, 0.92].map { (t: Double) -> SIMD2<Double> in
+            let x = -0.3 + 2.0 * t
+            let y = 0.5 + 0.42 * sin(t * 2 * .pi)
+            return SIMD2(x, y)
+        }
+        let side = 0.50, height = 0.50, h = side / 2
+        var parts: [Part] = [.line(curve, width: 1.7)]
+        for (i, c) in centers.enumerated() {
+            parts.append(.box(min: P(c.x - h, c.y - h, 0), max: P(c.x + h, c.y + h, height)))
+            if i != 0 {
+                parts.append(.face([P(c.x - h, c.y - h, height), P(c.x + h, c.y - h, height),
+                                    P(c.x + h, c.y + h, height), P(c.x - h, c.y + h, height)], .ink))
+            }
+        }
+        return ReferenceIconScene(scale: 14.5, at: CGPoint(x: 22, y: 22), center: P(0.7, 0.5, height / 2), parts: parts)
+    }
 
     /// Cubes centred on `centers` (back to front): the `original` one gray,
     /// the copies with ink tops. Centred in the glyph.

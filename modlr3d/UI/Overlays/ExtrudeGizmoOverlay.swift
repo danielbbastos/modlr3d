@@ -164,9 +164,10 @@ struct ExtrudeGizmoOverlay: View {
     }
 
     private func syncValuePill(_ drawn: Bool) {
-        // Revolve's and Sweep's pills are their own overlays' to report.
+        // Revolve's, Sweep's, and Pattern's pills are their own overlays' to report.
         let kind = viewModel.toolOutline?.kind
-        guard kind != .revolve, kind != .sweep, viewModel.valuePillOnScreen != drawn else { return }
+        guard kind != .revolve, kind != .sweep, viewModel.activeBodyTool != .pattern,
+              viewModel.valuePillOnScreen != drawn else { return }
         viewModel.valuePillOnScreen = drawn
     }
 

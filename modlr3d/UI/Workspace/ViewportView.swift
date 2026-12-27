@@ -200,6 +200,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var linearPatternDragAxis = CGVector(dx: 0, dy: -1)
     private var circularPatternRingDragActive = false
     private var circularPatternCenterDragActive = false
+    private var pathPatternDragActive = false
+    /// Unit screen direction of Pattern – Along Path's initial tangent.
+    private var pathPatternDragAxis = CGVector(dx: 1, dy: 0)
     private var loftArrowDirection = CGVector(dx: 0, dy: -1)
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
@@ -484,6 +487,24 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             .min { $0.1 < $1.1 }?.0
     }
 
+    /// True when `point` lands on Pattern – Along Path's Spacing drag arrow.
+    private func hitsPathPatternArrow(at point: CGPoint) -> Bool {
+        guard let arrow = PathPatternGizmoOverlay.arrowScreenPoint(viewModel, control: self) else { return false }
+        return hypot(point.x - arrow.x, point.y - arrow.y) <= Self.pullHandleTouchRadius
+    }
+
+    /// Unit screen direction of Pattern – Along Path's initial tangent.
+    private func pathPatternScreenAxis() -> CGVector {
+        guard let origin = viewModel.pathPattern?.pathStartPoint,
+              let axis = viewModel.pathPattern?.initialTangent,
+              let a = worldToScreenPoint(origin),
+              let b = worldToScreenPoint(origin + axis * max(worldPerPoint * 40, 1e-3)) else {
+            return CGVector(dx: 1, dy: 0)
+        }
+        let dx = b.x - a.x, dy = b.y - a.y, len = hypot(dx, dy)
+        return len > 1e-3 ? CGVector(dx: dx / len, dy: dy / len) : CGVector(dx: 1, dy: 0)
+    }
+
     /// Pattern – Linear: a tap on an arrow lights it, changing nothing else.
     /// False when the tool is closed or no arrow is under `point`.
     private func lightLinearPatternArrow(at point: CGPoint) -> Bool {
@@ -720,6 +741,18 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                 return true
             }
             return false
+        }
+        // Pattern – Along Path: drag the Spacing arrow along the initial tangent;
+        // any other drag orbits.
+        if viewModel.isPathPatternOpen {
+            guard hitsPathPatternArrow(at: point),
+                  let origin = viewModel.pathPattern?.pathStartPoint,
+                  viewModel.beginPathPatternDrag(
+                    ray: ray, unit: Double(gizmoWorldScale(at: SIMD3<Float>(origin)))) else { return false }
+            pathPatternDragAxis = pathPatternScreenAxis()
+            pathPatternDragActive = true
+            sceneDidChange()
+            return true
         }
         // Loft: a drag starting on an end's arrow sets its magnitude; any
         // other orbits, and taps go on picking sections.
@@ -1095,6 +1128,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if pathPatternDragActive {
+            let along = Double((point.x - dragStartPoint.x) * pathPatternDragAxis.dx
+                               + (point.y - dragStartPoint.y) * pathPatternDragAxis.dy) * worldPerPoint
+            viewModel.updatePathPatternDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if loftMagnitudeDragActive {
             let along = Double((point.x - dragStartPoint.x) * loftArrowDirection.dx
                                + (point.y - dragStartPoint.y) * loftArrowDirection.dy) * worldPerPoint
@@ -1246,6 +1286,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if pathPatternDragActive {
+            pathPatternDragActive = false
+            viewModel.endPathPatternDrag()
+            sceneDidChange()
+            return
+        }
         if loftMagnitudeDragActive {
             loftMagnitudeDragActive = false
             viewModel.endLoftMagnitudeDrag()
@@ -1302,6 +1348,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if viewModel.isLinearPatternOpen, linearPatternArrow(at: point) != nil { return true }
         if viewModel.isCircularPatternOpen,
            hitsCircularPatternCenter(at: point) || circularPatternRing(at: point) != nil { return true }
+        if viewModel.isPathPatternOpen, hitsPathPatternArrow(at: point) { return true }
         return false
     }
 

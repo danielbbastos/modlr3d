@@ -434,10 +434,50 @@ nonisolated enum AgentExec {
             let kindName = a["kind"] as? String ?? "circular"
             guard let kind = PatternSpec.Kind(rawValue: kindName) else {
                 return .failure(.init(code: "unknown_pattern_kind",
-                                      message: "\"kind\" must be linear or circular, not '\(kindName)'."))
+                                      message: "\"kind\" must be linear, circular, or alongPath, not '\(kindName)'."))
             }
             var spec: PatternSpec
-            if a["directions"] != nil {
+            if kind == .alongPath {
+                let count = a["count"] as? Int ?? 0
+                guard count >= 1 else {
+                    return .failure(.init(code: "bad_count",
+                                          message: "\"count\" is the TOTAL number of instances including the original, so it must be >= 1."))
+                }
+                guard count <= maxPatternCount else {
+                    return .failure(.init(code: "bad_count",
+                                          message: "\"count\" must be <= \(maxPatternCount) (got \(count)); larger patterns can stall the kernel."))
+                }
+                let segments = try patternPathSegments(a)
+                let distanceType: PatternDirection.DistanceType
+                if let rawType = a["distanceType"] {
+                    guard let typeName = rawType as? String,
+                          let parsed = PatternDirection.DistanceType(rawValue: typeName) else {
+                        return .failure(.init(code: "bad_distanceType",
+                                              message: "\"distanceType\" must be \"spacing\" or \"total\"."))
+                    }
+                    distanceType = parsed
+                } else {
+                    distanceType = .spacing
+                }
+                let spacing = max(0, try optionalDouble(a, "spacing") ?? 0)
+                let rotateInstances = a["rotateInstances"] as? Bool ?? false
+                let reverseDirection = a["reverseDirection"] as? Bool ?? false
+                guard let path = PatternPath(segments: segments, reverseDirection: reverseDirection) else {
+                    return .failure(.init(code: "bad_path",
+                                          message: "\"path\" must contain at least one non-degenerate curve segment."))
+                }
+                spec = PatternSpec(
+                    kind: .alongPath,
+                    axis: path.startTangent,
+                    center: path.startPoint,
+                    count: count,
+                    spacing: spacing,
+                    totalAngle: 0,
+                    rotateInstances: rotateInstances,
+                    path: segments,
+                    pathDistanceType: distanceType,
+                    reverseDirection: reverseDirection ? true : nil)
+            } else if a["directions"] != nil {
                 guard kind == .linear else {
                     return .failure(.init(code: "bad_directions",
                                           message: "\"directions\" is for kind linear only."))
@@ -517,6 +557,63 @@ nonisolated enum AgentExec {
             ids.append(BodyID(raw: u))
         }
         return ids
+    }
+
+    /// Along-path segments from `args.path` (`[{shape, points}]`) or `args.polyline` (`[[x,y,z], ...]`).
+    private static func patternPathSegments(_ a: [String: Any]) throws -> [SweepPathSegment] {
+        if let rawList = a["path"] as? [[String: Any]] {
+            guard !rawList.isEmpty else {
+                throw AgentExecError(code: "missing_path",
+                                     message: "args.path must be a non-empty array of {shape, points} segments.")
+            }
+            return try rawList.enumerated().map { index, item in
+                guard let shapeName = item["shape"] as? String,
+                      let shape = SweepPathSegment.Shape(rawValue: shapeName) else {
+                    throw AgentExecError(code: "bad_path",
+                                         message: "args.path[\(index)].shape must be line, arc, or spline.")
+                }
+                let pts = try pointList3(item["points"], field: "args.path[\(index)].points")
+                let seg = SweepPathSegment(shape: shape, points: pts)
+                guard seg.isUsable else {
+                    throw AgentExecError(code: "bad_path",
+                                         message: "args.path[\(index)] is not a valid \(shapeName) segment.")
+                }
+                return seg
+            }
+        }
+        if let rawPoly = a["polyline"] {
+            let pts = try pointList3(rawPoly, field: "args.polyline")
+            guard pts.count >= 2 else {
+                throw AgentExecError(code: "missing_path",
+                                     message: "args.polyline must have at least 2 [x, y, z] points.")
+            }
+            let segs = zip(pts, pts.dropFirst()).compactMap { a, b -> SweepPathSegment? in
+                let seg = SweepPathSegment(shape: .line, points: [a, b])
+                return seg.isUsable ? seg : nil
+            }
+            guard !segs.isEmpty else {
+                throw AgentExecError(code: "bad_path", message: "args.polyline has no non-degenerate segments.")
+            }
+            return segs
+        }
+        throw AgentExecError(code: "missing_path",
+                             message: "kind \"alongPath\" requires \"path\" ([{shape, points}]) or \"polyline\" ([[x,y,z], ...]).")
+    }
+
+    private static func pointList3(_ raw: Any?, field: String) throws -> [SIMD3<Double>] {
+        guard let list = raw as? [Any], !list.isEmpty else {
+            throw AgentExecError(code: "bad_path", message: "\(field) must be an array of [x, y, z] points.")
+        }
+        return try list.map { entry in
+            guard let nums = entry as? [NSNumber], nums.count == 3 else {
+                throw AgentExecError(code: "bad_path", message: "\(field) entries must be [x, y, z] numbers.")
+            }
+            let v = SIMD3(nums[0].doubleValue, nums[1].doubleValue, nums[2].doubleValue)
+            guard v.x.isFinite, v.y.isFinite, v.z.isFinite else {
+                throw AgentExecError(code: "bad_path", message: "\(field) coordinates must be finite numbers.")
+            }
+            return v
+        }
     }
 
     /// 1 to 3 `{axis, distance, count, distanceType}` entries.

@@ -55,12 +55,12 @@ nonisolated struct PatternDirection: Codable, Hashable, Sendable {
     }
 }
 
-/// Linear/circular 3D body-pattern descriptor (tranche 4). `count` is the TOTAL
-/// number of instances including the original, so a pattern EMITS `count − 1`
-/// copies; `axis` is the linear direction or the circular rotation axis (world);
-/// `totalAngle` is the circular first→last sweep in RADIANS.
+/// Linear/circular/along-path 3D body-pattern descriptor (tranche 4). `count` is
+/// the TOTAL number of instances including the original, so a pattern EMITS
+/// `count − 1` copies; `axis` is the linear direction or the circular rotation
+/// axis (world); `totalAngle` is the circular first→last sweep in RADIANS.
 nonisolated struct PatternSpec: Codable, Hashable, Sendable {
-    enum Kind: String, Codable, Hashable, Sendable { case linear, circular }
+    enum Kind: String, Codable, Hashable, Sendable { case linear, circular, alongPath }
     var kind: Kind
     var axis: SIMD3<Double>       // linear: direction; circular: rotation axis (world)
     /// Circular only: a point ON the rotation axis. Was implicitly the world
@@ -69,17 +69,24 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
     /// field spun about the origin, and must keep doing so.
     var center: SIMD3<Double>
     var count: Int                // TOTAL instances incl. the original (>=1)
-    var spacing: Double           // linear: adjacent-center distance
+    var spacing: Double           // linear / alongPath: adjacent-center distance
     var totalAngle: Double        // circular: first->last sweep in RADIANS
     var rotateInstances: Bool
     /// Linear only: up to three directions (line, grid, block). Nil for
-    /// circular, older documents and old-style agent calls, which use
-    /// `axis` / `spacing` / `count`. When set, those mirror the first
+    /// circular, alongPath, older documents and old-style agent calls, which
+    /// use `axis` / `spacing` / `count`. When set, those mirror the first
     /// direction that repeats so they always read sensibly.
     var directions: [PatternDirection]?
     /// Circular only: whether `totalAngle` is the full sweep (`.total`, default
     /// when nil) or the step between adjacent copies (`.spacing`).
     var angleType: PatternDirection.DistanceType?
+    /// Along-path only: ordered connected segments in world space (mm).
+    var path: [SweepPathSegment]?
+    /// Along-path only: whether copies step by `spacing` (`.spacing`, default
+    /// when nil) or distribute evenly along the full path length (`.total`).
+    var pathDistanceType: PatternDirection.DistanceType?
+    /// Along-path only: traverse `path` in reverse order (default false).
+    var reverseDirection: Bool?
 
     init(
         kind: Kind = .linear,
@@ -90,7 +97,10 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         totalAngle: Double = 2 * .pi,
         rotateInstances: Bool = true,
         directions: [PatternDirection]? = nil,
-        angleType: PatternDirection.DistanceType? = nil
+        angleType: PatternDirection.DistanceType? = nil,
+        path: [SweepPathSegment]? = nil,
+        pathDistanceType: PatternDirection.DistanceType? = nil,
+        reverseDirection: Bool? = nil
     ) {
         self.kind = kind
         self.axis = axis
@@ -101,6 +111,9 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         self.rotateInstances = rotateInstances
         self.directions = nil
         self.angleType = angleType
+        self.path = path
+        self.pathDistanceType = pathDistanceType
+        self.reverseDirection = reverseDirection
         if let directions { setDirections(directions) }
     }
 
@@ -124,7 +137,7 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
     /// Total positions including the original (grid size for linear).
     var instanceCount: Int {
         switch kind {
-        case .circular: return max(1, count)
+        case .circular, .alongPath: return max(1, count)
         case .linear: return PatternKit.saturatingProduct(linearDirections.map { max(1, $0.count) })
         }
     }
@@ -132,8 +145,15 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
     /// Circular angle interpretation: `.total` when nil (backward compatible).
     var circularAngleType: PatternDirection.DistanceType { angleType ?? .total }
 
+    /// Along-path distance interpretation: `.spacing` when nil.
+    var resolvedPathDistanceType: PatternDirection.DistanceType { pathDistanceType ?? .spacing }
+
+    /// Along-path traversal direction: `false` when nil.
+    var isPathReversed: Bool { reverseDirection ?? false }
+
     private enum CodingKeys: String, CodingKey {
         case kind, axis, center, count, spacing, totalAngle, rotateInstances, directions, angleType
+        case path, pathDistanceType, reverseDirection
     }
 
     func encode(to encoder: Encoder) throws {
@@ -147,6 +167,9 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         try c.encode(rotateInstances, forKey: .rotateInstances)
         try c.encodeIfPresent(directions, forKey: .directions)
         try c.encodeIfPresent(angleType, forKey: .angleType)
+        try c.encodeIfPresent(path, forKey: .path)
+        try c.encodeIfPresent(pathDistanceType, forKey: .pathDistanceType)
+        try c.encodeIfPresent(reverseDirection, forKey: .reverseDirection)
     }
 
     /// Hand-written because a synthesized `init(from:)` ignores property
@@ -163,6 +186,9 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         rotateInstances = try c.decode(Bool.self, forKey: .rotateInstances)
         directions = try c.decodeIfPresent([PatternDirection].self, forKey: .directions)
         angleType = try c.decodeIfPresent(PatternDirection.DistanceType.self, forKey: .angleType)
+        path = try c.decodeIfPresent([SweepPathSegment].self, forKey: .path)
+        pathDistanceType = try c.decodeIfPresent(PatternDirection.DistanceType.self, forKey: .pathDistanceType)
+        reverseDirection = try c.decodeIfPresent(Bool.self, forKey: .reverseDirection)
     }
 }
 

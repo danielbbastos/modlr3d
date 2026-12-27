@@ -39,6 +39,7 @@ extension EditorViewModel {
             patternState.map {
                 if $0.linear != nil { return canApplyLinearPattern }
                 if $0.circular != nil { return canApplyCircularPattern }
+                if $0.path != nil { return canApplyPathPattern }
                 return true
             } ?? false
         case .move, .mirror: bodyStepEdit != nil

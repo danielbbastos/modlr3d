@@ -756,6 +756,7 @@ struct ToolPaletteView: View {
                        begin: { viewModel.beginSplitCutterPick() }, cancel: { viewModel.cancelSplitCutterPick() }),
             patternItem(.linear),
             patternItem(.circular),
+            patternItem(.alongPath),
         ], iconKind: .railTransform)
     }
 
@@ -975,18 +976,36 @@ struct ToolPaletteView: View {
 
     private func isMode(_ predicate: (EditorMode) -> Bool) -> Bool { predicate(viewModel.mode) }
 
-    /// Pattern – Linear or Pattern – Circular, each its own tool. Lit only
-    /// while its own kind is open.
+    /// Pattern – Linear, Pattern – Circular, or Pattern – Along Path, each its
+    /// own tool. Lit only while its own kind is open.
     private func patternItem(_ kind: EditorViewModel.PatternState.Kind) -> ToolItem {
-        let linear = kind == .linear
+        let title: String
+        let axid: String
+        let glyph: ModifyToolIconKind
+        let subtitle: String
+        switch kind {
+        case .linear:
+            title = L("Pattern – Linear")
+            axid = "PatternLinearButton"
+            glyph = .patternLinear
+            subtitle = L("Linear")
+        case .circular:
+            title = L("Pattern – Circular")
+            axid = "PatternCircularButton"
+            glyph = .patternCircular
+            subtitle = L("Circular")
+        case .alongPath:
+            title = L("Pattern – Along Path")
+            axid = "PatternAlongPathButton"
+            glyph = .patternAlongPath
+            subtitle = L("Along Path")
+        }
         let active = isMode { if case .patterning = $0 { return true }; return false }
             && viewModel.openPatternKind == kind
-        var item = toggleItem(linear ? L("Pattern – Linear") : L("Pattern – Circular"), ToolGlyphs.pattern,
-                              linear ? "PatternLinearButton" : "PatternCircularButton",
-                              glyph: linear ? .patternLinear : .patternCircular,
+        var item = toggleItem(title, ToolGlyphs.pattern, axid, glyph: glyph,
                               active: active, enabled: viewModel.canBeginPattern(kind),
                               begin: { viewModel.beginPattern(kind) }, cancel: { viewModel.cancelPattern() })
-        item.caption = (L("Pattern"), linear ? L("Linear") : L("Circular"))
+        item.caption = (L("Pattern"), subtitle)
         return item
     }
 

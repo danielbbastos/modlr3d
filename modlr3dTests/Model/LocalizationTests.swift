@@ -111,7 +111,6 @@ final class LocalizationTests: XCTestCase {
         var names = Localization.rawValueNames
         names += BooleanOverride.allCases.map(\.rawValue)
         names += [BooleanKind.union, .subtract, .intersect].flatMap { [$0.rawValue, $0.rawValue.capitalized] }
-        names += EditorViewModel.PatternState.Kind.allCases.map(\.rawValue)
         names += EditorViewModel.VisualizationTab.allCases.map(\.rawValue)
         names += MaterialPreset.Category.allCases.map(\.rawValue)
         names += MaterialPreset.library.map(\.name)

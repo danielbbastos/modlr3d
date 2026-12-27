@@ -55,7 +55,7 @@ extension CommandRegistry {
 
         // Transform.
         "model.move", "transform.scaleUniform", "transform.patternLinear", "transform.patternCircular",
-        "transform.mirror",
+        "transform.patternAlongPath", "transform.mirror",
 
         // Direct modeling — the face tools shipped 2026-08-29.
         "model.deleteFace", "model.replaceFace", "model.imprint", "model.offsetFace",
@@ -228,6 +228,10 @@ extension EditorViewModel {
         case "transform.patternCircular":
             guard canBeginPattern(.circular) else { return false }
             beginPattern(.circular)
+            return true
+        case "transform.patternAlongPath":
+            guard canBeginPattern(.alongPath) else { return false }
+            beginPattern(.alongPath)
             return true
         case "transform.mirror":
             // Mirror Bodies: pick the face or plane to mirror across.

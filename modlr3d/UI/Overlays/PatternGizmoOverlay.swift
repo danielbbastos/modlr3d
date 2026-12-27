@@ -15,6 +15,7 @@ import simd
 
 struct PatternGizmoOverlay: View {
     @Bindable var viewModel: EditorViewModel
+    @State private var reportedValuePill = false
 
     /// One arrow, projected.
     struct ScreenArrow {
@@ -64,30 +65,75 @@ struct PatternGizmoOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
-        if viewModel.isLinearPatternOpen, let cam = viewModel.cameraControl,
-           let centre = viewModel.linearPatternCentre,
-           let origin = cam.worldToScreenPoint(centre) {
-            let arrows = Self.screenArrows(viewModel, control: cam)
-            let editing = viewModel.patternState?.linearEditing
-            let dragging = viewModel.linearPatternDragIndex
-            GeometryReader { geo in
-                ZStack {
-                    ForEach(arrows, id: \.arrow.index) { a in
-                        guide(from: origin, to: a)
-                        slab(a)
-                    }
-                    originDot(at: origin)
-                    ForEach(arrows, id: \.arrow.index) { a in
-                        let busy = editing?.index ?? dragging
-                        if a.arrow.isUsed || a.arrow.isActive, busy == nil || busy == a.arrow.index {
-                            badges(a, editing: editing, size: geo.size)
+        let owns = viewModel.isLinearPatternOpen
+        let cam = owns ? viewModel.cameraControl : nil
+        let origin: CGPoint? = if let cam, let centre = viewModel.linearPatternCentre {
+            cam.worldToScreenPoint(centre)
+        } else {
+            nil
+        }
+        let arrows: [ScreenArrow] = if origin != nil, let cam {
+            Self.screenArrows(viewModel, control: cam)
+        } else {
+            []
+        }
+        let editing = owns ? viewModel.patternState?.linearEditing : nil
+        let dragging = owns ? viewModel.linearPatternDragIndex : nil
+        let busy = editing?.index ?? dragging
+        let activeBadgeShown = editing == nil && arrows.contains { a in
+            a.arrow.isActive && (busy == nil || busy == a.arrow.index)
+        }
+        let pillDrawn = origin != nil && activeBadgeShown
+        Group {
+            if let origin {
+                GeometryReader { geo in
+                    ZStack {
+                        ForEach(arrows, id: \.arrow.index) { a in
+                            guide(from: origin, to: a)
+                            slab(a)
+                        }
+                        originDot(at: origin)
+                        ForEach(arrows, id: \.arrow.index) { a in
+                            if a.arrow.isUsed || a.arrow.isActive, busy == nil || busy == a.arrow.index {
+                                badges(a, editing: editing, size: geo.size)
+                            }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
         }
+        .onChange(of: pillDrawn, initial: true) { _, isDrawn in
+            syncValuePill(isDrawn, owns: owns)
+        }
+        .onChange(of: owns) { _, nowOwns in
+            syncValuePill(pillDrawn, owns: nowOwns)
+        }
+        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
+            if owns, !onScreen, pillDrawn { syncValuePill(true, owns: true) }
+        }
+        .onDisappear {
+            if reportedValuePill {
+                reportedValuePill = false
+                if viewModel.toolOutline == nil, viewModel.activeBodyTool != .pattern,
+                   viewModel.valuePillOnScreen {
+                    viewModel.valuePillOnScreen = false
+                }
+            }
+        }
+    }
+
+    private func syncValuePill(_ isDrawn: Bool, owns: Bool) {
+        let otherToolOpen = viewModel.toolOutline != nil
+            || (viewModel.activeBodyTool != nil && viewModel.activeBodyTool != .pattern)
+        guard RingHandleOverlay.reportsPill(
+            isDrawn: isDrawn, owns: owns, reported: reportedValuePill, toolOpen: otherToolOpen) else {
+            if !owns, !isDrawn { reportedValuePill = false }
+            return
+        }
+        reportedValuePill = isDrawn
+        if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
     }
 
     // MARK: Arrow
@@ -173,7 +219,7 @@ struct PatternGizmoOverlay: View {
             let angle: Double = Self.uprightAngle(a.direction)
             let along: Double = cos(angle) * Double(a.direction.dx) + sin(angle) * Double(a.direction.dy)
             let outward = along > 0
-            badgeRow(i, d, active: a.arrow.isActive)
+            badgeRow(i, d, active: a.arrow.isActive, outward: outward, angle: angle)
                 .fixedSize()
                 // Grown outwards from the arrow whatever the text's width, then
                 // turned about the arrow's middle.
@@ -184,8 +230,14 @@ struct PatternGizmoOverlay: View {
         }
     }
 
-    private func badgeRow(_ i: Int, _ d: LinearPatternState.Direction, active: Bool) -> some View {
-        HStack(spacing: 6) {
+    private func badgeRow(_ i: Int, _ d: LinearPatternState.Direction, active: Bool,
+                          outward: Bool, angle: Double) -> some View {
+        let showOptions = active && viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
+        return HStack(spacing: 6) {
+            if showOptions, !outward {
+                ToolOptionsButton(viewModel: viewModel)
+                    .rotationEffect(.radians(-angle))
+            }
             Menu {
                 Picker(L("Distance Type"), selection: Binding(
                     get: { d.distanceType },
@@ -208,6 +260,10 @@ struct PatternGizmoOverlay: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PatternQuantityBadge\(i + 1)")
+            if showOptions, outward {
+                ToolOptionsButton(viewModel: viewModel)
+                    .rotationEffect(.radians(-angle))
+            }
         }
     }
 
@@ -263,17 +319,35 @@ struct PatternGizmoOverlay: View {
 
 extension GizmoSlab {
     /// The move gizmo's single-headed arrow, centred on `centre` and
-    /// pointing along `axis`, `unit` world units per gizmo unit. It lies in
-    /// the plane through its axis that faces `eye` most squarely. Nil when
-    /// the eye looks straight down the axis.
+    /// pointing along `axis`, `unit` world units per gizmo unit. When
+    /// `planeNormal` is supplied (unit normal of a planar path), the slab lies
+    /// strictly flat in that plane and never tilts toward the camera as the
+    /// view orbits. Otherwise it lies in the plane through its axis that faces
+    /// `eye` most squarely (nil when the eye looks straight down the axis).
     static func patternArrow(centre: SIMD3<Float>, axis rawAxis: SIMD3<Float>, eye: SIMD3<Float>,
-                             unit: Float, thickness: Float = defaultThickness) -> GizmoSlab? {
+                             unit: Float, thickness: Float = defaultThickness,
+                             planeNormal rawPlaneNormal: SIMD3<Float>? = nil) -> GizmoSlab? {
         guard simd_length_squared(rawAxis) > 1e-12, unit > 0 else { return nil }
         let a = simd_normalize(rawAxis)
         let toEye = eye - centre
-        let facing = toEye - a * simd_dot(toEye, a)
-        guard simd_length(facing) > 1e-6 * max(simd_length(toEye), 1) else { return nil }
-        let normal = simd_normalize(facing)
+        let toEyeLen = simd_length(toEye)
+        let normal: SIMD3<Float>
+        if let rawPlaneNormal {
+            let ortho = rawPlaneNormal - a * simd_dot(rawPlaneNormal, a)
+            if simd_length_squared(ortho) > 1e-8 {
+                var n = simd_normalize(ortho)
+                if simd_dot(n, toEye) < 0 { n = -n }
+                normal = n
+            } else {
+                let facing = toEye - a * simd_dot(toEye, a)
+                guard simd_length(facing) > 1e-6 * max(toEyeLen, 1) else { return nil }
+                normal = simd_normalize(facing)
+            }
+        } else {
+            let facing = toEye - a * simd_dot(toEye, a)
+            guard simd_length(facing) > 1e-6 * max(toEyeLen, 1) else { return nil }
+            normal = simd_normalize(facing)
+        }
         let across = simd_cross(normal, a)
         let tip = centre + a * (arrowLength / 2 * unit)
         func pt(_ along: Float, _ side: Float) -> SIMD3<Float> { tip + (a * along + across * side) * unit }
