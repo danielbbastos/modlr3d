@@ -7,6 +7,7 @@
 //  positions, and a recorded step mapped to the three slots and back.
 //
 
+import SwiftUI
 import XCTest
 import simd
 @testable import modlr3d
@@ -309,5 +310,35 @@ final class LinearPatternStateTests: XCTestCase {
         plain.setOp(.newBody, touching: [])
         XCTAssertNil(plain.result { BodyRef(producer: producer, bodyID: $0) })
         XCTAssertEqual(LinearPatternState.from(spec: s.spec, sources: [a]).op, .newBody)
+    }
+
+    func testGizmoBadgeStyleAndGuideColor() {
+        let active = PatternGizmoOverlay.badgeStyle(active: true)
+        let inactive = PatternGizmoOverlay.badgeStyle(active: false)
+        XCTAssertEqual(active.foreground, .blue)
+        XCTAssertEqual(active.border, .blue)
+        XCTAssertGreaterThan(active.borderWidth, inactive.borderWidth)
+        XCTAssertEqual(inactive.foreground, .primary)
+        XCTAssertNotEqual(inactive.border, .blue)
+        XCTAssertNotEqual(PatternGizmoOverlay.guideLineColor(darkCanvas: true),
+                          PatternGizmoOverlay.guideLineColor(darkCanvas: false))
+    }
+
+    func testHiddenGhostEdgesDesaturateAndFade() {
+        let tint = SIMD4<Float>(0.15, 0.72, 0.78, 1)
+        let visible = Renderer.ghostEdgeColor(tint: tint, hidden: false)
+        let hidden = Renderer.ghostEdgeColor(tint: tint, hidden: true)
+        let visibleSpread = max(visible.x, max(visible.y, visible.z)) - min(visible.x, min(visible.y, visible.z))
+        let hiddenSpread = max(hidden.x, max(hidden.y, hidden.z)) - min(hidden.x, min(hidden.y, hidden.z))
+        XCTAssertLessThan(hiddenSpread, visibleSpread * 0.5, "hidden ghost edges should be less saturated")
+        XCTAssertLessThan(Renderer.hiddenGhostEdgeAlpha, 0.3)
+        XCTAssertGreaterThan(Renderer.hiddenGhostEdgeAlpha, 0)
+    }
+
+    func testLinearPatternSourceShowsThroughOverlappingCopies() {
+        XCTAssertTrue(EditorViewModel.linearPatternShowsThrough(a, isOpen: true, sources: [a, b]))
+        XCTAssertFalse(EditorViewModel.linearPatternShowsThrough(BodyID(), isOpen: true, sources: [a, b]))
+        XCTAssertFalse(EditorViewModel.linearPatternShowsThrough(a, isOpen: false, sources: [a, b]))
+        XCTAssertFalse(EditorViewModel.linearPatternShowsThrough(a, isOpen: true, sources: nil))
     }
 }

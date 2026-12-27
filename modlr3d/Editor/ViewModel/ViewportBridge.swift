@@ -84,6 +84,9 @@ struct BodyDrawable: Identifiable {
     var drawnRevision: UInt64?
     /// Draws this body's hidden edges faintly even when the scene-wide setting is off (the body Shell is hollowing).
     var showsHiddenEdges: Bool = false
+    /// Draws this opaque body's occluded front faces and edges faintly over
+    /// whatever covers it (Pattern – Linear's original behind overlapping copies).
+    var showsThrough: Bool = false
     /// A ghost's fill colour instead of the plain ghost grey (the boolean
     /// tool's sets).
     var ghostTint: SIMD4<Float>?

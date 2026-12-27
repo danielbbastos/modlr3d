@@ -340,10 +340,13 @@ final class Renderer: NSObject, MTKViewDelegate {
                 drawEdges(drawable, encoder: encoder, thick: true)
             }
             let sceneHidden = scene.showHiddenEdges
+            let pass6bDrawsThrough = mode != .wireframe && mode != .xray && scene.visualization == nil
             for drawable in scene.bodies
-            where edged(drawable) && drawable.drawsHiddenEdges(sceneWide: sceneHidden) {
+            where edged(drawable)
+                && !(drawable.showsThrough && pass6bDrawsThrough)
+                && drawable.drawsHiddenEdges(sceneWide: sceneHidden) {
                 encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                drawEdges(drawable, encoder: encoder, alphaScale: 0.25, thick: false)
+                drawEdges(drawable, encoder: encoder, alphaScale: 0.25, thick: false, hidden: true)
             }
         }
 
@@ -469,18 +472,49 @@ final class Renderer: NSObject, MTKViewDelegate {
         // …then picked points, over any preview they mark.
         drawPointMarkers(onTop: false, encoder: encoder, frame: &frame)
 
-        // 7. A ghost's edges, in the dark edge tint: firm where the old shape
-        // stands outside the result; with hidden edges on, also faint where
-        // the result now covers it (otherwise they would show through the
-        // opaque result).
+        // 6b. Opaque bodies marked `showsThrough` (Pattern – Linear's blue
+        // original behind overlapping copies) bleed softly through whatever
+        // covers them. Back faces are culled so a body doesn't double-shade
+        // its own rear wall.
+        if mode != .wireframe, mode != .xray, scene.visualization == nil,
+           scene.bodies.contains(where: { !$0.isSeeThrough && $0.showsThrough }) {
+            encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
+            encoder.setFrontFacing(.counterClockwise)
+            encoder.setCullMode(.back)
+            for drawable in scene.bodies where !drawable.isSeeThrough && drawable.showsThrough {
+                drawBody(drawable, encoder: encoder, pipeline: pipelines.litBlended,
+                         alphaOverride: Self.showsThroughAlpha)
+            }
+            encoder.setCullMode(.none)
+            if mode != .shadedNoEdges {
+                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
+                for drawable in scene.bodies where !drawable.isSeeThrough && drawable.showsThrough {
+                    drawEdges(drawable, encoder: encoder,
+                              alphaScale: Self.showsThroughEdgeAlpha, thick: false, hidden: true)
+                }
+            }
+        }
+
+        // 7. A ghost's edges: write ghost front depth first so edges on the
+        // front of a translucent ghost stay firm (thick) while edges behind
+        // the ghost itself or behind another body fall into the faint,
+        // desaturated hidden-edge pass — making visible vs hidden edges easy
+        // to tell apart. (Pass 7 is last in encodeScene, so writing depth here
+        // cannot affect any earlier blended surface.)
         if mode != .shadedNoEdges, scene.visualization == nil,
            scene.bodies.contains(where: { $0.isGhost }) {
+            encoder.setDepthStencilState(pipelines.depthReadWrite)
+            for drawable in scene.bodies where drawable.isGhost {
+                encoder.setDepthBias(96, slopeScale: 2, clamp: 1e-3)
+                drawBody(drawable, encoder: encoder, pipeline: pipelines.depthOnly)
+            }
             for drawable in scene.bodies where drawable.isGhost {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder, alphaScale: 0.85, thick: true)
                 if drawable.drawsHiddenEdges(sceneWide: scene.showHiddenEdges) {
                     encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                    drawEdges(drawable, encoder: encoder, alphaScale: 0.3, thick: false)
+                    drawEdges(drawable, encoder: encoder,
+                              alphaScale: Self.hiddenGhostEdgeAlpha, thick: false, hidden: true)
                 }
             }
         }
@@ -957,11 +991,30 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setDepthBias(bias, slopeScale: bias, clamp: 0)
     }
 
+    /// Opacity of occluded front faces on a `showsThrough` body (Pattern – Linear's original).
+    nonisolated static let showsThroughAlpha: Float = 0.32
+    /// Opacity of occluded edges on a `showsThrough` body.
+    nonisolated static let showsThroughEdgeAlpha: Float = 0.38
+    /// Opacity of hidden edges on a translucent ghost (behind the ghost itself
+    /// or behind another body), kept faint so visible edges stand out clearly.
+    nonisolated static let hiddenGhostEdgeAlpha: Float = 0.22
+
+    /// Edge color for a tinted ghost: darkened tint when visible, desaturated
+    /// toward luminance gray when hidden so through-transparency edges recede.
+    nonisolated static func ghostEdgeColor(tint: SIMD4<Float>, hidden: Bool) -> SIMD4<Float> {
+        let base = SIMD3<Float>(tint.x * 0.6, tint.y * 0.6, tint.z * 0.6)
+        guard hidden else { return SIMD4(base, 1) }
+        let luma = 0.299 * base.x + 0.587 * base.y + 0.114 * base.z
+        let muted = base * 0.4 + SIMD3<Float>(repeating: luma) * 0.6
+        return SIMD4(muted, 1)
+    }
+
     private func drawEdges(
         _ drawable: BodyDrawable,
         encoder: MTLRenderCommandEncoder,
         alphaScale: Float = 1,
-        thick: Bool
+        thick: Bool,
+        hidden: Bool = false
     ) {
         guard let resources = cache.resources(for: drawable.id),
               let edgeBuffer = resources.edgeVertexBuffer,
@@ -972,8 +1025,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         body.baseColor = selected
             ? makeFrameUniforms().accentColor
             : SIMD4(0.13, 0.15, 0.17, 1)
-        // A tinted ghost's edges take its colour, darker, to read over it.
-        if let tint = drawable.ghostTint { body.baseColor = SIMD4(tint.x * 0.6, tint.y * 0.6, tint.z * 0.6, 1) }
+        // A tinted ghost's edges take its colour, darker, to read over it;
+        // hidden edges desaturate so visible and occluded edges separate cleanly.
+        if let tint = drawable.ghostTint {
+            body.baseColor = Self.ghostEdgeColor(tint: tint, hidden: hidden)
+        }
         body.baseColor.w *= alphaScale
         // Each draw sets its own pipeline: thick and hairline passes alternate
         // inside the same loops.

@@ -719,6 +719,9 @@ final class EditorViewModel {
             }
             // The body Shell is hollowing shows its hidden edges.
             drawable.showsHiddenEdges = body.id == shellHiddenEdgesID
+            // Pattern – Linear's originals stay visible through overlapping copies.
+            drawable.showsThrough = Self.linearPatternShowsThrough(
+                body.id, isOpen: isLinearPatternOpen, sources: linearPattern?.sources)
             if let preview = deviationPreview, preview.reference == body.id,
                preview.meshRevision == body.meshRevision, preview.texcoords.count == body.render.positions.count {
                 // The reference wears the deviation colours: its own mesh

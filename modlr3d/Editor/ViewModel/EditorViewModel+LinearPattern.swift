@@ -43,6 +43,14 @@ extension EditorViewModel {
         return false
     }
 
+    /// True when `bodyID` is an active Linear Pattern source that should bleed
+    /// softly through overlapping copies.
+    nonisolated static func linearPatternShowsThrough(
+        _ bodyID: BodyID, isOpen: Bool, sources: [BodyID]?
+    ) -> Bool {
+        isOpen && (sources?.contains(bodyID) ?? false)
+    }
+
     /// A mouse click acts at once, without waiting to see whether a second
     /// one follows. Not in a sketch, nor in Pattern – Linear: there the first
     /// click of a double-click would apply the pattern or change its bodies.
