@@ -245,7 +245,8 @@ final class Renderer: NSObject, MTKViewDelegate {
                     encoder: overlayEncoder,
                     pipelines: context.pipelines,
                     camera: camera,
-                    viewSize: view.bounds.size
+                    viewSize: view.bounds.size,
+                    dark: darkAppearance
                 )
                 overlayEncoder.endEncoding()
             }
