@@ -704,7 +704,7 @@ extension DocumentSession {
         // fresh one again in ReplaceBodyCommand.apply). `sketches` override:
         // performWithSketchRebuild evaluates against a preview that already
         // contains its (not-yet-performed) sketch edit.
-        let plan = RebuildPlanner.plan(
+        var plan = RebuildPlanner.plan(
             editedGraph: editedGraph,
             previousGraph: document.features,
             document: document,
@@ -730,6 +730,7 @@ extension DocumentSession {
             evalStateStamp &+= 1
             return
         }
+        plan.commands += plan.ownershipEdits
         if let amend = amendUndoStep,
            amend.resetGeneration == undoResetGeneration,
            undoAppendCount >= amend.appendCount,

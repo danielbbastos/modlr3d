@@ -10,17 +10,17 @@ import Foundation
 
 extension DocumentSession {
 
-    /// The bodies step `node` made or changed. Its `outputBodyIDs`, but for a
-    /// pattern's Union: that lists every body it could leave, joined or not,
-    /// so there the last replay says which it did. Until one has run, the list
-    /// is what Apply recorded.
+    /// The bodies step `node` made or changed: its `outputBodyIDs`, which Apply
+    /// and every rebuild keep to what a pattern's Union really joined
+    /// (`RebuildPlan.ownershipEdits`). Skipped or rolled back, a Union changed
+    /// none of the bodies it reads.
     func bodyIDs(madeBy node: FeatureNode) -> [BodyID] {
         guard let used = PatternBuild.unionInputs(node.kind) else { return node.outputBodyIDs }
         let graph = document.features
         let isActive = !node.suppressed
             && (graph.index(of: node.id) ?? 0) < (graph.rollbackIndex ?? graph.nodes.count)
         guard isActive else { return node.outputBodyIDs.filter { !used.contains($0) } }
-        return evalCache.entries[node.id]?.delta.putBodyIDs ?? node.outputBodyIDs
+        return node.outputBodyIDs
     }
 
     /// The last step that made or changed body `id`, among those before `step`

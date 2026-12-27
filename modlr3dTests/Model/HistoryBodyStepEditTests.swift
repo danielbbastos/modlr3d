@@ -740,40 +740,82 @@ final class HistoryBodyStepEditTests: XCTestCase {
         return (vm, ids[1], ids[2], ids[0], try XCTUnwrap(vm.session.document.features.nodes.last))
     }
 
-    /// Fresh from Apply and again once a replay has run: the step owns what it
-    /// joined, not the body it left alone nor the ones it used up.
+    /// The step owns what it joined, not the body it left alone nor the ones it
+    /// used up: fresh from Apply, edited since, and in a design just opened,
+    /// before anything has replayed it.
     func testAUnionOwnsOnlyTheBodiesItMade() throws {
-        for replayed in [false, true] {
+        for (edited, reopened) in [(false, false), (true, false), (false, true), (true, true)] {
             let f = try unionPastAFarBox()
-            let vm = f.vm, document = { vm.session.document }
-            if replayed {
-                vm.session.rebuildFrom(f.step.id)
+            var vm = f.vm
+            let message = "edited \(edited), reopened \(reopened)"
+            if edited {
+                guard case let .pattern(_, spec, _, _) = f.step.kind else { return XCTFail("pattern") }
+                var wider = spec
+                wider.directions = wider.directions?.map {
+                    var direction = $0
+                    if direction.count > 1 { direction.distance = 25 }
+                    return direction
+                }
+                vm.session.editPatternFeature(f.step.id, spec: wider)
                 settle(vm)
-                XCTAssertNotNil(vm.session.evalCache.entries[f.step.id])
+                XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, message)
             }
+            if reopened {
+                vm.session.save()
+                vm = EditorViewModel(project: vm.session.project, modelContext: vm.session.modelContext)
+                Self.retained.append(vm)
+                XCTAssertTrue(vm.session.evalCache.entries.isEmpty, "nothing replayed yet")
+            }
+            let document = { vm.session.document }
+            XCTAssertEqual(document().features.node(f.step.id)?.outputBodyIDs.contains(f.plate), true, message)
             let farName = document().body(with: f.far)?.name, pegName = document().removedBodyNames[f.peg]
-            XCTAssertNotNil(pegName)
-            XCTAssertEqual(vm.featureNode(owning: f.plate)?.id, f.step.id)
-            XCTAssertEqual(vm.featureNode(owning: f.far)?.name, "Box")
+            XCTAssertNotNil(farName); XCTAssertNotNil(pegName, message)
+            XCTAssertEqual(vm.featureNode(owning: f.plate)?.id, f.step.id, message)
+            XCTAssertEqual(vm.featureNode(owning: f.far)?.name, "Box", message)
             vm.selectFeature(f.step.id)
-            XCTAssertEqual(vm.selection, [f.plate])
+            XCTAssertEqual(vm.selection, [f.plate], message)
             vm.renameFeature(f.step.id, to: "Ribs")
-            XCTAssertEqual(document().body(with: f.plate)?.name, "Ribs")
-            XCTAssertEqual(document().body(with: f.far)?.name, farName)
-            XCTAssertEqual(document().removedBodyNames[f.peg], pegName)
+            XCTAssertEqual(document().body(with: f.plate)?.name, "Ribs", message)
+            XCTAssertEqual(document().body(with: f.far)?.name, farName, message)
+            XCTAssertEqual(document().removedBodyNames[f.peg], pegName, message)
 
             // Resizing the box it left alone edits the box's own step.
             let count = nodes(vm)
             vm.commitPrimitiveSpec(.box(width: 9, depth: 5, height: 5), for: f.far)
-            XCTAssertEqual(nodes(vm), count)
-            XCTAssertEqual(document().body(with: f.far)?.primitive, .box(width: 9, depth: 5, height: 5))
+            XCTAssertEqual(nodes(vm), count, message)
+            XCTAssertEqual(document().body(with: f.far)?.primitive, .box(width: 9, depth: 5, height: 5), message)
 
             // Skipped, it made nothing.
             vm.setFeatureSuppressed(f.step.id, true)
             settle(vm)
-            XCTAssertEqual(vm.featureNode(owning: f.plate)?.name, "Box")
-            XCTAssertEqual(vm.featureNode(owning: f.peg)?.name, "Box")
+            XCTAssertEqual(vm.featureNode(owning: f.plate)?.name, "Box", message)
+            XCTAssertEqual(vm.featureNode(owning: f.peg)?.name, "Box", message)
         }
+    }
+
+    /// An earlier edit that makes a Union reach another body is written down
+    /// with it, and undone with it.
+    func testAnEarlierEditChangesWhatAUnionOwns() throws {
+        let f = try unionPastAFarBox()
+        let vm = f.vm
+        func outputs() -> [BodyID]? { vm.session.document.features.node(f.step.id)?.outputBodyIDs }
+        let applied = try XCTUnwrap(outputs())
+        XCTAssertEqual(applied.filter { [f.far, f.plate, f.peg].contains($0) }, [f.plate])
+        let undo = undos(vm)
+        let box = try XCTUnwrap(vm.session.document.features.nodes.first { $0.outputBodyIDs == [f.far] })
+        var beside = Transform3D.identity
+        beside.translation = SIMD3(140, 0, 0)
+        vm.session.editFeature(box.id, to: .primitive(spec: .box(width: 60, depth: 5, height: 5), placement: beside))
+        settle(vm)
+        XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, "\(vm.session.lastEvalErrors)")
+        XCTAssertEqual(vm.session.document.bodies.count, 1)
+        XCTAssertEqual(outputs()?.filter { [f.far, f.plate, f.peg].contains($0) },
+                       vm.session.document.bodies.map(\.id), "the one body left, whichever id it wears")
+        XCTAssertEqual(undos(vm), undo + 1)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(outputs(), applied)
+        XCTAssertEqual(vm.featureNode(owning: f.far)?.id, box.id)
     }
 
     func testAUnionIsNotCountedWhileAnArrowIsDragged() throws {
@@ -819,6 +861,15 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(response.status, 200)
         XCTAssertEqual(nodes(vm), count + 1)
         XCTAssertEqual(MeasureKit.volume(of: try XCTUnwrap(vm.session.document.body(with: made.body))), 1500, accuracy: 1)
+        // Past a box it doesn't reach: the reply's step does not claim that box.
+        let far = box(80)
+        await vm.session.recordAndRebuild([far.node], title: "Box").landed()
+        let past = await AgentBridge.shared.handle(
+            .exec(.pattern(body: made.body, spec: spec, boolean: .union, targets: [far.body])))
+        XCTAssertEqual(past.status, 200)
+        let step = try XCTUnwrap(vm.session.document.features.nodes.last)
+        XCTAssertEqual(step.outputBodyIDs.first, made.body)
+        XCTAssertFalse(step.outputBodyIDs.contains(far.body))
     }
 
     /// The original keeps its look whatever the result, and a tap can make it
