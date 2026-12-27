@@ -183,15 +183,8 @@ extension EditorViewModel {
                 circularPattern = state
                 return
             }
-            if let hit = HitTester.pickBody(ray: ray, in: scene) {
-                let p = ray.point(at: hit.distance)
-                state.setCenter(SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z)))
-                circularPattern = state
-                return
-            }
-            if let t = ray.intersect(planePoint: SIMD3<Float>(state.center), planeNormal: SIMD3(0, 1, 0)) {
-                let p = ray.point(at: t)
-                state.setCenter(SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z)))
+            if let snapped = circularPatternCenterPlacement(ray: ray, reachPoints: Self.constructionTapSnapReach) {
+                state.setCenter(snapped)
                 circularPattern = state
             }
             return
@@ -302,6 +295,91 @@ extension EditorViewModel {
         }
     }
 
+    /// Constrained 3D placement for the circular pattern pivot:
+    /// 1. Key snap points on visible solids, faces, edges, and sketches
+    ///    (corners, midpoints, circle/face centres).
+    /// 2. Visible construction axes and world axes (X, Y, Z), snapped along
+    ///    the axis to the grid step (and to the world origin near 0).
+    /// 3. Surfaces of visible solids or construction planes.
+    /// 4. The current visible grid plane (`scene.gridPlane ?? .ground`),
+    ///    snapped to `gridSpacingMM` when grid snapping is on.
+    /// Returns nil when `ray` misses all of the above (never floats freely in
+    /// empty 3D space).
+    func circularPatternCenterPlacement(ray: Ray, reachPoints: Double) -> SIMD3<Double>? {
+        let surfaceHit = constructionPointHit(ray: ray, reachPoints: reachPoints)
+        // 1. Key snap points on solids/sketches take highest priority.
+        if let hit = surfaceHit, hit.snapped {
+            return hit.point
+        }
+
+        let origin = SIMD3<Double>(ray.origin)
+        let dir = simd_normalize(SIMD3<Double>(ray.direction))
+        let reach = reachPoints * worldPerPoint
+        let occlusionDepth: Double? = surfaceHit.map { simd_dot($0.point - origin, dir) }
+
+        // 1b. Combined sources' centre (lets dragging back onto the body snap cleanly to its centre).
+        if let bodyCentre = circularPatternSourcesCentre {
+            let t = simd_dot(bodyCentre - origin, dir)
+            if t > 0, simd_length(bodyCentre - origin - dir * t) <= reach {
+                return bodyCentre
+            }
+        }
+
+        // 2. Construction axes & world axes (X, Y, Z through origin).
+        var bestAxis: (point: SIMD3<Double>, distance: Double)?
+        func considerAxis(axisOrigin: SIMD3<Double>, axisDir rawDir: SIMD3<Double>,
+                          halfLength: Double?, bounded: Bool) {
+            guard simd_length(rawDir) > 1e-12 else { return }
+            let u = simd_normalize(rawDir)
+            let a = bounded ? axisOrigin - u * (halfLength ?? 1) : axisOrigin
+            let b = bounded ? axisOrigin + u * (halfLength ?? 1) : axisOrigin + u
+            guard let hit = RevolveAxisPicker.rayDistance(origin: origin, direction: dir,
+                                                          start: a, end: b, bounded: bounded),
+                  hit.distance <= reach else { return }
+            if let depth = occlusionDepth, hit.rayT > depth + max(reach, 1e-3 * max(depth, 1)) { return }
+            let rayPoint = origin + dir * hit.rayT
+            var along = simd_dot(rayPoint - axisOrigin, u)
+            if abs(along) <= reach * 0.6 {
+                along = 0
+            } else if AppSettings.shared.snapToGrid {
+                along = GridScale.snap(along, step: gridSpacingMM)
+            }
+            let snapped = axisOrigin + u * along
+            if bestAxis == nil || hit.distance < bestAxis!.distance {
+                bestAxis = (snapped, hit.distance)
+            }
+        }
+        for axis in session.document.axes where !axis.isHidden {
+            considerAxis(axisOrigin: axis.origin, axisDir: axis.direction,
+                         halfLength: max(axis.length / 2, 1), bounded: true)
+        }
+        for worldAxis in CircularPatternState.worldAxes {
+            considerAxis(axisOrigin: .zero, axisDir: worldAxis, halfLength: nil, bounded: false)
+        }
+        if let bestAxis { return bestAxis.point }
+
+        // 3. Solid or construction-plane surface hit.
+        if let hit = surfaceHit {
+            return hit.point
+        }
+
+        // 4. Current visible grid plane (never free 3D camera-plane floating).
+        let gridPlane = scene.gridPlane ?? .ground
+        let n = simd_normalize(gridPlane.normal)
+        let denom = simd_dot(dir, n)
+        guard abs(denom) > 0.05 else { return nil }
+        let t = simd_dot(gridPlane.origin - origin, n) / denom
+        guard t > 0, t.isFinite else { return nil }
+        let rawWorld = origin + dir * t
+        var local = gridPlane.toLocal(rawWorld)
+        if AppSettings.shared.snapToGrid {
+            let step = gridSpacingMM
+            local.x = GridScale.snap(local.x, step: step)
+            local.y = GridScale.snap(local.y, step: step)
+        }
+        return gridPlane.toWorld(local)
+    }
+
     // MARK: Ring Layout & Drag
 
     /// One idle orthogonal ring handle around `state.center`.
@@ -310,30 +388,35 @@ extension EditorViewModel {
         var handle: RevolveHandleState
     }
 
+    /// Cosine threshold below which an idle ring plane counts as edge-on and
+    /// hides until the camera orbits out of the plane.
+    private static let idleRingEdgeOnCosine: Double = 0.14
+
     /// The three orthogonal ring handles shown around the pivot before a ring
-    /// is activated (`!state.showsActiveRing`).
-    func circularPatternIdleRings(unit: Double) -> [CircularIdleRing] {
+    /// is activated (`!state.showsActiveRing`), placed in the camera-facing
+    /// octant so they accompany the camera as it orbits.
+    func circularPatternIdleRings(unit: Double, eye: SIMD3<Double>?) -> [CircularIdleRing] {
         guard let state = circularPattern, unit > 0 else { return [] }
         let radius = Double(GizmoScreenLayout.ringLocal) * unit
-        // Orthogonal pairs (axis, radial) so each curved arrow sits cleanly in its plane.
-        let bases: [(SIMD3<Double>, SIMD3<Double>)] = [
-            (SIMD3(1, 0, 0), simd_normalize(SIMD3(0, 1, 1))),
-            (SIMD3(0, 1, 0), simd_normalize(SIMD3(1, 0, 1))),
-            (SIMD3(0, 0, 1), simd_normalize(SIMD3(1, 1, 0))),
-        ]
-        return bases.enumerated().map { index, pair in
-            CircularIdleRing(
+        let toEye = eye.map { $0 - state.center }
+        let unitToEye = toEye.flatMap { simd_length($0) > 1e-9 ? simd_normalize($0) : nil }
+        return CircularPatternState.worldAxes.enumerated().compactMap { index, axis in
+            if let unitToEye, abs(simd_dot(unitToEye, axis)) < Self.idleRingEdgeOnCosine {
+                return nil
+            }
+            let radial = CircularPatternState.facingRadial(forWorldAxis: index, eye: eye, center: state.center)
+            return CircularIdleRing(
                 index: index,
                 handle: RevolveHandleState(
-                    center: state.center, axis: pair.0, radial: pair.1, radius: radius,
+                    center: state.center, axis: axis, radial: radial, radius: radius,
                     angle: 0, isValid: true,
-                    axisStart: state.center - pair.0 * radius,
-                    axisEnd: state.center + pair.0 * radius))
+                    axisStart: state.center - axis * radius,
+                    axisEnd: state.center + axis * radius))
         }
     }
 
     /// The active ring handle state (dashed orbit circle + curved arrow + badges).
-    func circularPatternActiveRing(unit: Double) -> RevolveHandleState? {
+    func circularPatternActiveRing(unit: Double, eye: SIMD3<Double>?) -> RevolveHandleState? {
         guard let state = circularPattern, unit > 0 else { return nil }
         let a = simd_normalize(state.axis)
         let minRadius = Double(GizmoScreenLayout.ringLocal) * unit
@@ -342,11 +425,12 @@ extension EditorViewModel {
         let perp = raw - a * simd_dot(raw, a)
         let dist = simd_length(perp)
         let radial: SIMD3<Double>
-        if dist > 1e-6 {
+        if let activeDrag = patternState?.circularRingDrag {
+            radial = activeDrag.drag.radial
+        } else if dist > 1e-6 {
             radial = perp / dist
         } else if let idx = CircularPatternState.matchingWorldAxis(a) {
-            let defaults: [SIMD3<Double>] = [SIMD3(0, 1, 0), SIMD3(1, 0, 0), SIMD3(1, 0, 0)]
-            radial = defaults[idx]
+            radial = CircularPatternState.facingRadial(forWorldAxis: idx, eye: eye, center: state.center)
         } else {
             radial = RevolveRingDrag.anyPerpendicular(to: a)
         }
@@ -360,12 +444,12 @@ extension EditorViewModel {
 
     /// Begin dragging either one of the 3 idle rings (`ringIndex: 0/1/2`) or
     /// the currently active ring (`ringIndex: nil`).
-    func beginCircularPatternRingDrag(_ ringIndex: Int?, ray: Ray, unit: Double) -> Bool {
+    func beginCircularPatternRingDrag(_ ringIndex: Int?, ray: Ray, unit: Double, eye: SIMD3<Double>?) -> Bool {
         guard var state = circularPattern, unit > 0 else { return false }
         patternState?.circularEditing = nil
         state.beginRingDrag(ringIndex)
         circularPattern = state
-        guard let ring = circularPatternActiveRing(unit: unit) else { return false }
+        guard let ring = circularPatternActiveRing(unit: unit, eye: eye) else { return false }
         let origin = SIMD3<Double>(Double(ray.origin.x), Double(ray.origin.y), Double(ray.origin.z))
         let dir = SIMD3<Double>(Double(ray.direction.x), Double(ray.direction.y), Double(ray.direction.z))
         let drag = RevolveRingDrag(
@@ -383,11 +467,12 @@ extension EditorViewModel {
         let value = drag.drag.update(rayOrigin: origin, rayDirection: dir, screenAlong: screenAlong)
         patternState?.circularRingDrag = drag
         guard value != circularPattern?.angleDegrees else { return }
-        circularPattern?.setAngle(value)
+        circularPattern?.setAngle(value, dragging: true)
     }
 
     func endCircularPatternRingDrag() {
         patternState?.circularRingDrag = nil
+        circularPattern?.resetToIdleRing()
     }
 
     // MARK: Center Drag
@@ -399,10 +484,10 @@ extension EditorViewModel {
         return true
     }
 
-    func updateCircularPatternCenterDrag(world: SIMD3<Float>) {
-        guard patternState?.circularCenterDrag == true else { return }
-        let point = SIMD3<Double>(Double(world.x), Double(world.y), Double(world.z))
-        guard point != circularPattern?.center else { return }
+    func updateCircularPatternCenterDrag(ray: Ray) {
+        guard patternState?.circularCenterDrag == true,
+              let point = circularPatternCenterPlacement(ray: ray, reachPoints: Self.constructionDragSnapReach),
+              point != circularPattern?.center else { return }
         circularPattern?.setCenter(point)
     }
 

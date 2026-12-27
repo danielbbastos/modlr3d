@@ -3,10 +3,11 @@
 //  modlr3d
 //
 //  Pattern – Circular's 3-ring pivot gizmo and radial badges. Before a ring is
-//  activated, three orthogonal curved double-headed arrows surround the
-//  draggable Center dot. Once a ring is dragged or configured, the dashed
-//  orbit circle, radial guide, blue-lit curved arrow, Center dot, and four
-//  radial badges (Angle Type, Angle, Quantity, Orientation) appear.
+//  activated (or when returned to 0°), three camera-facing orthogonal curved
+//  double-headed arrows surround the draggable Center dot (shared with the
+//  Move gizmo). Once a ring is dragged or configured, the dashed orbit circle,
+//  radial guide, blue-lit curved arrow, Center dot, and three radial badges
+//  (Angle Type, Angle, Quantity) appear.
 //
 
 import SwiftUI
@@ -44,7 +45,8 @@ struct CircularPatternGizmoOverlay: View {
         guard viewModel.isCircularPatternOpen, let state = viewModel.circularPattern else { return [] }
         let unit = Double(control.gizmoWorldScale(at: SIMD3<Float>(state.center)))
         guard unit > 0 else { return [] }
-        let eye = control.cameraEyePosition.map { SIMD3<Float>($0) }
+        let eyeDouble = control.cameraEyePosition
+        let eye = eyeDouble.map { SIMD3<Float>($0) }
 
         func project(_ handle: RevolveHandleState, ringIndex: Int?) -> ScreenRing? {
             guard let pt = RevolveGizmoOverlay.handleScreenPoint(handle, control: control) else { return nil }
@@ -59,12 +61,12 @@ struct CircularPatternGizmoOverlay: View {
             return ScreenRing(ringIndex: ringIndex, handle: handle, point: pt, faces: faces, eye: eye)
         }
 
-        if state.showsActiveRing {
-            guard let active = viewModel.circularPatternActiveRing(unit: unit),
+        if state.showsActiveRing || viewModel.patternState?.circularRingDrag != nil {
+            guard let active = viewModel.circularPatternActiveRing(unit: unit, eye: eyeDouble),
                   let ring = project(active, ringIndex: nil) else { return [] }
             return [ring]
         }
-        return viewModel.circularPatternIdleRings(unit: unit).compactMap {
+        return viewModel.circularPatternIdleRings(unit: unit, eye: eyeDouble).compactMap {
             project($0.handle, ringIndex: $0.index)
         }
     }
@@ -76,9 +78,10 @@ struct CircularPatternGizmoOverlay: View {
            let centerPt = cam.worldToScreenPoint(state.center) {
             let rings = Self.screenRings(viewModel, control: cam)
             let editing = viewModel.patternState?.circularEditing
+            let showActive = state.showsActiveRing || viewModel.patternState?.circularRingDrag != nil
             GeometryReader { geo in
                 ZStack {
-                    if state.showsActiveRing, let active = rings.first {
+                    if showActive, let active = rings.first {
                         orbitRing(active.handle, cam: cam)
                         radialGuide(from: centerPt, to: active.point)
                         ringSlab(active, lit: true, identifier: "CircularPatternRingHandle")
@@ -126,13 +129,16 @@ struct CircularPatternGizmoOverlay: View {
     }
 
     private func centerDot(at pt: CGPoint, active: Bool) -> some View {
-        let stroke: Color = active ? .blue : .white
-        return ZStack {
-            Circle()
-                .fill(Color(white: 0.14))
-                .frame(width: 14, height: 14)
-                .overlay(Circle().stroke(stroke, lineWidth: 2))
-                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        ZStack {
+            MoveGizmoOverlay.pivotDotGraphic
+                .overlay {
+                    if active {
+                        Circle()
+                            .stroke(Color.blue, lineWidth: 2)
+                            .frame(width: MoveGizmoOverlay.pivotRadius * 2 + 4,
+                                   height: MoveGizmoOverlay.pivotRadius * 2 + 4)
+                    }
+                }
             Color.clear
                 .frame(width: 44, height: 44)
                 .accessibilityElement()
@@ -220,18 +226,6 @@ struct CircularPatternGizmoOverlay: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("CircularPatternQuantityBadge")
-
-            Menu {
-                Picker(L("Orientation"), selection: Binding(
-                    get: { state.rotateInstances },
-                    set: { viewModel.setCircularPatternRotateInstances($0) })) {
-                    Text(L("Rotated")).tag(true)
-                    Text(L("Uniform")).tag(false)
-                }
-            } label: {
-                badge(state.rotateInstances ? L("Rotated") : L("Uniform"), menu: true)
-            }
-            .accessibilityIdentifier("CircularPatternOrientationBadge")
         }
     }
 

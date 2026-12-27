@@ -36,12 +36,58 @@ final class CircularPatternStateTests: XCTestCase {
         XCTAssertEqual(state.activeRing, 1)
         XCTAssertEqual(state.axis, SIMD3(0, 1, 0))
         XCTAssertEqual(state.count, 3)
-        XCTAssertTrue(state.showsActiveRing)
+        XCTAssertFalse(state.showsActiveRing, "at 0° outside drag, all three rings show")
         XCTAssertEqual(state.status, .needsAngle)
 
         state.setAngle(180)
+        XCTAssertTrue(state.showsActiveRing)
         XCTAssertTrue(state.canApply)
         XCTAssertEqual(state.status, .ready(bodies: 3))
+    }
+
+    func testReturningAngleToZeroRestoresCompleteGizmo() {
+        let a = BodyID()
+        var state = CircularPatternState.opening(sources: [a], center: .zero)
+        state.beginRingDrag(1)
+        state.setAngle(90, dragging: true)
+        XCTAssertTrue(state.showsActiveRing)
+        XCTAssertEqual(state.count, 3)
+
+        // Crossing 0° mid-drag keeps the active ring and count steady.
+        state.setAngle(0, dragging: true)
+        XCTAssertEqual(state.activeRing, 1)
+        XCTAssertEqual(state.count, 3)
+
+        // Releasing at 0° restores the complete 3-ring gizmo and 1× count.
+        state.resetToIdleRing()
+        XCTAssertNil(state.activeRing)
+        XCTAssertEqual(state.count, 1)
+        XCTAssertFalse(state.showsActiveRing)
+
+        // Typing 0 directly also restores the complete 3-ring gizmo.
+        state.beginRingDrag(2)
+        state.setAngle(120)
+        XCTAssertTrue(state.showsActiveRing)
+        state.setAngle(0)
+        XCTAssertNil(state.activeRing)
+        XCTAssertEqual(state.count, 1)
+        XCTAssertFalse(state.showsActiveRing)
+    }
+
+    func testCameraFacingOctantAndRingRadialsFollowOrbit() {
+        let center = SIMD3<Double>(5, 0, 5)
+        XCTAssertEqual(CircularPatternState.cameraFacingOctant(eye: SIMD3(15, 10, 15), center: center),
+                       SIMD3(1, 1, 1))
+        XCTAssertEqual(CircularPatternState.cameraFacingOctant(eye: SIMD3(-10, 10, -10), center: center),
+                       SIMD3(-1, 1, -1))
+        XCTAssertEqual(CircularPatternState.cameraFacingOctant(eye: SIMD3(15, -8, -10), center: center),
+                       SIMD3(1, -1, -1))
+
+        let rY = CircularPatternState.facingRadial(forWorldAxis: 1, eye: SIMD3(-10, 10, -10), center: center)
+        XCTAssertLessThan(rY.x, 0)
+        XCTAssertEqual(rY.y, 0, accuracy: 1e-12)
+        XCTAssertLessThan(rY.z, 0)
+        XCTAssertEqual(simd_length(rY), 1, accuracy: 1e-12)
     }
 
     func testSwitchAngleTypeKeepsNumericAngle() {

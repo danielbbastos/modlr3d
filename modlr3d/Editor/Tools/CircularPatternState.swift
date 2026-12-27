@@ -91,9 +91,29 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
     var isUsed: Bool { count > 1 }
 
     /// Whether a single active ring (with orbit guide and badges) should show
-    /// instead of the three orthogonal idle rings.
+    /// instead of the three orthogonal idle rings. Returning to 0° restores the
+    /// complete 3-ring gizmo (unless a non-world construction axis is selected).
     var showsActiveRing: Bool {
-        isUsed || activeRing != nil || abs(angleDegrees) > 1e-9 || constructionAxisID != nil
+        abs(angleDegrees) > 1e-9 || (constructionAxisID != nil && activeRing == nil)
+    }
+
+    /// The octant signs `(±1, ±1, ±1)` pointing from `center` toward `eye`,
+    /// so the three orthogonal idle rings always face the camera as it orbits.
+    static func cameraFacingOctant(eye: SIMD3<Double>?, center: SIMD3<Double>) -> SIMD3<Double> {
+        guard let eye else { return SIMD3(1, 1, 1) }
+        let v = eye - center
+        return SIMD3(v.x >= 0 ? 1 : -1, v.y >= 0 ? 1 : -1, v.z >= 0 ? 1 : -1)
+    }
+
+    /// Radial direction in world plane `axisIndex` (0=X, 1=Y, 2=Z) facing `eye`.
+    static func facingRadial(forWorldAxis axisIndex: Int, eye: SIMD3<Double>?,
+                             center: SIMD3<Double>) -> SIMD3<Double> {
+        let s = cameraFacingOctant(eye: eye, center: center)
+        switch axisIndex {
+        case 0: return simd_normalize(SIMD3(0, s.y, s.z))
+        case 1: return simd_normalize(SIMD3(s.x, 0, s.z))
+        default: return simd_normalize(SIMD3(s.x, s.y, 0))
+        }
     }
 
     var maxQuantity: Int {
@@ -126,12 +146,25 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
         activeRing = constructionAxisID == nil ? Self.matchingWorldAxis(unit) : nil
     }
 
-    mutating func setAngle(_ degrees: Double) {
+    mutating func setAngle(_ degrees: Double, dragging: Bool = false) {
         guard degrees.isFinite else { return }
         angleDegrees = degrees
+        if abs(degrees) < 1e-9 {
+            if !dragging { resetToIdleRing() }
+            return
+        }
         if activeRing == nil, constructionAxisID == nil {
             activeRing = Self.matchingWorldAxis(axis) ?? 1
         }
+    }
+
+    /// Returning to 0° restores the complete 3-ring gizmo and idle 1× state.
+    mutating func resetToIdleRing() {
+        guard abs(angleDegrees) < 1e-9 else { return }
+        if constructionAxisID == nil {
+            activeRing = nil
+        }
+        count = 1
     }
 
     mutating func setCount(_ value: Int) {

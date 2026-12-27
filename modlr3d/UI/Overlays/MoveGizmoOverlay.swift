@@ -411,20 +411,26 @@ struct MoveGizmoOverlay: View {
 
     // MARK: - Pivot (tap it to reposition the whole control)
 
+    /// The shared pivot dot (grey rim, white ring, cyan core), reused by
+    /// Pattern – Circular so its centre reads identically to Move's pivot.
+    static var pivotDotGraphic: some View {
+        ZStack {
+            Circle().fill(Color(white: 0.56))
+                .frame(width: pivotRadius * 2, height: pivotRadius * 2)
+            Circle().fill(Color(white: 0.95))
+                .frame(width: (pivotRadius - rimWidth) * 2,
+                       height: (pivotRadius - rimWidth) * 2)
+            Circle().fill(pivot).frame(width: 7, height: 7)
+        }
+    }
+
     @ViewBuilder
     private func pivotDot(at p: CGPoint) -> some View {
         if viewModel.gizmoRepositionArmed {
             crosshair(at: p)
         } else {
-            ZStack {
-                Circle().fill(Color(white: 0.56))
-                    .frame(width: Self.pivotRadius * 2, height: Self.pivotRadius * 2)
-                Circle().fill(Color(white: 0.95))
-                    .frame(width: (Self.pivotRadius - Self.rimWidth) * 2,
-                           height: (Self.pivotRadius - Self.rimWidth) * 2)
-                Circle().fill(Self.pivot).frame(width: 7, height: 7)
-            }
-            .position(p)
+            Self.pivotDotGraphic
+                .position(p)
         }
     }
 

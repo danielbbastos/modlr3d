@@ -200,9 +200,6 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var linearPatternDragAxis = CGVector(dx: 0, dy: -1)
     private var circularPatternRingDragActive = false
     private var circularPatternCenterDragActive = false
-    private var circularPatternCenterOrigin = SIMD3<Float>.zero
-    private var circularPatternCenterNormal = SIMD3<Float>(0, 0, 1)
-    private var circularPatternCenterGrab = SIMD3<Float>.zero
     private var loftArrowDirection = CGVector(dx: 0, dy: -1)
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
@@ -701,20 +698,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return true
         }
-        // Pattern – Circular: drag the Center dot to move the pivot, or drag
-        // any curved ring arrow to scrub the angle; any other drag orbits.
+        // Pattern – Circular: drag the Center dot to move the pivot (snapped to
+        // solid/shape key points, axes, solid surfaces, or the grid plane), or
+        // drag any curved ring arrow to scrub the angle; any other drag orbits.
         if viewModel.isCircularPatternOpen {
             if hitsCircularPatternCenter(at: point),
-               let center = viewModel.circularPattern?.center,
                viewModel.beginCircularPatternCenterDrag() {
-                let origin = SIMD3<Float>(center)
-                circularPatternCenterOrigin = origin
-                circularPatternCenterNormal = simd_normalize(ray.direction)
-                if let t = ray.intersect(planePoint: origin, planeNormal: circularPatternCenterNormal) {
-                    circularPatternCenterGrab = ray.point(at: t)
-                } else {
-                    circularPatternCenterGrab = origin
-                }
                 circularPatternCenterDragActive = true
                 sceneDidChange()
                 return true
@@ -722,7 +711,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             if let hit = circularPatternRing(at: point),
                let center = viewModel.circularPattern?.center,
                viewModel.beginCircularPatternRingDrag(
-                hit.ringIndex, ray: ray, unit: Double(gizmoWorldScale(at: SIMD3<Float>(center)))) {
+                hit.ringIndex, ray: ray,
+                unit: Double(gizmoWorldScale(at: SIMD3<Float>(center))),
+                eye: cameraEyePosition) {
                 revolveDragTangent = ringTangentOnScreen(hit.handle)
                 circularPatternRingDragActive = true
                 sceneDidChange()
@@ -1093,17 +1084,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return
         }
         if circularPatternCenterDragActive {
-            if let world = gizmoPlacement(at: point, ray: ray) {
-                viewModel.updateCircularPatternCenterDrag(world: world)
-                sceneDidChange()
-                return
-            }
-            if let t = ray.intersect(planePoint: circularPatternCenterOrigin,
-                                     planeNormal: circularPatternCenterNormal) {
-                let moved = circularPatternCenterOrigin + (ray.point(at: t) - circularPatternCenterGrab)
-                viewModel.updateCircularPatternCenterDrag(world: moved)
-                sceneDidChange()
-            }
+            viewModel.updateCircularPatternCenterDrag(ray: ray)
+            sceneDidChange()
             return
         }
         if circularPatternRingDragActive {
