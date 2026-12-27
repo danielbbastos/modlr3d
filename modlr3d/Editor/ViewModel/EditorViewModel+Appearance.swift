@@ -562,9 +562,10 @@ extension EditorViewModel {
         case .pickingImprintSketch(let target):
             handleImprintTap(target: target, ray: ray)
         case .patterning:
-            // Linear: a tap adds or removes a body, empty space applies.
-            // Circular and sketch patterns keep their values in the options.
+            // Linear / Circular: a tap adds or removes a body (or picks center),
+            // empty space applies. Sketch patterns keep their values in the options.
             if patternState?.linear != nil { handleLinearPatternTap(ray: ray) }
+            else if patternState?.circular != nil { handleCircularPatternTap(ray: ray) }
         case .editingMoveStep, .editingMirrorStep:
             break // routed before the mixed pick (`routeTap`)
         case .rotatingAroundAxis:
@@ -613,10 +614,10 @@ extension EditorViewModel {
     }
 
     private func routeDoubleTap(ray: Ray) {
-        // A step open in its tool stays open, and so does Pattern – Linear
-        // with its values: a body or a preview copy does nothing, empty space
-        // fits the view.
-        if bodyStepEdit != nil || isEditingOffsetFaceStep || isLinearPatternOpen {
+        // A step open in its tool stays open, and so does Pattern – Linear /
+        // Circular with its values: a body or a preview copy does nothing,
+        // empty space fits the view.
+        if bodyStepEdit != nil || isEditingOffsetFaceStep || isLinearPatternOpen || isCircularPatternOpen {
             let scene = scene
             if HitTester.pickBody(ray: ray, in: scene) == nil,
                !HitTester.previewIsNearest(ray: ray, in: scene) { cameraControl?.fitScene() }

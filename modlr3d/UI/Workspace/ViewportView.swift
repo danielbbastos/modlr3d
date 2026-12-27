@@ -198,6 +198,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var linearPatternDragActive = false
     /// Unit screen direction of the dragged pattern arrow's axis.
     private var linearPatternDragAxis = CGVector(dx: 0, dy: -1)
+    private var circularPatternRingDragActive = false
+    private var circularPatternCenterDragActive = false
     private var loftArrowDirection = CGVector(dx: 0, dy: -1)
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
@@ -458,6 +460,21 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return hypot(point.x - handle.x, point.y - handle.y) <= Self.pullHandleTouchRadius
     }
 
+    /// The circular pattern Center dot under `point`, if within touch radius.
+    private func hitsCircularPatternCenter(at point: CGPoint) -> Bool {
+        guard let center = CircularPatternGizmoOverlay.centerScreenPoint(viewModel, control: self) else { return false }
+        return hypot(point.x - center.x, point.y - center.y) <= Self.pullHandleTouchRadius * 0.75
+    }
+
+    /// The circular pattern curved ring arrow under `point`, nearest first.
+    private func circularPatternRing(at point: CGPoint) -> (ringIndex: Int?, handle: RevolveHandleState)? {
+        CircularPatternGizmoOverlay.ringScreenPoints(viewModel, control: self)
+            .map { ($0.ringIndex, $0.handle, hypot(point.x - $0.point.x, point.y - $0.point.y)) }
+            .filter { $0.2 <= Self.pullHandleTouchRadius }
+            .min { $0.2 < $1.2 }
+            .map { ($0.0, $0.1) }
+    }
+
     /// The pattern arrow under `point`, nearest first, at the points
     /// `PatternGizmoOverlay` draws them.
     private func linearPatternArrow(at point: CGPoint) -> Int? {
@@ -680,6 +697,29 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             linearPatternDragActive = true
             sceneDidChange()
             return true
+        }
+        // Pattern – Circular: drag the Center dot to move the pivot (snapped to
+        // solid/shape key points, axes, solid surfaces, or the grid plane), or
+        // drag any curved ring arrow to scrub the angle; any other drag orbits.
+        if viewModel.isCircularPatternOpen {
+            if hitsCircularPatternCenter(at: point),
+               viewModel.beginCircularPatternCenterDrag() {
+                circularPatternCenterDragActive = true
+                sceneDidChange()
+                return true
+            }
+            if let hit = circularPatternRing(at: point),
+               let center = viewModel.circularPattern?.center,
+               viewModel.beginCircularPatternRingDrag(
+                hit.ringIndex, ray: ray,
+                unit: Double(gizmoWorldScale(at: SIMD3<Float>(center))),
+                eye: cameraEyePosition) {
+                revolveDragTangent = ringTangentOnScreen(hit.handle)
+                circularPatternRingDragActive = true
+                sceneDidChange()
+                return true
+            }
+            return false
         }
         // Loft: a drag starting on an end's arrow sets its magnitude; any
         // other orbits, and taps go on picking sections.
@@ -1043,6 +1083,18 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if circularPatternCenterDragActive {
+            viewModel.updateCircularPatternCenterDrag(ray: ray)
+            sceneDidChange()
+            return
+        }
+        if circularPatternRingDragActive {
+            let along = Double((point.x - dragStartPoint.x) * revolveDragTangent.dx
+                               + (point.y - dragStartPoint.y) * revolveDragTangent.dy) * worldPerPoint
+            viewModel.updateCircularPatternRingDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if loftMagnitudeDragActive {
             let along = Double((point.x - dragStartPoint.x) * loftArrowDirection.dx
                                + (point.y - dragStartPoint.y) * loftArrowDirection.dy) * worldPerPoint
@@ -1182,6 +1234,18 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if circularPatternCenterDragActive {
+            circularPatternCenterDragActive = false
+            viewModel.endCircularPatternCenterDrag()
+            sceneDidChange()
+            return
+        }
+        if circularPatternRingDragActive {
+            circularPatternRingDragActive = false
+            viewModel.endCircularPatternRingDrag()
+            sceneDidChange()
+            return
+        }
         if loftMagnitudeDragActive {
             loftMagnitudeDragActive = false
             viewModel.endLoftMagnitudeDrag()
@@ -1236,6 +1300,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
            hitsPullArrowScreen(point: point, arrow: arrow) { return true }
         if viewModel.gizmoOrigin != nil, gizmoPart(at: point) != nil { return true }
         if viewModel.isLinearPatternOpen, linearPatternArrow(at: point) != nil { return true }
+        if viewModel.isCircularPatternOpen,
+           hitsCircularPatternCenter(at: point) || circularPatternRing(at: point) != nil { return true }
         return false
     }
 

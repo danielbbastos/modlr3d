@@ -689,7 +689,7 @@ nonisolated extension FeatureGraph {
         }
         // Instance transforms; element 0 is identity (the original / source body,
         // which is NOT re-emitted). Same source as EditorViewModel.patternTransforms.
-        let transforms = PatternKit.transforms(for: spec)
+        let transforms = PatternKit.transforms(for: spec, referencePoint: PatternBuild.worldCenter(of: sources))
 
         var idIndex = 0
         for source in sources {

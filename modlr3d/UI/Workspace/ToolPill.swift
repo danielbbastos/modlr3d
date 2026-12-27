@@ -229,6 +229,16 @@ struct ToolPillContent {
                     content.note = L("Mesh result")
                     content.noteID = "BooleanMeshHint"
                 }
+            } else if let circular = vm.circularPattern {
+                content.title = CircularPatternText.title
+                setStatus(vm.circularPatternStatus)
+                content.description = circular.pickingCenter
+                    ? CircularPatternText.pickCenterInstruction
+                    : CircularPatternText.instruction
+                if vm.currentLinearResult?.meshLost == true {
+                    content.note = L("Mesh result")
+                    content.noteID = "BooleanMeshHint"
+                }
             } else {
                 content.title = vm.patternState?.kind == .circular ? L("Pattern – Circular") : L("Pattern")
                 content.description = L("Set the pattern in the options, then Apply")

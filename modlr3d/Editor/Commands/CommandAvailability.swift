@@ -162,8 +162,8 @@ nonisolated enum CommandAvailability {
                 message: L("Select one or more bodies to pattern, or arm a profile for extrude to pattern its sketch."))
         case "transform.patternCircular":
             return context.canBeginPattern ? nil : CommandBlocker(
-                code: "needs_one_body_selected",
-                message: L("Select exactly one body to pattern (\(selected(context.selectionCount))), or arm a profile for extrude to pattern its sketch."))
+                code: "needs_body_selected",
+                message: L("Select one or more bodies to pattern, or arm a profile for extrude to pattern its sketch."))
 
         case "edit.undo":
             return context.canUndo ? nil : CommandBlocker(code: "nothing_to_undo", message: L("There is nothing to undo."))

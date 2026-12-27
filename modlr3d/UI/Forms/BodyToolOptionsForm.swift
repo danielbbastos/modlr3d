@@ -384,6 +384,8 @@ struct BodyToolOptionsForm: View {
     private var patternOptions: some View {
         if let linear = viewModel.linearPattern {
             linearPatternOptions(linear)
+        } else if let circular = viewModel.circularPattern {
+            circularPatternOptions(circular)
         } else if let state = viewModel.patternState {
             let axisChoices: [EditorViewModel.PatternState.Axis] = {
                 guard state.isSketchPattern else { return [.x, .y, .z] }
@@ -427,6 +429,139 @@ struct BodyToolOptionsForm: View {
                 }
             }
         }
+    }
+
+    // MARK: Pattern – Circular
+
+    private func circularPatternOptions(_ state: CircularPatternState) -> some View {
+        let fillsTargets = state.hasResult && state.pickingTargets && !state.sources.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
+            OptionGroup {
+                VStack(alignment: .leading, spacing: 0) {
+                    OptionRow(L("Bodies")) {
+                        HStack(spacing: 8) {
+                            if state.sources.isEmpty {
+                                Text(L("None")).foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("PatternBodiesEmpty")
+                            }
+                            if state.hasResult {
+                                patternListFill(filling: !fillsTargets, identifier: "PatternBodiesAdd") {
+                                    viewModel.setCircularPatternPickingTargets(false)
+                                }
+                            }
+                        }
+                    }
+                    if !state.sources.isEmpty {
+                        OptionChipList(names: state.sources.map(viewModel.circularPatternBodyName),
+                                       clear: L("Remove body"), identifier: "PatternBodyChip") { index in
+                            guard state.sources.indices.contains(index) else { return }
+                            viewModel.circularPattern?.toggleSource(state.sources[index])
+                        }
+                    }
+                }
+            }
+            OptionResultSection(selected: Self.resultChoice(state.op),
+                                choices: [.newBody, .union, .subtract, .intersect],
+                                identifierPrefix: "PatternResult") { choice in
+                viewModel.setCircularPatternResult(Self.resultOp(choice))
+            }
+            if state.hasResult {
+                OptionGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        OptionRow(Self.targetsTitle(state.op)) {
+                            HStack(spacing: 8) {
+                                if state.targets.isEmpty {
+                                    Text(L("None")).foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("PatternTargetsEmpty")
+                                }
+                                patternListFill(filling: fillsTargets, identifier: "PatternTargetsAdd") {
+                                    viewModel.setCircularPatternPickingTargets(true)
+                                }
+                            }
+                        }
+                        if !state.targets.isEmpty {
+                            OptionChipList(names: state.targets.map(viewModel.circularPatternBodyName),
+                                           clear: L("Remove body"), identifier: "PatternTargetChip") { index in
+                                guard state.targets.indices.contains(index) else { return }
+                                viewModel.removeCircularPatternTarget(state.targets[index])
+                            }
+                        }
+                    }
+                }
+            }
+            OptionGroup {
+                OptionRow(L("Center")) {
+                    HStack(spacing: 8) {
+                        if state.pickingCenter {
+                            Button(L("Done")) { viewModel.setCircularPatternPickingCenter(false) }
+                                .font(.footnote)
+                                .accessibilityIdentifier("CircularPatternPickCenterDone")
+                        } else {
+                            Button(L("Pick")) { viewModel.setCircularPatternPickingCenter(true) }
+                                .font(.footnote)
+                                .accessibilityIdentifier("CircularPatternPickCenter")
+                        }
+                        Button(L("Reset")) { viewModel.resetCircularPatternCenter() }
+                            .font(.footnote)
+                            .accessibilityIdentifier("CircularPatternResetCenter")
+                    }
+                }
+                OptionRow(L("Axis")) { circularAxisMenu(state) }
+                OptionPickerRow(L("Angle Type"), "CircularPatternAngleType", selection: Binding(
+                    get: { viewModel.circularPattern?.angleType ?? .total },
+                    set: { viewModel.setCircularPatternAngleType($0) }),
+                                choices: [.total, .spacing], name: Self.distanceTypeName)
+                OptionRow(L("Angle")) {
+                    OptionStepper(prefix: "CircularPatternAngle", decrease: L("Decrease angle"),
+                                  increase: L("Increase angle"),
+                                  step: { viewModel.stepCircularPatternAngle(up: $0) }) {
+                        ExpressionValueField(placeholder: "°", value: Binding(
+                            get: { viewModel.circularPattern?.angleDegrees ?? 0 },
+                            set: { viewModel.setCircularPatternAngle(max(-360, min(360, $0))) }),
+                                             kind: .plain, clamp: -360...360, width: 72,
+                                             identifier: "CircularPatternAngle")
+                    }
+                }
+                OptionPickerRow(L("Orientation"), "CircularPatternOrientation", selection: Binding(
+                    get: { viewModel.circularPattern?.rotateInstances ?? true },
+                    set: { viewModel.setCircularPatternRotateInstances($0) }),
+                                choices: [true, false], name: { $0 ? L("Rotated") : L("Uniform") })
+                OptionRow(L("Quantity")) {
+                    OptionStepper(prefix: "CircularPatternQuantity", decrease: L("Decrease quantity"),
+                                  increase: L("Increase quantity"),
+                                  step: { viewModel.stepCircularPatternCount(up: $0) }) {
+                        ExpressionValueField(placeholder: L("Quantity"), value: Binding(
+                            get: { Double(viewModel.circularPattern?.count ?? 1) },
+                            set: { viewModel.setCircularPatternCount(PatternKit.quantity($0)) }),
+                                             kind: .plain, clamp: 1...Double(state.maxQuantity), width: 60,
+                                             identifier: "CircularPatternQuantity")
+                    }
+                }
+            }
+        }
+        .disabled(viewModel.isComputingLinearPattern)
+    }
+
+    private func circularAxisMenu(_ state: CircularPatternState) -> some View {
+        let names = ["X", "Y", "Z"]
+        let world = CircularPatternState.matchingWorldAxis(state.axis)
+        let title: String = {
+            if let id = state.constructionAxisID,
+               let axis = viewModel.session.document.axes.first(where: { $0.id == id }) { return axis.name }
+            if let world { return names[world] }
+            return L("Recorded")
+        }()
+        return Menu {
+            ForEach(0..<3, id: \.self) { k in
+                Button(names[k]) { viewModel.setCircularPatternWorldAxis(k) }
+            }
+            ForEach(viewModel.session.document.axes) { axis in
+                Button(axis.name) { viewModel.setCircularPatternConstructionAxis(axis.id) }
+            }
+        } label: {
+            OptionMenuLabel(title: title, symbol: "line.diagonal.arrow")
+        }
+        .accessibilityIdentifier("CircularPatternAxisMenu")
     }
 
     // MARK: Pattern – Linear

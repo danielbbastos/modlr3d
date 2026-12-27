@@ -77,6 +77,9 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
     /// `axis` / `spacing` / `count`. When set, those mirror the first
     /// direction that repeats so they always read sensibly.
     var directions: [PatternDirection]?
+    /// Circular only: whether `totalAngle` is the full sweep (`.total`, default
+    /// when nil) or the step between adjacent copies (`.spacing`).
+    var angleType: PatternDirection.DistanceType?
 
     init(
         kind: Kind = .linear,
@@ -86,7 +89,8 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         spacing: Double = 0,
         totalAngle: Double = 2 * .pi,
         rotateInstances: Bool = true,
-        directions: [PatternDirection]? = nil
+        directions: [PatternDirection]? = nil,
+        angleType: PatternDirection.DistanceType? = nil
     ) {
         self.kind = kind
         self.axis = axis
@@ -96,6 +100,7 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         self.totalAngle = totalAngle
         self.rotateInstances = rotateInstances
         self.directions = nil
+        self.angleType = angleType
         if let directions { setDirections(directions) }
     }
 
@@ -124,8 +129,11 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         }
     }
 
+    /// Circular angle interpretation: `.total` when nil (backward compatible).
+    var circularAngleType: PatternDirection.DistanceType { angleType ?? .total }
+
     private enum CodingKeys: String, CodingKey {
-        case kind, axis, center, count, spacing, totalAngle, rotateInstances, directions
+        case kind, axis, center, count, spacing, totalAngle, rotateInstances, directions, angleType
     }
 
     func encode(to encoder: Encoder) throws {
@@ -138,6 +146,7 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         try c.encode(totalAngle, forKey: .totalAngle)
         try c.encode(rotateInstances, forKey: .rotateInstances)
         try c.encodeIfPresent(directions, forKey: .directions)
+        try c.encodeIfPresent(angleType, forKey: .angleType)
     }
 
     /// Hand-written because a synthesized `init(from:)` ignores property
@@ -153,6 +162,7 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         totalAngle = try c.decode(Double.self, forKey: .totalAngle)
         rotateInstances = try c.decode(Bool.self, forKey: .rotateInstances)
         directions = try c.decodeIfPresent([PatternDirection].self, forKey: .directions)
+        angleType = try c.decodeIfPresent(PatternDirection.DistanceType.self, forKey: .angleType)
     }
 }
 

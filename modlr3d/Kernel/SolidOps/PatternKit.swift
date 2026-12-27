@@ -70,15 +70,18 @@ nonisolated enum PatternKit {
 
     /// Every instance transform for `spec`; element 0 is identity. Linear
     /// varies the first direction fastest, then the second, then the third.
+    /// `referencePoint` is the sources' world bounds centre, used by circular
+    /// Uniform (`rotateInstances: false`) to orbit copies without spinning them.
     /// Silly stored values (count ≤ 0, zero or NaN axis, NaN distance) fall
     /// back to "no step" rather than producing bad placements.
-    static func transforms(for spec: PatternSpec) -> [Transform3D] {
+    static func transforms(for spec: PatternSpec, referencePoint: SIMD3<Double> = .zero) -> [Transform3D] {
         switch spec.kind {
         case .circular:
             let angle = spec.totalAngle.isFinite ? spec.totalAngle : 0
             return circularTransforms(
                 center: finiteOrZero(spec.center), axis: spec.axis, count: clampedCount(spec.count),
-                totalAngle: angle, rotateInstances: spec.rotateInstances)
+                totalAngle: angle, rotateInstances: spec.rotateInstances,
+                referencePoint: finiteOrZero(referencePoint), angleType: spec.circularAngleType)
         case .linear:
             let dirs = Array(spec.linearDirections.prefix(3))
             let counts = gridCounts(dirs)
@@ -252,10 +255,18 @@ nonisolated enum PatternKit {
         v.x.isFinite && v.y.isFinite && v.z.isFinite ? v : .zero
     }
 
-    /// Circular pattern about `axis` through `center` (spec §5.7). If
-    /// `totalAngle` is a full turn the step is `totalAngle / count` so the
-    /// last instance doesn't coincide with the first; otherwise `totalAngle`
-    /// is the first→last center-to-center sweep (`totalAngle / (count - 1)`).
+    /// Largest quantity a circular pattern may take so sources × count stays
+    /// within `maxPatternResult`.
+    static func maxCircularQuantity(bodyCount: Int) -> Int {
+        max(1, maxPatternResult / max(1, bodyCount))
+    }
+
+    /// Circular pattern about `axis` through `center` (spec §5.7). Under
+    /// `.total` (default), if `totalAngle` is a full turn the step is
+    /// `totalAngle / count` so the last instance doesn't coincide with the
+    /// first; otherwise `totalAngle` is the first→last center-to-center sweep
+    /// (`totalAngle / (count - 1)`). Under `.spacing`, `totalAngle` is the
+    /// adjacent-instance angular step directly.
     /// `rotateInstances` (Rotated) spins each copy about the axis; Uniform
     /// keeps orientation, moving `referencePoint` along the circle instead.
     /// The first element is always `.identity`.
@@ -265,10 +276,15 @@ nonisolated enum PatternKit {
         count: Int,
         totalAngle: Double,
         rotateInstances: Bool,
-        referencePoint: SIMD3<Double> = .zero
+        referencePoint: SIMD3<Double> = .zero,
+        angleType: PatternDirection.DistanceType = .total
     ) -> [Transform3D] {
         let n = max(1, count)
-        let step = angularStep(totalAngle: totalAngle, count: n)
+        let step: Double
+        switch angleType {
+        case .total: step = angularStep(totalAngle: totalAngle, count: n)
+        case .spacing: step = n > 1 ? totalAngle : 0
+        }
         let unitAxis = unitOrZero(axis)
         guard simd_length(unitAxis) > 0.5 else {
             return Array(repeating: .identity, count: n)

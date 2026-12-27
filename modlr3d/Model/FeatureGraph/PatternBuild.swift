@@ -100,7 +100,7 @@ nonisolated enum PatternBuild {
         copyTable: ((Body) -> FaceTable?)? = nil,
         isCancelled: () -> Bool = { false }
     ) -> [BooleanCore.Operand]? {
-        let transforms = PatternKit.transforms(for: spec)
+        let transforms = PatternKit.transforms(for: spec, referencePoint: worldCenter(of: sources.map(\.body)))
         let keys = PatternKit.gridKeys(for: spec)
         var out = sources
         var ids = copyIDs.makeIterator()
@@ -360,6 +360,25 @@ nonisolated enum PatternBuild {
             if !touches { return .empty }
         }
         return nil
+    }
+
+    /// Combined world bounds centre of `bodies`, or `.zero` when empty.
+    /// Shared by replay, boolean build and live circular preview so Uniform
+    /// (`rotateInstances: false`) orbits about the exact same reference point.
+    static func worldCenter(of bodies: [Body]) -> SIMD3<Double> {
+        var lo = SIMD3<Double>(repeating: .greatestFiniteMagnitude), hi = -lo
+        for body in bodies {
+            let box = body.render.localAABB
+            for i in 0..<8 {
+                let corner = SIMD3<Double>(Double(i & 1 == 0 ? box.min.x : box.max.x),
+                                           Double(i & 2 == 0 ? box.min.y : box.max.y),
+                                           Double(i & 4 == 0 ? box.min.z : box.max.z))
+                let world = body.transform.applying(to: corner)
+                lo = simd_min(lo, world)
+                hi = simd_max(hi, world)
+            }
+        }
+        return lo.x <= hi.x ? (lo + hi) / 2 : .zero
     }
 
     /// World box from the render mesh's local box, grown past the rounding of

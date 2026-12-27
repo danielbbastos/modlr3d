@@ -1188,8 +1188,8 @@ extension EditorViewModel {
     /// Keep every ghost instance in frame while the pattern bar is up —
     /// param changes can push instances far outside the current view.
     func fitCameraToPatternGhosts() {
-        // Linear never moves the camera by itself.
-        guard case .patterning = mode, let state = patternState, state.linear == nil,
+        // Linear and Circular on bodies never move the camera by themselves.
+        guard case .patterning = mode, let state = patternState, state.linear == nil, state.circular == nil,
               let body = patternSourceBody(state)
         else { return }
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
@@ -1237,20 +1237,10 @@ extension EditorViewModel {
             mode = .patterning
             return
         }
-        if kind == .linear {
-            beginLinearPattern()
-            return
+        switch kind {
+        case .linear: beginLinearPattern()
+        case .circular: beginCircularPattern()
         }
-        guard selection.count == 1, let id = selection.first,
-              session.document.body(with: id) != nil
-        else { return }
-        cancelTool()
-        var state = PatternState()
-        state.kind = kind
-        state.bodyID = id
-        patternState = state
-        mode = .patterning
-        fitCameraToPatternGhosts() // mode wasn't set yet during didSet
     }
 
     func cancelPattern() {
@@ -1317,6 +1307,10 @@ extension EditorViewModel {
         guard case .patterning = mode, let state = patternState else { return }
         if state.linear != nil {
             commitLinearPattern()
+            return
+        }
+        if state.circular != nil {
+            commitCircularPattern()
             return
         }
         guard state.count >= 2 else {

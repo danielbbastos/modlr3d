@@ -660,7 +660,7 @@ final class EditorViewModel {
         let replaceFacePreviewSource: BodyID? =
             replaceFacePreview != nil ? replaceFaceBodyID : nil
         // …and the armed boolean draws its picks itself.
-        let booleanHidden = booleanHiddenBodyIDs.union(linearPatternHiddenBodyIDs)
+        let booleanHidden = booleanHiddenBodyIDs.union(linearPatternHiddenBodyIDs).union(circularPatternHiddenBodyIDs)
 
         // A preview that replaces its source body IS that body mid-edit, so it
         // wears the source's material — without this, a blue part turned the
@@ -674,8 +674,10 @@ final class EditorViewModel {
         // selection tint, so the preview reads as the result.
         let approxNeutralBodyID: BodyID? = approxSource?.source.id
             ?? (blendEditingFeature == nil ? approxBlendSource?.source.id : nil)
-        // Pattern – Linear lights the bodies it copies, not the selection.
-        let highlighted = isLinearPatternOpen ? Set(linearPattern?.sources ?? []) : selection
+        // Pattern – Linear / Circular lights the bodies it copies, not the selection.
+        let highlighted: Set<BodyID> = isLinearPatternOpen
+            ? Set(linearPattern?.sources ?? [])
+            : isCircularPatternOpen ? Set(circularPattern?.sources ?? []) : selection
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -719,9 +721,11 @@ final class EditorViewModel {
             }
             // The body Shell is hollowing shows its hidden edges.
             drawable.showsHiddenEdges = body.id == shellHiddenEdgesID
-            // Pattern – Linear's originals stay visible through overlapping copies.
+            // Pattern – Linear / Circular originals stay visible through overlapping copies.
             drawable.showsThrough = Self.linearPatternShowsThrough(
                 body.id, isOpen: isLinearPatternOpen, sources: linearPattern?.sources)
+                || Self.linearPatternShowsThrough(
+                    body.id, isOpen: isCircularPatternOpen, sources: circularPattern?.sources)
             if let preview = deviationPreview, preview.reference == body.id,
                preview.meshRevision == body.meshRevision, preview.texcoords.count == body.render.positions.count {
                 // The reference wears the deviation colours: its own mesh
@@ -1464,6 +1468,8 @@ final class EditorViewModel {
         if case .patterning = mode, let state = patternState {
             if state.linear != nil {
                 appendLinearPatternGhosts(to: &scene)
+            } else if state.circular != nil {
+                appendCircularPatternGhosts(to: &scene)
             } else if state.bodyID != nil, let body = patternSourceBody(state) {
                 let transforms = patternTransforms(state).dropFirst()
                 for body in [body] + state.extraSources {
@@ -3273,7 +3279,7 @@ final class EditorViewModel {
             var center: SIMD3<Double>
         }
 
-        var isSketchPattern: Bool { bodyID == nil && linear == nil }
+        var isSketchPattern: Bool { bodyID == nil && linear == nil && circular == nil }
 
         /// Linear on bodies: the three-direction tool (`EditorViewModel+LinearPattern`).
         var linear: LinearPatternState?
@@ -3284,6 +3290,17 @@ final class EditorViewModel {
         var linearDrag: LinearPatternDrag?
         /// The badge value being typed.
         var linearEditing: LinearPatternField?
+
+        /// Circular on bodies: the 3-ring pivot tool (`EditorViewModel+CircularPattern`).
+        var circular: CircularPatternState?
+        /// What it opened with, so an unchanged Apply on a step does nothing.
+        var circularOpened: CircularPatternState?
+        /// A reopened step's sources as they were before it.
+        var circularBefore: [BodyID: Body] = [:]
+        var circularRingDrag: CircularPatternRingDrag?
+        var circularCenterDrag = false
+        /// The badge value being typed (angle or quantity).
+        var circularEditing: CircularPatternField?
     }
 
     var patternState: PatternState? {
@@ -3299,14 +3316,13 @@ final class EditorViewModel {
     /// The kind of the open pattern tool, if any.
     var openPatternKind: PatternState.Kind?
 
-    /// True when Pattern – Circular applies: one body selected, or a
+    /// True when Pattern – Circular applies: one or more bodies selected, or a
     /// sketch profile armed in the extrude tool.
     var canBeginPattern: Bool { canBeginPattern(.circular) }
 
-    /// Linear takes one or more bodies, Circular exactly one; either takes
-    /// an armed sketch profile.
+    /// Linear and Circular both take one or more bodies, or an armed sketch profile.
     func canBeginPattern(_ kind: PatternState.Kind) -> Bool {
-        if kind == .linear ? !selection.isEmpty : selection.count == 1 { return true }
+        if !selection.isEmpty { return true }
         // The outline, not `toolContext`: the palette reads this, and must
         // not be rebuilt on every step of an arrow drag (#139).
         if case .extruding = mode, let outline = toolOutline, outline.kind == .extrude, outline.hasSketch {

@@ -52,9 +52,9 @@ extension EditorViewModel {
     }
 
     /// A mouse click acts at once, without waiting to see whether a second
-    /// one follows. Not in a sketch, nor in Pattern – Linear: there the first
-    /// click of a double-click would apply the pattern or change its bodies.
-    var prefersImmediatePointerClick: Bool { !mode.isSketching && !isLinearPatternOpen }
+    /// one follows. Not in a sketch, nor in Pattern – Linear / Circular: there
+    /// the first click of a double-click would apply the pattern or change its bodies.
+    var prefersImmediatePointerClick: Bool { !mode.isSketching && !isLinearPatternOpen && !isCircularPatternOpen }
 
     /// A source as the tool copies it: a reopened step's as before it,
     /// else the document's.
@@ -200,7 +200,7 @@ extension EditorViewModel {
 
     /// Not pickable, so a tap on it never reads as its source, and under an id
     /// of its own, so where the two overlap the original is what shows.
-    private func linearPatternDrawable(_ body: Body, at placement: Transform3D, tint: SIMD4<Float>?) -> BodyDrawable {
+    func linearPatternDrawable(_ body: Body, at placement: Transform3D, tint: SIMD4<Float>?) -> BodyDrawable {
         var drawable = BodyDrawable(
             id: linearGhostID(for: body.id), renderMesh: body.render, edges: body.edges,
             meshRevision: body.meshRevision, modelMatrix: placement.matrixFloat,
@@ -213,7 +213,7 @@ extension EditorViewModel {
         return drawable
     }
 
-    private func linearGhostID(for body: BodyID) -> BodyID {
+    func linearGhostID(for body: BodyID) -> BodyID {
         if let id = linearGhostIDs[body] { return id }
         let id = BodyID()
         linearGhostIDs[body] = id
@@ -516,9 +516,13 @@ extension EditorViewModel {
     /// One undo step: the originals and targets combined into the landed
     /// result, a Union's copies that stand apart from them added, and a
     /// "Pattern" step when every body came from a feature.
-    private func commitLinearPatternResult(_ state: LinearPatternState, landed: LinearPatternLanded, bodies: [Body]) {
+    func commitBodyPatternResult(
+        sources: [BodyID], targets: [BodyID], spec: PatternSpec,
+        result: ((BodyID) -> BodyRef?) -> BooleanIntent?,
+        landed: LinearPatternLanded, bodies: [Body]
+    ) {
         var document = session.document // local: unique names + revisions
-        let used = state.targets + state.sources.filter { !state.targets.contains($0) }
+        let used = targets + sources.filter { !targets.contains($0) }
         let inputs = used.compactMap { document.body(with: $0) }
         guard inputs.count == used.count else { return }
         let results = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
@@ -538,19 +542,19 @@ extension EditorViewModel {
         let ref: (BodyID) -> BodyRef? = { id in
             self.featureNode(owning: id).map { BodyRef(producer: $0.id, bodyID: id) }
         }
-        let sourceRefs = state.sources.compactMap(ref)
-        let result = state.result(ref: ref)
+        let sourceRefs = sources.compactMap(ref)
+        let resolvedResult = result(ref)
         // Closed first: the tool follows the document, and this changes it.
         patternState = nil
         mode = .idle
-        if let first = sourceRefs.first, sourceRefs.count == state.sources.count,
-           let result, result.resolvedTargets.count == state.targets.count {
+        if let first = sourceRefs.first, sourceRefs.count == sources.count,
+           let resolvedResult, resolvedResult.resolvedTargets.count == targets.count {
             let extras = Array(sourceRefs.dropFirst())
             let node = FeatureNode(
                 name: title,
-                kind: .pattern(body: first, spec: state.spec, extraBodies: extras.isEmpty ? nil : extras,
-                               result: result),
-                outputBodyIDs: PatternBuild.outputIDs(sources: state.sources, result: result, copies: landed.copyIDs,
+                kind: .pattern(body: first, spec: spec, extraBodies: extras.isEmpty ? nil : extras,
+                               result: resolvedResult),
+                outputBodyIDs: PatternBuild.outputIDs(sources: sources, result: resolvedResult, copies: landed.copyIDs,
                                                       left: Set(results.keys)))
             commands.append(AppendFeatureCommand(node: node))
         }
@@ -560,6 +564,11 @@ extension EditorViewModel {
         mode = produced.first.map { .selected($0) } ?? .idle
         if landed.meshLost { showNotice(BooleanToolText.meshWarning) }
         session.scheduleSave()
+    }
+
+    private func commitLinearPatternResult(_ state: LinearPatternState, landed: LinearPatternLanded, bodies: [Body]) {
+        commitBodyPatternResult(sources: state.sources, targets: state.targets, spec: state.spec,
+                                result: state.result, landed: landed, bodies: bodies)
     }
 
     /// Apply on a reopened linear step: written into the same step, copies
@@ -681,14 +690,24 @@ extension EditorViewModel {
     }
 
     /// What a result build would read now, or nil when none is wanted (no
-    /// result, values incomplete, an arrow being dragged).
+    /// result, values incomplete, a handle being dragged). Works for both
+    /// Pattern – Linear and Pattern – Circular.
     private func linearPatternResultKey() -> LinearPatternResultKey? {
-        guard isLinearPatternOpen, let state = linearPattern, state.hasResult, state.canApply,
-              patternState?.linearDrag == nil else { return nil }
-        let bodies = (state.sources + state.targets).compactMap(linearPatternBody)
-        guard bodies.count == state.sources.count + state.targets.count else { return nil }
-        return LinearPatternResultKey(op: state.op, sources: state.sources, targets: state.targets,
-                                      spec: state.spec, inputs: bodies.map(BooleanToolInput.init))
+        if isLinearPatternOpen, let state = linearPattern, state.hasResult, state.canApply,
+           patternState?.linearDrag == nil {
+            let bodies = (state.sources + state.targets).compactMap(linearPatternBody)
+            guard bodies.count == state.sources.count + state.targets.count else { return nil }
+            return LinearPatternResultKey(op: state.op, sources: state.sources, targets: state.targets,
+                                          spec: state.spec, inputs: bodies.map(BooleanToolInput.init))
+        }
+        if isCircularPatternOpen, let state = circularPattern, state.hasResult, state.canApply,
+           patternState?.circularRingDrag == nil, patternState?.circularCenterDrag != true {
+            let bodies = (state.sources + state.targets).compactMap(circularPatternBody)
+            guard bodies.count == state.sources.count + state.targets.count else { return nil }
+            return LinearPatternResultKey(op: state.op, sources: state.sources, targets: state.targets,
+                                          spec: state.spec, inputs: bodies.map(BooleanToolInput.init))
+        }
+        return nil
     }
 
     /// Start, or stop, the result build so it matches the tool. Called on
@@ -705,12 +724,24 @@ extension EditorViewModel {
         linearResult = nil
         // An Apply that was waiting was for other values.
         isComputingLinearPattern = false
-        guard let key, let state = linearPattern, let kind = state.op.kernelKind else { return }
-        let sources = state.sources.compactMap(linearPatternBody)
-        let targets = state.targets.compactMap(linearPatternBody)
+        guard let key, let kind = key.op.kernelKind else { return }
+        let sources: [Body]
+        let targets: [Body]
+        let instanceCount: Int
+        if let state = linearPattern {
+            sources = state.sources.compactMap(linearPatternBody)
+            targets = state.targets.compactMap(linearPatternBody)
+            instanceCount = state.instanceCount
+        } else if let state = circularPattern {
+            sources = state.sources.compactMap(circularPatternBody)
+            targets = state.targets.compactMap(circularPatternBody)
+            instanceCount = state.instanceCount
+        } else {
+            return
+        }
         let copyIDs = kind == .union
-            ? (0..<(sources.count * max(0, state.instanceCount - 1))).map { _ in BodyID() } : []
-        let request = PatternBuild.Request(kind: kind, sources: sources, targets: targets, spec: state.spec,
+            ? (0..<(sources.count * max(0, instanceCount - 1))).map { _ in BodyID() } : []
+        let request = PatternBuild.Request(kind: kind, sources: sources, targets: targets, spec: key.spec,
                                            copyIDs: copyIDs)
         let hadBRep = (sources + targets).contains { $0.brep != nil }
         let requestID = linearResultRequestID
