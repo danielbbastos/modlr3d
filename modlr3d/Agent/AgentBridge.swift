@@ -422,6 +422,14 @@ final class AgentBridge {
             if let bad = missingBody([bodyID] + extraIDs + targets, session) { return bad }
             let result = PatternBuild.normalised(
                 BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) }))
+            // Its bodies become the step's own, and a replay can't bring back
+            // one no step made: it would be lost.
+            if result != nil,
+               let loose = ([bodyID] + extraIDs + targets).first(where: { session.producer(of: $0) == nil }) {
+                return .failure(409, "Conflict", error: "body_without_history",
+                                message: "Body \(loose.raw.uuidString) was not made by a feature (an import or a copy), "
+                                    + "so a pattern's boolean can't be recorded on it. Nothing was changed.")
+            }
             // instanceCount includes the original, so each source emits
             // instanceCount-1 NEW bodies.
             let outputs = PatternBuild.outputIDs(
@@ -787,8 +795,7 @@ final class AgentBridge {
     }
 
     private func bodyRef(_ id: BodyID, _ session: DocumentSession) -> BodyRef {
-        let producer = session.document.features.nodes.last { $0.outputBodyIDs.contains(id) }
-        return BodyRef(producer: producer?.id ?? FeatureID(), bodyID: id)
+        BodyRef(producer: session.producer(of: id)?.id ?? FeatureID(), bodyID: id)
     }
 
     private func missingBody(_ ids: [BodyID], _ session: DocumentSession) -> AgentResponse? {

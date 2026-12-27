@@ -267,12 +267,17 @@ extension EditorViewModel {
                                                seeds: Set<BodyID> = []) -> Set<BodyID> {
         guard let index = graph.index(of: id) else { return [] }
         let node = graph.nodes[index]
-        var affected = Set(node.outputBodyIDs).union(seeds)
+        // A pattern's Union can turn out to change any body it reads, listed
+        // in its outputs or not.
+        func changed(by node: FeatureNode) -> Set<BodyID> {
+            Set(node.outputBodyIDs).union(PatternBuild.unionInputs(node.kind) ?? [])
+        }
+        var affected = changed(by: node).union(seeds)
         if let boolean = node.kind.toolBoolean {
             affected.formUnion(boolean.resolvedTargets.map(\.bodyID))
         }
         for later in graph.nodes[(index + 1)...] where !later.suppressed {
-            if !affected.isDisjoint(with: later.consumedBodyIDs) { affected.formUnion(later.outputBodyIDs) }
+            if !affected.isDisjoint(with: later.consumedBodyIDs) { affected.formUnion(changed(by: later)) }
         }
         return affected
     }
@@ -417,9 +422,7 @@ extension EditorViewModel {
             showNotice(L("Only flat faces can be loft sections."))
             return
         }
-        let nodes = session.document.features.nodes
-        let cut = session.document.features.index(of: edit.featureID) ?? nodes.count
-        guard let producer = nodes[..<cut].last(where: { $0.outputBodyIDs.contains(bodyID) }),
+        guard let producer = session.producer(of: bodyID, before: edit.featureID),
               var ref = planarFaceRef(on: source, seedTriangle: hit.triangleIndex,
                                       bodyRef: BodyRef(producer: producer.id, bodyID: bodyID)),
               let input = FeatureGraph.loftSection(of: source, face: planar) else {

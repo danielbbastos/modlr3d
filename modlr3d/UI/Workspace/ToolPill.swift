@@ -221,9 +221,9 @@ struct ToolPillContent {
             }
         case .pattern:
             content.glyph = .system(ToolGlyphs.pattern)
-            if let linear = vm.linearPattern {
+            if vm.linearPattern != nil {
                 content.title = LinearPatternText.title
-                setStatus(vm.linearPatternResultStatus ?? LinearPatternText.status(linear.status))
+                setStatus(vm.linearPatternStatus)
                 content.description = LinearPatternText.instruction
                 if vm.currentLinearResult?.meshLost == true {
                     content.note = L("Mesh result")

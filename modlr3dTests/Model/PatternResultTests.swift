@@ -385,6 +385,12 @@ final class PatternResultTests: XCTestCase {
                                                 newSpec: three, newSources: [source], newResult: union)
         XCTAssertEqual(joined, [source] + copies)
         let onto = BooleanIntent(op: .union, resolvedTargets: cut.resolvedTargets)
+        // What Apply knows it left is all it lists, and the copies still carry on.
+        let applied = PatternBuild.outputIDs(sources: [source], result: onto, copies: copies, left: [target])
+        XCTAssertEqual(applied, [target] + copies)
+        XCTAssertEqual(PatternBuild.editedOutputs(oldSpec: three, oldSources: [source], oldOutputs: applied, oldResult: onto,
+                                                  newSpec: three, newSources: [source], newResult: onto),
+                       [target, source] + copies)
         let four = PatternBuild.editedOutputs(oldSpec: three, oldSources: [source], oldOutputs: joined, oldResult: union,
                                               newSpec: spec(count: 4), newSources: [source], newResult: onto)
         XCTAssertEqual(Array(four.prefix(4)), [target, source] + copies)
@@ -440,6 +446,16 @@ final class PatternResultTests: XCTestCase {
         let replay = evaluate(merged.features.nodes)
         XCTAssertTrue(replay.errors.isEmpty, "\(replay.errors)")
         XCTAssertEqual(replay.bodies.count, 1)
+    }
+
+    /// An earlier edit can change what a Union joins after Apply listed it.
+    func testAUnionAffectsEveryBodyItReads() {
+        let plate = Box(), peg = Box()
+        var step = patternNode(sources: [peg], spec: spec(count: 4), op: .union, targets: [plate])
+        step.outputBodyIDs.removeAll { $0 == plate.body || $0 == peg.body }
+        let graph = FeatureGraph(nodes: [plateNode(plate), pegNode(peg), step])
+        XCTAssertTrue(EditorViewModel.stepAffectedBodies(step.id, in: graph).isSuperset(of: [plate.body, peg.body]))
+        XCTAssertTrue(EditorViewModel.stepAffectedBodies(plate.node, in: graph).contains(peg.body))
     }
 
     func testALaterPatternResultAbsorbsAsABooleanDoes() {

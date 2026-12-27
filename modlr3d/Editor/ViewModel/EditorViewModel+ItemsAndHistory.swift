@@ -878,7 +878,7 @@ extension EditorViewModel {
     /// BodyID owned by several nodes, e.g. a boolean that modifies its target in
     /// place), or nil if `id` is a non-feature body (import / copy / seed).
     func featureNode(owning id: BodyID) -> FeatureNode? {
-        session.document.features.nodes.last { $0.outputBodyIDs.contains(id) }
+        session.producer(of: id)
     }
 
     /// A `ProfileRef` capturing the sketch loop (+ hole loops) so the extrude can
@@ -1302,9 +1302,9 @@ extension EditorViewModel {
             case .variables:
                 if DocumentSession.formulas(of: node.kind).isEmpty { return false }
             case .isolatedItems:
-                if let isolated = isolatedBodyIDs, isolated.isDisjoint(with: node.outputBodyIDs) { return false }
+                if let isolated = isolatedBodyIDs, isolated.isDisjoint(with: session.bodyIDs(madeBy: node)) { return false }
             case .relatedToSelection:
-                if selection.isDisjoint(with: node.outputBodyIDs) { return false }
+                if selection.isDisjoint(with: session.bodyIDs(madeBy: node)) { return false }
             }
         }
         return true
@@ -1397,7 +1397,7 @@ extension EditorViewModel {
     /// Select the bodies a feature owns, reusing the normal body-selection state.
     func selectFeature(_ id: FeatureID) {
         guard let node = session.document.features.node(id) else { return }
-        let ids = node.outputBodyIDs.filter { session.document.body(with: $0) != nil }
+        let ids = session.bodyIDs(madeBy: node).filter { session.document.body(with: $0) != nil }
         guard !ids.isEmpty else { return }
         cancelTool()
         selection = Set(ids)
@@ -1413,7 +1413,7 @@ extension EditorViewModel {
         var commands: [DocumentCommand] = [
             RenameFeatureCommand(featureID: id, before: node.name, after: newName)
         ]
-        for bodyID in node.outputBodyIDs {
+        for bodyID in session.bodyIDs(madeBy: node) {
             guard let name = session.document.body(with: bodyID)?.name
                 ?? session.document.removedBodyNames[bodyID] else { continue }
             commands.append(RenameItemCommand(item: .body(bodyID), before: name, after: newName))
@@ -1461,7 +1461,7 @@ extension EditorViewModel {
         var lo = SIMD3<Float>(repeating: .infinity)
         var hi = -lo
         var found = false
-        for bodyID in node.outputBodyIDs {
+        for bodyID in session.bodyIDs(madeBy: node) {
             guard let body = session.document.body(with: bodyID) else { continue }
             let bounds = Self.worldBounds(of: body)
             lo = simd_min(lo, SIMD3(Float(bounds.min.x), Float(bounds.min.y), Float(bounds.min.z)))

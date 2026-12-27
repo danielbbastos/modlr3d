@@ -542,7 +542,8 @@ extension EditorViewModel {
                 name: title,
                 kind: .pattern(body: first, spec: state.spec, extraBodies: extras.isEmpty ? nil : extras,
                                result: result),
-                outputBodyIDs: PatternBuild.outputIDs(sources: state.sources, result: result, copies: landed.copyIDs))
+                outputBodyIDs: PatternBuild.outputIDs(sources: state.sources, result: result, copies: landed.copyIDs,
+                                                      left: Set(results.keys)))
             commands.append(AppendFeatureCommand(node: node))
         }
         session.perform(CompositeCommand(title: title, commands: commands))
@@ -651,10 +652,19 @@ extension EditorViewModel {
     var linearPatternResultStatus: BodyToolText.Status? {
         guard let state = linearPattern, state.hasResult, state.canApply else { return nil }
         guard let landed = currentLinearResult else {
-            return state.op == .union ? BodyToolText.Status(text: L("Computing…"), isFailure: false) : nil
+            return state.op == .union && linearResultToken != nil
+                ? BodyToolText.Status(text: L("Computing…"), isFailure: false) : nil
         }
         if let failure = landed.failure { return BodyToolText.Status(text: failure, isFailure: true) }
         return LinearPatternText.status(.ready(bodies: (landed.bodies?.count ?? 0) + landed.kept.count))
+    }
+
+    /// The pill's status. Nothing for a Union no build is counting, as while an
+    /// arrow is dragged.
+    var linearPatternStatus: BodyToolText.Status? {
+        guard let state = linearPattern else { return nil }
+        if let status = linearPatternResultStatus { return status }
+        return state.op == .union && state.canApply ? nil : LinearPatternText.status(state.status)
     }
 
     /// The Computing card's Cancel: stop waiting, keep the tool.

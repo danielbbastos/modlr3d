@@ -37,8 +37,24 @@ nonisolated enum ToolOptionsWindowLayout {
         let room = area.height - 2 * margin
         let chrome = headerHeight + gripHeight
         let most = max(80, room - chrome)
-        let cap = chosen.map { max(minContent, $0) } ?? max(room * openShare, smallestCap) - chrome
-        return min(content, cap, most)
+        return min(content, cap(area: area, chosen: chosen), most)
+    }
+
+    private static func cap(area: CGSize, chosen: CGFloat?) -> CGFloat {
+        chosen.map { max(minContent, $0) }
+            ?? max((area.height - 2 * margin) * openShare, smallestCap) - headerHeight - gripHeight
+    }
+
+    /// Whether there is anything to resize: all of a short tool always shows.
+    static func canResize(content: CGFloat) -> Bool { content > minContent }
+
+    /// The chosen height after a drag to `wanted`, from the `chosen` it began
+    /// with. Every tool keeps it, so a tool shown whole only ever raises it:
+    /// its own small height is not a limit asked for on the longer ones.
+    static func resized(to wanted: CGFloat, of content: CGFloat, area: CGSize, room: CGFloat,
+                        chosen: CGFloat?) -> CGFloat? {
+        let height = max(minContent, min(wanted, room))
+        return height >= content && height <= cap(area: area, chosen: chosen) ? chosen : height
     }
 
     /// Between the options button and the window that opens beside it.
@@ -102,8 +118,8 @@ struct ToolOptionsWindow: View {
 
     @GestureState private var drag: CGSize = .zero
     @State private var contentHeight: CGFloat = 0
-    /// The content's height when a resize began.
-    @State private var resizeStart: CGFloat?
+    /// The content's height, and the chosen one, when a resize began.
+    @State private var resizeStart: (height: CGFloat, chosen: CGFloat?)?
     @GestureState private var resizing = false
 
     private static let space = "ToolOptionsArea"
@@ -126,14 +142,14 @@ struct ToolOptionsWindow: View {
                     CGPoint(x: rest.x + drag.width, y: rest.y + drag.height), size: size, area: area)
                 card(contentHeight: height, resize: { moved in
                     // Its top stays where it is while the bottom follows.
-                    let start = resizeStart ?? height
+                    let start = resizeStart ?? (height, viewModel.toolOptionsHeight)
                     if resizeStart == nil {
                         resizeStart = start
                         viewModel.toolOptionsPlace = origin
                     }
                     let room = area.height - ToolOptionsWindowLayout.margin - origin.y - chrome
-                    viewModel.toolOptionsHeight = max(ToolOptionsWindowLayout.minContent,
-                                                      min(start + moved, room, contentHeight))
+                    viewModel.toolOptionsHeight = ToolOptionsWindowLayout.resized(
+                        to: start.height + moved, of: contentHeight, area: area, room: room, chosen: start.chosen)
                 })
                     .frame(width: size.width)
                     // Unseen until measured, so it never jumps into place.
@@ -187,11 +203,11 @@ struct ToolOptionsWindow: View {
 
     /// The bottom edge: drag it to make the window taller or shorter.
     private func grip(_ resize: @escaping (CGFloat) -> Void) -> some View {
-        Capsule()
+        let canResize = ToolOptionsWindowLayout.canResize(content: contentHeight)
+        return Capsule()
             .fill(Color.secondary.opacity(0.5))
             .frame(width: 36, height: 4)
-            // Nothing to resize when all of a short tool shows.
-            .opacity(contentHeight > ToolOptionsWindowLayout.minContent ? 1 : 0)
+            .opacity(canResize ? 1 : 0)
             .frame(maxWidth: .infinity)
             .frame(height: ToolOptionsWindowLayout.gripHeight)
             .contentShape(Rectangle())
@@ -207,6 +223,8 @@ struct ToolOptionsWindow: View {
                 resizeStart = nil
             }
             .accessibilityIdentifier("ToolOptionsResize")
+            .accessibilityHidden(!canResize)
+            .allowsHitTesting(canResize)
     }
 
     private var header: some View {

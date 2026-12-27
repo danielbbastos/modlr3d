@@ -66,6 +66,23 @@ final class ToolOptionsWindowTests: XCTestCase {
         XCTAssertEqual(height(900, CGSize(width: 800, height: 200)), 200 - 16 - chrome)
     }
 
+    /// The dragged height is every tool's, so a short tool must not shrink the
+    /// longer ones.
+    func testResizingAShortToolLeavesLongOnesAlone() {
+        func resized(_ wanted: CGFloat, of content: CGFloat, room: CGFloat = 676, chosen: CGFloat? = nil) -> CGFloat? {
+            ToolOptionsWindowLayout.resized(to: wanted, of: content, area: area, room: room, chosen: chosen)
+        }
+        XCTAssertFalse(ToolOptionsWindowLayout.canResize(content: 120))
+        XCTAssertTrue(ToolOptionsWindowLayout.canResize(content: 121))
+        XCTAssertNil(resized(260, of: 200), "all of it shows already")
+        XCTAssertEqual(resized(260, of: 200, chosen: 500), 500)
+        XCTAssertEqual(resized(150, of: 200), 150, "made shorter on purpose")
+        XCTAssertEqual(resized(600, of: 500), 600, "taller than a tool opens")
+        XCTAssertEqual(resized(300, of: 900), 300)
+        XCTAssertEqual(resized(900, of: 2000), 676, "never past the area")
+        XCTAssertEqual(resized(10, of: 900), ToolOptionsWindowLayout.minContent)
+    }
+
     func testNarrowsToAPhone() {
         XCTAssertEqual(ToolOptionsWindowLayout.width(in: area), 380)
         XCTAssertEqual(ToolOptionsWindowLayout.width(in: CGSize(width: 375, height: 700)), 359)

@@ -21,12 +21,23 @@ nonisolated enum PatternBuild {
     /// `operands` makes them). New Body has the copies; Subtract and Intersect
     /// their targets. A Union can leave several bodies, each wearing the id of
     /// its first body in the order targets, originals, copies, so every one of
-    /// those is listed and what a replay leaves never needs a new id.
-    static func outputIDs(sources: [BodyID], result: BooleanIntent?, copies: [BodyID]) -> [BodyID] {
+    /// those is listed and what a replay leaves never needs a new id. `left` is
+    /// what the Union is known to have made: other targets and originals then
+    /// stay off the list.
+    static func outputIDs(sources: [BodyID], result: BooleanIntent?, copies: [BodyID],
+                          left: Set<BodyID>? = nil) -> [BodyID] {
         guard let result = normalised(result) else { return copies }
         let targets = result.resolvedTargets.map(\.bodyID)
         guard result.op == .union else { return targets }
-        return targets + sources.filter { !targets.contains($0) } + copies
+        let own = targets + sources.filter { !targets.contains($0) }
+        return own.filter { left?.contains($0) ?? true } + copies
+    }
+
+    /// The targets and originals of a Union step, nil for any other step. What
+    /// its `outputBodyIDs` lists besides these is its copies.
+    static func unionInputs(_ kind: FeatureKind) -> Set<BodyID>? {
+        guard case let .pattern(body, _, extras, result?) = kind, result.op == .union else { return nil }
+        return Set(([body] + (extras ?? []) + result.resolvedTargets).map(\.bodyID))
     }
 
     /// A pattern step's output ids after an edit. A copy that is still there
@@ -45,8 +56,8 @@ nonisolated enum PatternBuild {
         switch normalised(oldResult)?.op {
         case nil: oldCopies = oldOutputs
         case .union?:
-            let own = outputIDs(sources: oldSources, result: oldResult, copies: []).count
-            oldCopies = Array(oldOutputs.dropFirst(own))
+            let own = outputIDs(sources: oldSources, result: oldResult, copies: [])
+            oldCopies = oldOutputs.filter { !own.contains($0) }
         default: oldCopies = []
         }
         return outputIDs(sources: newSources, result: newResult, copies: PatternKit.remappedOutputIDs(

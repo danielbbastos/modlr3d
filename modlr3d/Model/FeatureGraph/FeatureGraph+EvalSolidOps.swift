@@ -753,9 +753,10 @@ nonisolated extension FeatureGraph {
             return
         }
         let naming = state.naming
+        let used = Set((sources + targets).map(\.id))
         guard let instances = PatternBuild.operands(
             sources: sources.map(operand), spec: spec, operation: node.id,
-            copyIDs: kind == .union ? Array(node.outputBodyIDs.dropFirst(targets.count + sources.count)) : [],
+            copyIDs: kind == .union ? node.outputBodyIDs.filter { !used.contains($0) } : [],
             copyTable: { naming.faceTable(for: $0, createdBy: node.id, scheme: .generic) })
         else { return }
         let targetOperands = targets.map(operand)
@@ -765,7 +766,6 @@ nonisolated extension FeatureGraph {
         case let .failure(failure):
             state.errors[node.id] = failure.featureError ?? .emptyGeometry
         case let .success(built):
-            let used = Set((sources + targets).map(\.id))
             let resultIDs = Set(built.results.map(\.output.body.id))
             // Never mint ids in eval: a copy left on its own has to have one.
             guard resultIDs.isSubset(of: used.union(node.outputBodyIDs)) else {

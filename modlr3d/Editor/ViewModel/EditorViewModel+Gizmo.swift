@@ -831,7 +831,7 @@ extension EditorViewModel {
         var directAfter: [BodyID: Transform3D] = [:]
         for (id, new) in after {
             guard let old = before[id], old != new else { continue }
-            let producer = session.document.features.nodes.last { $0.outputBodyIDs.contains(id) }
+            let producer = session.producer(of: id)
             if let producer, new.scale > 1e-12, old.scale > 1e-12 {
                 session.preview { document in
                     if let index = document.bodyIndex(of: id) {

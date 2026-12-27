@@ -715,6 +715,112 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertEqual(Set(vm.session.document.bodies.map(\.id)), [plate, peg])
     }
 
+    /// The plate and peg joined by a Union that never reaches the box `far`.
+    private func unionPastAFarBox() throws -> (vm: EditorViewModel, plate: BodyID, peg: BodyID, far: BodyID, step: FeatureNode) {
+        let vm = try makeViewModel()
+        func box(_ x: Double, _ size: SIMD3<Double>) -> FeatureNode {
+            var placement = Transform3D.identity
+            placement.translation = SIMD3(x, 0, 0)
+            return FeatureNode(name: "Box", kind: .primitive(
+                spec: .box(width: size.x, depth: size.z, height: size.y), placement: placement), outputBodyIDs: [BodyID()])
+        }
+        // At the origin, so it is still a primitive that can be resized.
+        let far = box(0, SIMD3(5, 5, 5))
+        let plate = box(200, SIMD3(100, 10, 40)), peg = box(170, SIMD3(4, 40, 4))
+        record(vm, [far, plate, peg])
+        let ids = [far, plate, peg].map { $0.outputBodyIDs[0] }
+        vm.selection = [ids[2]]
+        vm.beginLinearPattern()
+        vm.setLinearPatternDistance(0, 20)
+        vm.setLinearPatternResult(.union)
+        for id in ids.prefix(2) where vm.linearPattern?.targets.contains(id) == false { vm.linearPattern?.targets.append(id) }
+        XCTAssertEqual(vm.linearPattern.map { Set($0.targets) }, Set(ids.prefix(2)))
+        waitUntil("result") { vm.currentLinearResult?.bodies != nil }
+        vm.applyBodyTool()
+        return (vm, ids[1], ids[2], ids[0], try XCTUnwrap(vm.session.document.features.nodes.last))
+    }
+
+    /// Fresh from Apply and again once a replay has run: the step owns what it
+    /// joined, not the body it left alone nor the ones it used up.
+    func testAUnionOwnsOnlyTheBodiesItMade() throws {
+        for replayed in [false, true] {
+            let f = try unionPastAFarBox()
+            let vm = f.vm, document = { vm.session.document }
+            if replayed {
+                vm.session.rebuildFrom(f.step.id)
+                settle(vm)
+                XCTAssertNotNil(vm.session.evalCache.entries[f.step.id])
+            }
+            let farName = document().body(with: f.far)?.name, pegName = document().removedBodyNames[f.peg]
+            XCTAssertNotNil(pegName)
+            XCTAssertEqual(vm.featureNode(owning: f.plate)?.id, f.step.id)
+            XCTAssertEqual(vm.featureNode(owning: f.far)?.name, "Box")
+            vm.selectFeature(f.step.id)
+            XCTAssertEqual(vm.selection, [f.plate])
+            vm.renameFeature(f.step.id, to: "Ribs")
+            XCTAssertEqual(document().body(with: f.plate)?.name, "Ribs")
+            XCTAssertEqual(document().body(with: f.far)?.name, farName)
+            XCTAssertEqual(document().removedBodyNames[f.peg], pegName)
+
+            // Resizing the box it left alone edits the box's own step.
+            let count = nodes(vm)
+            vm.commitPrimitiveSpec(.box(width: 9, depth: 5, height: 5), for: f.far)
+            XCTAssertEqual(nodes(vm), count)
+            XCTAssertEqual(document().body(with: f.far)?.primitive, .box(width: 9, depth: 5, height: 5))
+
+            // Skipped, it made nothing.
+            vm.setFeatureSuppressed(f.step.id, true)
+            settle(vm)
+            XCTAssertEqual(vm.featureNode(owning: f.plate)?.name, "Box")
+            XCTAssertEqual(vm.featureNode(owning: f.peg)?.name, "Box")
+        }
+    }
+
+    func testAUnionIsNotCountedWhileAnArrowIsDragged() throws {
+        let (vm, _, _) = try pegOnPlate()
+        vm.setLinearPatternResult(.union)
+        XCTAssertEqual(vm.linearPatternStatus?.text, "Computing…")
+        waitUntil("result") { vm.currentLinearResult?.bodies != nil }
+        let landed = vm.linearPatternStatus
+        XCTAssertEqual(landed, LinearPatternText.status(.ready(bodies: 1)))
+        XCTAssertTrue(vm.beginLinearPatternDrag(0, ray: Ray(origin: SIMD3(0, 0, 300), direction: SIMD3(0, 0, -1)), unit: 1))
+        XCTAssertNil(vm.linearResultToken)
+        XCTAssertNil(vm.linearPatternStatus, "nothing is computing, and the count is not known")
+        vm.endLinearPatternDrag()
+        waitUntil("again") { vm.currentLinearResult?.bodies != nil }
+        XCTAssertEqual(vm.linearPatternStatus, landed)
+        vm.cancelBodyTool()
+    }
+
+    /// The assistant's pattern: a replay can't bring an import back, so it is
+    /// refused before anything is recorded.
+    func testTheAssistantCannotUseUpAnImportedBody() async throws {
+        let vm = try makeViewModel()
+        let made = box(0, size: 10)
+        await vm.session.recordAndRebuild([made.node], title: "Box").landed()
+        var loose = try XCTUnwrap(vm.session.document.body(with: made.body))
+        loose = Body(id: BodyID(), name: "Imported", transform: loose.transform, primitive: nil,
+                     render: loose.render, revision: 99)
+        vm.session.perform(AddBodyCommand(body: loose, title: "Import"))
+        AgentBridge.shared.register(vm, documentName: "Imported")
+        defer { AgentBridge.shared.unregister(vm) }
+        let spec = PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 2, spacing: 5)
+        let count = nodes(vm), undo = undos(vm)
+        for op in [AgentExecOp.pattern(body: loose.id, spec: spec, boolean: .union),
+                   .pattern(body: made.body, spec: spec, boolean: .subtract, targets: [loose.id])] {
+            let response = await AgentBridge.shared.handle(.exec(op))
+            XCTAssertEqual(response.status, 409)
+            XCTAssertTrue(String(decoding: response.body, as: UTF8.self).contains("body_without_history"))
+            XCTAssertNotNil(vm.session.document.body(with: loose.id))
+            XCTAssertEqual(nodes(vm), count); XCTAssertEqual(undos(vm), undo)
+        }
+        let response = await AgentBridge.shared.handle(
+            .exec(.pattern(body: made.body, spec: spec, boolean: .union)))
+        XCTAssertEqual(response.status, 200)
+        XCTAssertEqual(nodes(vm), count + 1)
+        XCTAssertEqual(MeasureKit.volume(of: try XCTUnwrap(vm.session.document.body(with: made.body))), 1500, accuracy: 1)
+    }
+
     /// The original keeps its look whatever the result, and a tap can make it
     /// what the copies cut.
     func testTheOriginalStaysSolidAndCanBeCutByItsCopies() throws {
