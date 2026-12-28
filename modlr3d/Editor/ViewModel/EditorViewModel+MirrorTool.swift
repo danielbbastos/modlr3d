@@ -180,6 +180,7 @@ extension EditorViewModel {
             if let shapeHit {
                 state.bodies = []
                 state.planeTargetID = nil
+                state.failureMessage = nil
                 state.sketchTarget = .init(sketchID: shapeHit.sketchID, entityIDs: shapeHit.profile.sourceEntityIDs)
                 state.pickMode = .plane
                 armedMirrorTool = state
@@ -213,6 +214,7 @@ extension EditorViewModel {
 
     func rebuildMirrorToolPreview() {
         mirrorPreviewEntries.removeAll()
+        armedMirrorTool?.failureMessage = nil
         guard let state = armedMirrorTool, let plane = state.mirrorPlane else { return }
         guard !state.bodies.isEmpty else { return }
 
