@@ -1103,6 +1103,21 @@ extension EditorViewModel {
             commitFaceMove(worldDelta: delta)
             return
         }
+        // Selected construction plane: exact move along the arrow's axis.
+        if selection.isEmpty, !hasModelSketchSelection, let plane = selectedPlane {
+            var after = plane
+            after.plane.origin += axis * distance
+            if copyOnDrag {
+                let clone = ConstructionPlane(plane: after.plane, size: plane.size)
+                session.perform(AddConstructionPlaneCommand(plane: clone, title: L("Copy")))
+                selectedPlaneID = clone.id
+            } else {
+                session.perform(UpdateConstructionPlaneCommand(
+                    title: L("Move"), id: plane.id, before: plane, after: after))
+            }
+            session.save()
+            return
+        }
         // Sketch entities selected in model mode (QA-24): the typed distance
         // moves them along the arrow, the way the native probe did.
         if selection.isEmpty, let origin = gizmoOrigin {

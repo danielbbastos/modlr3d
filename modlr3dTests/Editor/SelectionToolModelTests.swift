@@ -506,6 +506,14 @@ final class SelectionToolModelTests: XCTestCase {
         vm.undo()
         XCTAssertEqual(vm.session.document.planes.first?.plane.origin.y ?? 0, 5, accuracy: 1e-6)
 
+        // Typed axis move + undo
+        vm.selectItemPlane(plane.id)
+        vm.beginAxisDistanceEntry(.yAxis)
+        vm.commitAxisMove(distance: 4)
+        XCTAssertEqual(vm.session.document.planes.first?.plane.origin.y ?? 0, 9, accuracy: 1e-6)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.planes.first?.plane.origin.y ?? 0, 5, accuracy: 1e-6)
+
         // Gizmo rotate + undo
         vm.selectItemPlane(plane.id)
         vm.beginMove()
