@@ -524,6 +524,16 @@ extension EditorViewModel {
                 case .failure(let message):
                     self.reportFailure(message)
                 case .success(let entries):
+                    guard self.scaleTool != nil else { return }
+                    for entry in entries {
+                        guard let current = self.session.document.body(with: entry.source.id),
+                              current.meshRevision == entry.source.meshRevision,
+                              current.transform == entry.source.transform
+                        else {
+                            self.reportFailure(L("The selected body changed while scaling. Please try again."))
+                            return
+                        }
+                    }
                     var document = self.session.document
                     var commands: [DocumentCommand] = []
                     var resultIDs: Set<BodyID> = []
