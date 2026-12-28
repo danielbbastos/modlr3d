@@ -161,7 +161,7 @@ extension EditorViewModel {
         case .fillet, .chamfer: return L("Edit Edges")
         case .shell, .deleteFace: return L("Edit Faces")
         case .boolean: return L("Edit Tool")
-        case .mirror, .pattern, .transform: return L("Edit Body")
+        case .mirror, .pattern, .transform, .scale: return L("Edit Body")
         case .pushPull, .moveFace, .scaleFace, .rotateFace: return L("Edit Face")
         case .extrude, .draftExtrude, .revolve, .sweep: return L("Edit Profile")
         case .loft: return L("Edit Sections")
@@ -178,7 +178,7 @@ extension EditorViewModel {
         case .shell: return beginShellEdit(id)
         case .deleteFace: return beginDeleteFaceEdit(id)
         case .boolean: return beginBooleanEdit(id)
-        case .mirror, .pattern, .transform: return beginFeatureBodyEdit(id)
+        case .mirror, .pattern, .transform, .scale: return beginFeatureBodyEdit(id)
         case .pushPull, .moveFace, .scaleFace, .rotateFace: return beginFeatureFaceEdit(id)
         case .extrude, .draftExtrude, .revolve, .sweep, .loft: return beginFeatureProfileEdit(id)
         default: return false

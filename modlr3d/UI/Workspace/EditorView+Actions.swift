@@ -859,6 +859,8 @@ extension EditorView {
                 SplinePointBadgeOverlay(viewModel: viewModel)
                 // The armed Subtract / Intersect's set badges.
                 BooleanBadgeOverlay(viewModel: viewModel)
+                // The armed Mirror tool's target & plane badges.
+                MirrorBadgeOverlay(viewModel: viewModel)
             }
             .overlay {
                 // Pending measurements remain below opaque numeric editors.
@@ -907,6 +909,7 @@ extension EditorView {
                     PlaneAngleOverlay(viewModel: viewModel)
                     LoftGizmoOverlay(viewModel: viewModel)
                     PatternGizmoOverlay(viewModel: viewModel)
+                    ScaleGizmoOverlay(viewModel: viewModel)
                     CircularPatternGizmoOverlay(viewModel: viewModel)
                     PathPatternGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)

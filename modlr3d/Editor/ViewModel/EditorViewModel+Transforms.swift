@@ -349,14 +349,11 @@ extension EditorViewModel {
         guard !selection.isEmpty || selectedPlane != nil else { return }
         cancelTransientPicks()
         axisEntryPart = nil
-        scalePendingFactor = 1
-        scaleCopyOnCommit = false
-        scaleEntryActive = true
+        openScaleTool()
     }
 
     func cancelScaleEntry() {
-        scaleEntryActive = false
-        scaleCopyOnCommit = false
+        closeScaleTool()
     }
 
     /// Multiply each selected body's uniform scale by `factor`, or scale the
@@ -967,6 +964,14 @@ extension EditorViewModel {
         cancelFeatureFacePick()
         cancelFeatureProfilePick()
         cancelSectionPlanePick()
+        if armedMirrorTool != nil {
+            armedMirrorTool = nil
+            mirrorPreviewGeneration &+= 1
+            mirrorPreviewEntries.removeAll()
+            mirrorTargets = []
+            mirrorSketchTarget = nil
+            mirrorPlaneTargetID = nil
+        }
         cancelImagePlanePick()
         resetBlendState()
         resetShellState()
@@ -1102,26 +1107,13 @@ extension EditorViewModel {
     /// Mirror ▸ Pick a Face or Plane…: show the plane tiles; the next tap on
     /// a tile, a construction plane or a planar face is the mirror plane.
     func beginMirrorPlanePick() {
-        // Read the sketch or plane target BEFORE cancelTool clears the selection.
-        let sketchTarget = selection.isEmpty ? modelSketchMirrorTarget : nil
-        let planeTarget = (selection.isEmpty && sketchTarget == nil) ? selectedPlane?.id : nil
-        guard !selection.isEmpty || sketchTarget != nil || planeTarget != nil else { return }
-        cancelTransientPicks()
-        cancelTool()
-        mirrorTargets = selection
-        mirrorSketchTarget = sketchTarget
-        mirrorPlaneTargetID = planeTarget
-        mode = .pickingMirrorPlane
+        openMirrorTool(preferPlanePick: true)
     }
 
     /// The Mirror button: with bodies or sketch shapes selected, straight to
     /// the plane pick; with nothing selected, first ask what to mirror.
     func beginMirror() {
-        if canMirrorFromModelView {
-            beginMirrorPlanePick()
-        } else {
-            beginMirrorSourcePick()
-        }
+        openMirrorTool(preferPlanePick: false)
     }
 
     /// Step one of a Mirror started with nothing selected.
@@ -1129,21 +1121,21 @@ extension EditorViewModel {
         cancelTransientPicks()
         cancelTool()
         selection = []
-        mirrorTargets = []
-        mirrorSketchTarget = nil
-        mode = .pickingMirrorSource
+        openMirrorTool(preferPlanePick: false)
     }
 
     func cancelMirrorSourcePick() {
         guard case .pickingMirrorSource = mode else { return }
-        mode = .idle
+        cancelMirrorTool()
     }
 
-    /// Tap routing while Mirror asks what to mirror: the smallest thing
-    /// under the tap. A sketch shape drawn on a body's face lies at the
-    /// face's depth, so it wins any near-tie with the body — otherwise the
-    /// body would always take it. A miss keeps the pick armed.
+    /// Tap routing while Mirror asks what to mirror: delegates to the modern
+    /// interactive Mirror tool when armed.
     func handleMirrorSourcePick(ray: Ray) {
+        if armedMirrorTool != nil {
+            handleMirrorToolTap(ray: ray)
+            return
+        }
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
         let shapeHit = profileHit(ray: ray).flatMap { $0.profile.sourceEntityIDs.isEmpty ? nil : $0 }
         let shapeWins: Bool = {
@@ -1176,18 +1168,16 @@ extension EditorViewModel {
 
     func cancelMirrorPlanePick() {
         guard case .pickingMirrorPlane = mode else { return }
-        let restorePlaneID = mirrorPlaneTargetID
-        selection = mirrorTargets
-        mirrorTargets = []
-        mirrorSketchTarget = nil
-        mirrorPlaneTargetID = nil
-        updateModeForSelection()
-        if selection.isEmpty, let restorePlaneID { selectedPlaneID = restorePlaneID }
+        cancelMirrorTool()
     }
 
-    /// Tap routing while Mirror waits for its plane: a world or construction
-    /// plane tile, or a planar face — the same picks as Section View.
+    /// Tap routing while Mirror waits for its plane: delegates to the modern
+    /// interactive Mirror tool when armed.
     func handleMirrorPlanePick(ray: Ray) {
+        if armedMirrorTool != nil {
+            handleMirrorToolTap(ray: ray)
+            return
+        }
         let tiles = worldPlaneTiles + constructionPlaneTiles
         let tileHit = PlanePicking.pick(ray: ray, tiles: tiles)
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)

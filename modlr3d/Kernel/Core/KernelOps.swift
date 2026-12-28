@@ -233,6 +233,41 @@ nonisolated enum KernelOps {
         return Euclid.Mesh(polygons).makeWatertight()
     }
 
+    // MARK: - Scale
+
+    /// Non-uniformly scale a mesh about `pivot` by per-axis `factors`.
+    static func scale(
+        mesh: Euclid.Mesh,
+        about pivot: SIMD3<Double>,
+        factors: SIMD3<Double>
+    ) -> Euclid.Mesh {
+        guard factors.x > 1e-6, factors.y > 1e-6, factors.z > 1e-6 else { return Euclid.Mesh([]) }
+        let inv = SIMD3(1.0 / factors.x, 1.0 / factors.y, 1.0 / factors.z)
+        func scalePoint(_ v: Vector) -> Vector {
+            let p = SIMD3(v.x, v.y, v.z)
+            let s = pivot + (p - pivot) * factors
+            return Vector(s.x, s.y, s.z)
+        }
+        func scaleNormal(_ v: Vector) -> Vector {
+            let n = SIMD3(v.x, v.y, v.z) * inv
+            let len = simd_length(n)
+            guard len > 1e-12 else { return v }
+            let u = n / len
+            return Vector(u.x, u.y, u.z)
+        }
+        var polygons = [Euclid.Polygon]()
+        polygons.reserveCapacity(mesh.polygons.count)
+        for polygon in mesh.polygons {
+            let vertices = polygon.vertices.map { vertex in
+                Euclid.Vertex(scalePoint(vertex.position), scaleNormal(vertex.normal))
+            }
+            if let scaled = Euclid.Polygon(vertices) {
+                polygons.append(scaled)
+            }
+        }
+        return Euclid.Mesh(polygons)
+    }
+
     // MARK: - Booleans
 
     static func boolean(

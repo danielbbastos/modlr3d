@@ -50,6 +50,59 @@ nonisolated extension FeatureGraph {
         }
     }
 
+    /// Non-uniformly scale a body about `pivot` by `factors`, keeping the body
+    /// id so downstream references stay valid.
+    func evalScale(
+        _ node: FeatureNode,
+        bodyRef: BodyRef,
+        factors: SIMD3<Double>,
+        pivot: SIMD3<Double>,
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        guard let input = state.bodies[bodyRef.bodyID] else {
+            state.errors[node.id] = .brokenRef("scale body unresolved")
+            return
+        }
+        guard factors.x > 1e-6, factors.y > 1e-6, factors.z > 1e-6 else {
+            state.errors[node.id] = .kernelFailure("scale: factors must be positive")
+            return
+        }
+        let worldMesh = input.euclidMesh().transformed(by: input.transform.euclid)
+        let scaledWorld = KernelOps.scale(mesh: worldMesh, about: pivot, factors: factors)
+        guard !scaledWorld.polygons.isEmpty else {
+            state.errors[node.id] = .emptyGeometry
+            return
+        }
+        let newOrigin = pivot + (input.transform.translation - pivot) * factors
+        var outTransform = Transform3D.identity
+        outTransform.translation = newOrigin
+        let localMesh = scaledWorld.translated(by: Vector(-newOrigin.x, -newOrigin.y, -newOrigin.z))
+        var body = Body(
+            id: input.id, name: input.name, transform: outTransform,
+            primitive: nil, euclidMesh: localMesh, revision: nextRevision()
+        )
+        if OCCTKernel.useOCCTAsSourceOfTruth, let sourceBrep = input.brep {
+            var toLocal = Transform3D.identity
+            toLocal.translation = -newOrigin
+            guard let placed = OCCTKernel.transformed(sourceBrep, by: input.transform),
+                  let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors),
+                  let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal)
+            else {
+                state.errors[node.id] = .kernelFailure("scale: OCCT non-uniform scale failed")
+                return
+            }
+            body.brep = localBrep
+            let m = OCCTKernel.renderMesh(from: localBrep)
+            if !m.positions.isEmpty {
+                body.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+                body.edges = FeatureEdgeExtractor.edges(from: body.render)
+            }
+        }
+        let table = state.naming.faceTable(for: body, createdBy: node.id, scheme: .generic)
+        state.put(body, table: table)
+    }
+
     func evalPrimitive(
         _ node: FeatureNode,
         spec: PrimitiveSpec,

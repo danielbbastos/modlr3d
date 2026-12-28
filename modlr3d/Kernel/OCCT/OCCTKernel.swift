@@ -680,6 +680,18 @@ nonisolated enum OCCTKernel {
         ).map(BRepHandle.init)
     }
 
+    /// Non-uniformly scale a solid about `origin` by per-axis `factors`.
+    static func nonUniformlyScaled(_ handle: BRepHandle,
+                                   about origin: SIMD3<Double>,
+                                   factors: SIMD3<Double>) -> BRepHandle? {
+        guard factors.x > 1e-6, factors.y > 1e-6, factors.z > 1e-6 else { return nil }
+        return OCCTBridge.nonUniformlyScaledShape(
+            handle.shape,
+            originX: origin.x, originY: origin.y, originZ: origin.z,
+            scaleX: factors.x, scaleY: factors.y, scaleZ: factors.z
+        ).map(BRepHandle.init)
+    }
+
     /// OCCT boolean of two solids. op: 0 = union, 1 = subtract (a − b), 2 = intersect.
     /// Map a `BooleanKind` to `OCCTBridge`'s op code (0 union, 1 subtract,
     /// 2 intersect).

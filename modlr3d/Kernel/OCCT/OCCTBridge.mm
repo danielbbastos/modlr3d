@@ -3007,6 +3007,36 @@ static void M3DCoilEmitHistory(OCCTShapeHistory *history, const std::vector<M3DC
     }
 }
 
++ (nullable OCCTShape *)nonUniformlyScaledShape:(OCCTShape *)shape
+                                         originX:(double)ox
+                                         originY:(double)oy
+                                         originZ:(double)oz
+                                          scaleX:(double)sx
+                                          scaleY:(double)sy
+                                          scaleZ:(double)sz {
+    if (shape == nil) return nil;
+    if (!(sx > 1e-6 && sy > 1e-6 && sz > 1e-6)) return nil;
+    try {
+        gp_GTrsf g;
+        g.SetValue(1, 1, sx);
+        g.SetValue(2, 2, sy);
+        g.SetValue(3, 3, sz);
+        g.SetValue(1, 4, ox * (1.0 - sx));
+        g.SetValue(2, 4, oy * (1.0 - sy));
+        g.SetValue(3, 4, oz * (1.0 - sz));
+        BRepBuilderAPI_GTransform xform(shape->_shape, g, Standard_True);
+        if (!xform.IsDone()) return nil;
+        TopoDS_Shape out = xform.Shape();
+        if (out.IsNull()) return nil;
+        M3DHealAndValidate(out);
+        OCCTShape *result = [OCCTShape new];
+        result->_shape = out;
+        return result;
+    } catch (...) {
+        return nil;
+    }
+}
+
 + (nullable OCCTShape *)transformedShape:(OCCTShape *)shape
                                   matrix:(NSData *)transform {
     if (shape == nil || transform.length < 12 * sizeof(double)) return nil;

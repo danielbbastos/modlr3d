@@ -355,4 +355,34 @@ final class BodyToolModelTests: XCTestCase {
                        .init(text: "Not parallel", isFailure: true))
         XCTAssertNil(BodyToolText.replaceFaceStatus(refusal: nil))
     }
+
+    func testToolPillFailureStatusSeparatesFromInlineStatus() {
+        let info = ToolPillContent(
+            glyph: .system("square.grid.3x3"),
+            title: "Pattern",
+            status: "2 edges selected",
+            statusIsFailure: false,
+            description: "Drag the center or a ring to pattern",
+            showsOptions: false,
+            applyEnabled: true,
+            cancel: {},
+            apply: {}
+        )
+        XCTAssertEqual(info.inlineStatus, "2 edges selected")
+        XCTAssertNil(info.failureStatus)
+
+        let failure = ToolPillContent(
+            glyph: .system("square.grid.3x3"),
+            title: "Pattern",
+            status: "Set a quantity of 2 or more",
+            statusIsFailure: true,
+            description: "Drag the center or a ring to pattern",
+            showsOptions: false,
+            applyEnabled: false,
+            cancel: {},
+            apply: {}
+        )
+        XCTAssertNil(failure.inlineStatus)
+        XCTAssertEqual(failure.failureStatus, "Set a quantity of 2 or more")
+    }
 }
