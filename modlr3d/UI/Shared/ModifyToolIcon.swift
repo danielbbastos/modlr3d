@@ -7,6 +7,7 @@ enum ModifyToolIconKind: CaseIterable, Hashable {
     case chamfer, fillet, shell, replaceFace, deleteFace, imprintEdge
     case union, subtract, intersect
     case patternLinear, patternCircular, patternAlongPath
+    case moveRotate, translate, rotate, scale, mirror, split, align
 
     init(_ boolean: BooleanKind) {
         switch boolean {
@@ -80,6 +81,34 @@ extension ReferenceIconScene {
         case .intersect:
             coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .top),
                    .face(Coins.level(Coins.shared), .ink, gap: 1.6)])
+        case .moveRotate:
+            // A cube with an arrow along each axis and a turn below.
+            modify(16.3, 22, 22.37, [
+                .box(min: P(0, 0, 0), max: P(0.72, 0.72, 0.72)),
+                .arrow(P(0.36, 0.36, 0.72), P(0.36, 0.36, 1.45)),
+                .arrow(P(0.72, 0.36, 0.36), P(1.6, 0.36, 0.36)),
+                .arrow(P(0.36, 0.72, 0.36), P(0.36, 1.6, 0.36)),
+                .turn(circle(0.6, 0.12, x: 0.74, y: 0.74, from: 12, to: 78)),
+            ])
+        case .translate: translate
+        case .rotate:
+            // A block turning about the axis through it.
+            modify(15.79, 22, 24.53, [
+                .axis(P(0.5, 0.5, -0.3), P(0.5, 0.5, 0)),
+                .box(min: P(0, 0, 0.02), max: P(1, 1, 0.72)),
+                .axis(P(0.5, 0.5, 0.72), P(0.5, 0.5, 1.8)),
+                .turn(circle(0.5, 1.24, from: -40, to: 200)),
+            ])
+        case .scale: scale
+        case .mirror: mirror
+        case .split: split
+        case .align:
+            // A tall and a low block lined up on a shared edge.
+            modify(16.36, 22.5, 17.91, [
+                .box(min: P(0, -0.1, 0), max: P(0.62, 0.9, 0.8)),
+                .box(min: P(0.86, 0.35, 0), max: P(1.48, 0.9, 0.42)),
+                .line([P(-0.3, 0.9, 0), P(1.8, 0.9, 0)], width: 2.4, gap: 4.4),
+            ])
         }
     }
 
@@ -89,6 +118,62 @@ extension ReferenceIconScene {
     }
 
     // MARK: Glyphs
+
+    /// A block moved along an arrow, its old place dashed.
+    private static var translate: ReferenceIconScene {
+        let top = level(0.8, x: 0...0.8, y: 0...0.8)
+        return modify(13.61, 16.52, 17.68, [
+            .guide(top + [top[0]]),
+            .guide([P(0, 0.8, 0.8), P(0, 0.8, 0), P(0.8, 0.8, 0), P(0.8, 0, 0), P(0.8, 0, 0.8)]),
+            .guide([P(0.8, 0.8, 0.8), P(0.8, 0.8, 0)]),
+            .box(min: P(1.15, 0, 0), max: P(1.95, 0.8, 0.8)),
+            .arrow(P(0.1, 1.12, 0), P(1.75, 1.12, 0)),
+        ])
+    }
+
+    /// A small cube pushed out to the corners of a dashed larger one.
+    private static var scale: ReferenceIconScene {
+        modify(17, 22, 22, [
+            .guide([P(0, 0, 1), P(1, 0, 1), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1)]),
+            .box(min: P(0.22, 0.22, 0.22), max: P(0.78, 0.78, 0.78)),
+            .arrow(P(0.22, 0.22, 0.78), P(0.03, 0.03, 0.97)),
+            .arrow(P(0.78, 0.22, 0.22), P(0.97, 0.03, 0.03)),
+            .arrow(P(0.22, 0.78, 0.22), P(0.03, 0.97, 0.03)),
+        ])
+    }
+
+    /// Two flat triangles facing each other across a dashed line, the copy in ink.
+    private static var mirror: ReferenceIconScene {
+        let h = 0.3
+        func side(_ p: SIMD2<Double>, _ q: SIMD2<Double>) -> [P] {
+            [P(p.x, p.y, 0), P(q.x, q.y, 0), P(q.x, q.y, h), P(p.x, p.y, h)]
+        }
+        func top(_ points: SIMD2<Double>...) -> [P] { points.map { P($0.x, $0.y, h) } }
+        let a = SIMD2(-0.2, 0.5), b = SIMD2(0.74, -0.1), c = SIMD2(0.74, 1.1)
+        let d = SIMD2(1.26, 1.1), e = SIMD2(1.26, -0.1), f = SIMD2(2.2, 0.5)
+        return modify(16.84, 14.71, 11.9, [
+            .face(side(c, a), .left),
+            .face(side(b, c), .right),
+            .face(top(a, b, c), .top),
+            .guide([P(1, -0.52, 0.15), P(1, 1.52, 0.15)]),
+            .face(side(f, d), .left),
+            .face(top(d, e, f), .ink),
+        ])
+    }
+
+    /// A block cut in two by a slanted plane.
+    private static var split: ReferenceIconScene {
+        func z(_ x: Double) -> Double { 1.02 - 0.5 * x }
+        let cut = [SIMD2(-0.17, -0.17), SIMD2(1.17, -0.17), SIMD2(1.17, 1.17), SIMD2(-0.17, 1.17)]
+        return modify(14.88, 22, 25.12, [
+            .face([P(0, 1, 0), P(1, 1, 0), P(1, 1, 0.52), P(0, 1, 1.02)], .left),
+            .face(upright(x: 1, y: 0...1, z: 0...0.52), .right),
+            .plane(cut.map { P($0.x, $0.y, z($0.x)) }),
+            .face([P(0, 1, 1.02), P(1, 1, 0.52), P(1, 1, 1.42), P(0, 1, 1.42)], .left),
+            .face(upright(x: 1, y: 0...1, z: 0.52...1.42), .right),
+            .face(level(1.42, x: 0...1, y: 0...1), .top),
+        ])
+    }
 
     /// Three small cubes marching along a gentle S-curve path, the path
     /// drawn underneath in ink and copies topped in ink.
