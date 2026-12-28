@@ -486,9 +486,10 @@ extension EditorViewModel {
                       let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors),
                       let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal)
                 else {
-                    // Never silently degrade an OCCT-owned B-rep body to mesh-only.
+                    // Never silently degrade an OCCT-owned B-rep body to mesh-only,
+                    // and abort the whole commit so multi-body selections stay consistent.
                     reportFailure(L("Could not scale solid geometry."))
-                    continue
+                    return
                 }
                 outBody.brep = localBrep
                 let m = OCCTKernel.renderMesh(from: localBrep)

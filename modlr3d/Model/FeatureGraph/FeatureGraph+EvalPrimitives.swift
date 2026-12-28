@@ -82,18 +82,21 @@ nonisolated extension FeatureGraph {
             id: input.id, name: input.name, transform: outTransform,
             primitive: nil, euclidMesh: localMesh, revision: nextRevision()
         )
-        if OCCTKernel.useOCCTAsSourceOfTruth, let sourceBrep = input.brep,
-           let placed = OCCTKernel.transformed(sourceBrep, by: input.transform),
-           let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors) {
+        if OCCTKernel.useOCCTAsSourceOfTruth, let sourceBrep = input.brep {
             var toLocal = Transform3D.identity
             toLocal.translation = -newOrigin
-            if let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal) {
-                body.brep = localBrep
-                let m = OCCTKernel.renderMesh(from: localBrep)
-                if !m.positions.isEmpty {
-                    body.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
-                    body.edges = FeatureEdgeExtractor.edges(from: body.render)
-                }
+            guard let placed = OCCTKernel.transformed(sourceBrep, by: input.transform),
+                  let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors),
+                  let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal)
+            else {
+                state.errors[node.id] = .kernelFailure("scale: OCCT non-uniform scale failed")
+                return
+            }
+            body.brep = localBrep
+            let m = OCCTKernel.renderMesh(from: localBrep)
+            if !m.positions.isEmpty {
+                body.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+                body.edges = FeatureEdgeExtractor.edges(from: body.render)
             }
         }
         let table = state.naming.faceTable(for: body, createdBy: node.id, scheme: .generic)

@@ -78,7 +78,7 @@ final class ScaleToolStateTests: XCTestCase {
         XCTAssertEqual(ScaleToolText.arrowBadgeLabel(axisName: "X", factor: 1.5, mode: .nonUniform), "X: \(formatted)")
     }
 
-    func testNonUniformOCCTScaleAndMeshScale() {
+    func testNonUniformOCCTScaleAndMeshScale() throws {
         let mesh = KernelOps.scale(
             mesh: Mesh.cube(size: 10),
             about: .zero,
@@ -89,16 +89,53 @@ final class ScaleToolStateTests: XCTestCase {
         XCTAssertEqual(b.size.y, 10.0, accuracy: 1e-4)
         XCTAssertEqual(b.size.z, 5.0, accuracy: 1e-4)
 
-        if let box = OCCTKernel.primitiveShape(.box(width: 10, depth: 10, height: 10), placement: .identity),
-           let scaled = OCCTKernel.nonUniformlyScaled(box, about: .zero, factors: SIMD3(2.0, 1.0, 0.5)),
-           let scaledBounds = OCCTKernel.bounds(scaled),
-           let origBounds = OCCTKernel.bounds(box) {
-            let scaledSize = scaledBounds.max - scaledBounds.min
-            XCTAssertEqual(scaledSize.x, 20.0, accuracy: 0.05)
-            XCTAssertEqual(scaledSize.y, 10.0, accuracy: 0.05)
-            XCTAssertEqual(scaledSize.z, 5.0, accuracy: 0.05)
-            let origSize = origBounds.max - origBounds.min
-            XCTAssertEqual(origSize.x, 10.0, accuracy: 0.05, "Original handle must not be mutated")
-        }
+        let box = try XCTUnwrap(
+            OCCTKernel.primitiveShape(.box(width: 10, depth: 10, height: 10), placement: .identity)
+        )
+        let scaled = try XCTUnwrap(
+            OCCTKernel.nonUniformlyScaled(box, about: .zero, factors: SIMD3(2.0, 1.0, 0.5))
+        )
+        let scaledBounds = try XCTUnwrap(OCCTKernel.bounds(scaled))
+        let origBounds = try XCTUnwrap(OCCTKernel.bounds(box))
+        let scaledSize = scaledBounds.max - scaledBounds.min
+        XCTAssertEqual(scaledSize.x, 20.0, accuracy: 0.05)
+        XCTAssertEqual(scaledSize.y, 10.0, accuracy: 0.05)
+        XCTAssertEqual(scaledSize.z, 5.0, accuracy: 0.05)
+        let origSize = origBounds.max - origBounds.min
+        XCTAssertEqual(origSize.x, 10.0, accuracy: 0.05, "Original handle must not be mutated")
+    }
+
+    func testFeatureGraphScaleReplay() throws {
+        let bodyID = BodyID()
+        let boxNode = FeatureNode(
+            name: "Box",
+            kind: .primitive(spec: .box(width: 10, depth: 10, height: 10), placement: .identity),
+            outputBodyIDs: [bodyID]
+        )
+        let scaleNode = FeatureNode(
+            name: "Scale",
+            kind: .scale(
+                body: BodyRef(producer: boxNode.id, bodyID: bodyID),
+                factors: PointWrapper(SIMD3(2.0, 1.0, 0.5)),
+                pivot: PointWrapper(.zero)
+            ),
+            outputBodyIDs: [bodyID]
+        )
+        let graph = FeatureGraph(nodes: [boxNode, scaleNode])
+
+        var nextRev: UInt64 = 1
+        let result = graph.evaluate(sketches: [], planes: [], naming: SignatureNaming(), nextRevision: {
+            defer { nextRev += 1 }
+            return nextRev
+        })
+        XCTAssertTrue(result.errors.isEmpty, "Unexpected replay errors: \(result.errors)")
+        let scaledBody = try XCTUnwrap(result.bodies.first { $0.id == bodyID })
+        XCTAssertNotNil(scaledBody.brep)
+        XCTAssertGreaterThan(scaledBody.edges.segmentCount, 0)
+        let b = try XCTUnwrap(OCCTKernel.bounds(try XCTUnwrap(scaledBody.brep)))
+        let size = b.max - b.min
+        XCTAssertEqual(size.x, 20.0, accuracy: 0.05)
+        XCTAssertEqual(size.y, 10.0, accuracy: 0.05)
+        XCTAssertEqual(size.z, 5.0, accuracy: 0.05)
     }
 }
