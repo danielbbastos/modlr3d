@@ -469,6 +469,7 @@ extension EditorViewModel {
                     let m = OCCTKernel.renderMesh(from: localBrep)
                     if !m.positions.isEmpty {
                         outBody.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+                        outBody.edges = FeatureEdgeExtractor.edges(from: outBody.render)
                     }
                 }
             }

@@ -92,6 +92,7 @@ nonisolated extension FeatureGraph {
                 let m = OCCTKernel.renderMesh(from: localBrep)
                 if !m.positions.isEmpty {
                     body.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+                    body.edges = FeatureEdgeExtractor.edges(from: body.render)
                 }
             }
         }

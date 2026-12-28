@@ -964,6 +964,13 @@ extension EditorViewModel {
         cancelFeatureFacePick()
         cancelFeatureProfilePick()
         cancelSectionPlanePick()
+        if armedMirrorTool != nil {
+            armedMirrorTool = nil
+            mirrorPreviewEntries.removeAll()
+            mirrorTargets = []
+            mirrorSketchTarget = nil
+            mirrorPlaneTargetID = nil
+        }
         cancelImagePlanePick()
         resetBlendState()
         resetShellState()

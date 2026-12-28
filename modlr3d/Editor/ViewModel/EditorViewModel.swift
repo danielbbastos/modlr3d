@@ -111,6 +111,16 @@ final class EditorViewModel {
             if !mixedPickWriting, !mixedPick.isEmpty, !mode.holdsMixedPick { mixedPick = MixedPick() }
             // Leaving Union / Subtract / Intersect, however it happens, drops its state.
             if case .pickingBooleanTool = oldValue, mode.booleanToolKind == nil { booleanToolLeft() }
+            // Leaving Mirror, however it happens, drops its armed state and preview.
+            if (oldValue == .pickingMirrorSource || oldValue == .pickingMirrorPlane),
+               mode != .pickingMirrorSource && mode != .pickingMirrorPlane,
+               armedMirrorTool != nil {
+                armedMirrorTool = nil
+                mirrorPreviewEntries.removeAll()
+                mirrorTargets = []
+                mirrorSketchTarget = nil
+                mirrorPlaneTargetID = nil
+            }
             // A reopened Move, Mirror or Pattern step lives only in its mode.
             if bodyStepEdit != nil, mode != oldValue { bodyStepEditModeChanged() }
             // On opening too: a reopened step's result shows at once.
