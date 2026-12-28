@@ -59,6 +59,8 @@ struct ReferenceIconScene {
         /// A curve, gray so it stands apart from the plane it crosses.
         case curve([P])
         case arrow(P, P)
+        /// A curved arrow, its head at the last point.
+        case turn([P])
         case arc([P])
         case guide([P])
         case dot(P, radius: Double = 2.8)
@@ -402,6 +404,21 @@ private struct ReferenceIconPainter {
             var line = Path()
             line.addLines([at(a), base])
             erase(around: line, 4.6)
+            stroke(line, ink, 2)
+            ctx.fill(head, with: .color(ink))
+        case let .turn(points):
+            guard let tip = points.last else { return }
+            // Drop points inside the head so the shaft ends at its base.
+            let length = 4.6, t = scene.project(tip)
+            var kept = Array(points.dropLast())
+            while kept.count > 1, let p = kept.last.map(scene.project),
+                  hypot(t.x - p.x, t.y - p.y) < length { kept.removeLast() }
+            guard let last = kept.last else { return }
+            let (head, base) = arrowHead(from: last, to: tip, length: length, halfWidth: 2.9)
+            var line = Path()
+            line.addLines(kept.map(at) + [base])
+            erase(around: line, 4.4)
+            erase(around: head, 2)
             stroke(line, ink, 2)
             ctx.fill(head, with: .color(ink))
         case let .arc(points):

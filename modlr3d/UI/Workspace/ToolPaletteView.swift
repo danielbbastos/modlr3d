@@ -62,7 +62,7 @@ private struct ToolItem: Identifiable {
     var iconKind: SketchToolIconKind? = nil
     /// Draws a Reference glyph (`ReferenceToolIcon`) instead of `icon`.
     var referenceIcon: ReferenceToolIconKind? = nil
-    /// Draws a Modify glyph (`ModifyToolIcon`) instead of `icon`.
+    /// Draws a Modify or Transform glyph (`ModifyToolIcon`) instead of `icon`.
     var modifyIcon: ModifyToolIconKind? = nil
     /// Opens (or toggles) a column itself, so a tap must not close it first.
     var keepsColumn = false
@@ -438,7 +438,8 @@ struct ToolPaletteView: View {
             ToolItem(id: "MoveRotate", label: L("Move/Rotate"), icon: "move.3d",
                      active: viewModel.selectionToolContext.activeTool == .moveRotate,
                      accessibilityID: "MoveRotateButton",
-                     run: { viewModel.cancelActiveTransformToolWithoutDeselecting() })
+                     run: { viewModel.cancelActiveTransformToolWithoutDeselecting() },
+                     modifyIcon: .moveRotate)
         case .extrude:
             modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton", glyph: .extrude)
         case .offsetFace:
@@ -451,18 +452,18 @@ struct ToolPaletteView: View {
         case .loft:
             modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton", glyph: .loft)
         case .move:
-            toggleItem(L("Translate"), ToolGlyphs.move, "TranslateButton",
+            toggleItem(L("Translate"), ToolGlyphs.move, "TranslateButton", glyph: .translate,
                        active: viewModel.isMoveToolActive && !viewModel.modelSketchMoveToolArmed,
                        enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches
                            || viewModel.selectedPlane != nil,
                        begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() })
         case .scale:
-            toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton",
+            toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton", glyph: .scale,
                        active: viewModel.isScaleToolActive,
                        enabled: !viewModel.selection.isEmpty || viewModel.selectedPlane != nil,
                        begin: { viewModel.beginScaleTool() }, cancel: { viewModel.cancelScaleTool() })
         case .rotate:
-            toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton",
+            toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
                        active: viewModel.isRotateToolActive,
                        enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches
                            || viewModel.selectedPlane != nil,
@@ -471,13 +472,14 @@ struct ToolPaletteView: View {
             if viewModel.selectedPlane != nil && (!viewModel.selection.isEmpty || viewModel.canMirrorModelSketchSelection) {
                 ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror,
                          accessibilityID: "MirrorButton",
-                         run: { viewModel.mirrorSelectionAcrossSelectedPlane() })
+                         run: { viewModel.mirrorSelectionAcrossSelectedPlane() }, modifyIcon: .mirror)
             } else {
-                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror)
+                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror,
+                         modifyIcon: .mirror)
             }
         case .align: alignItem
         case .split:
-            toggleItem(L("Split"), "square.split.1x2", "SplitButton",
+            toggleItem(L("Split"), "square.split.1x2", "SplitButton", glyph: .split,
                        active: isMode { if case .pickingSplitCutter = $0 { return true }; return false },
                        enabled: viewModel.selection.count == 1
                            || (viewModel.selection.isEmpty && viewModel.selectedPlane != nil),
@@ -570,11 +572,11 @@ struct ToolPaletteView: View {
             let item: ToolItem = switch kind {
             case .sketch: sketchItem
             case .moveRotate:
-                toggleItem(L("Move/Rotate"), "move.3d", "MoveRotateButton",
+                toggleItem(L("Move/Rotate"), "move.3d", "MoveRotateButton", glyph: .moveRotate,
                            active: viewModel.faceMoveActive, enabled: true,
                            begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() })
             case .scale:
-                toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton",
+                toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton", glyph: .scale,
                            active: viewModel.faceScaleActive, enabled: true,
                            begin: { viewModel.beginScaleTool() }, cancel: { viewModel.cancelScaleTool() })
             case .align: afterCancelTool(alignItem)
@@ -615,13 +617,15 @@ struct ToolPaletteView: View {
             case .move:
                 ToolItem(id: "Translate", label: L("Translate"), icon: ToolGlyphs.move,
                          accessibilityID: "TranslateButton",
-                         run: { viewModel.cancelTool(); viewModel.beginTranslatePick() })
+                         run: { viewModel.cancelTool(); viewModel.beginTranslatePick() },
+                         modifyIcon: .translate)
             case .rotate:
-                toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton",
+                toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
                            active: viewModel.faceRotateActive, enabled: true,
                            begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
             case .mirror:
-                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror)
+                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror,
+                         modifyIcon: .mirror)
             case .loft:
                 ToolItem(
                     id: "Loft", label: L("Loft"), icon: ToolGlyphs.loft,
@@ -951,35 +955,35 @@ struct ToolPaletteView: View {
     }
 
     private var scaleItem: ToolItem {
-        toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton",
+        toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton", glyph: .scale,
                    active: viewModel.isScaleToolActive,
                    enabled: !viewModel.selection.isEmpty,
                    begin: { viewModel.beginScaleTool() }, cancel: { viewModel.cancelScaleTool() })
     }
 
     private var moveItem: ToolItem {
-        toggleItem(L("Move"), ToolGlyphs.move, "TranslateButton",
+        toggleItem(L("Move"), ToolGlyphs.move, "TranslateButton", glyph: .translate,
                    active: viewModel.isMoveToolActive,
                    enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
                    begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() })
     }
 
     private var rotateItem: ToolItem {
-        toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton",
+        toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
                    active: viewModel.isRotateToolActive,
                    enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
                    begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
     }
 
     private var alignItem: ToolItem {
-        toggleItem(L("Align"), "point.3.connected.trianglepath.dotted", "AlignButton",
+        toggleItem(L("Align"), "point.3.connected.trianglepath.dotted", "AlignButton", glyph: .align,
                    active: isMode { if case .aligning = $0 { return true }; return false },
                    enabled: viewModel.session.document.bodies.count >= 2,
                    begin: { viewModel.beginAlignPick() }, cancel: { viewModel.cancelAlign() })
     }
 
     private var splitItem: ToolItem {
-        toggleItem(L("Split"), "square.split.1x2", "SplitButton",
+        toggleItem(L("Split"), "square.split.1x2", "SplitButton", glyph: .split,
                    active: isMode { if case .pickingSplitCutter = $0 { return true }; return false },
                    enabled: viewModel.selection.count == 1,
                    begin: { viewModel.beginSplitCutterPick() }, cancel: { viewModel.cancelSplitCutterPick() })
@@ -1008,8 +1012,9 @@ struct ToolPaletteView: View {
             // face / plane menu either way.
             // Nothing selected: Mirror asks what to mirror, then the plane.
             viewModel.canMirrorFromModelView
-                ? ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror)
-                : toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton",
+                ? ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror,
+                           modifyIcon: .mirror)
+                : toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
                              active: viewModel.isMirrorPickActive, enabled: true,
                              begin: { viewModel.beginMirror() },
                              cancel: { viewModel.cancelPlanePickPrompt() }),
@@ -1573,8 +1578,7 @@ struct ToolPaletteView: View {
             Toggle("Keep Originals", isOn: $viewModel.mirrorKeepsOriginals)
                 .accessibilityIdentifier("MirrorKeepOriginals")
         } label: {
-            paletteIcon(ToolGlyphs.mirror, label: L("Mirror"))
-                .foregroundStyle(Color.primary)
+            glyphCell(ModifyToolIcon(kind: .mirror), label: L("Mirror"), active: false)
         }
         .disabled(!viewModel.canMirrorFromModelView)
     }

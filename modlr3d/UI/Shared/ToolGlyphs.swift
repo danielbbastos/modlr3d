@@ -2,9 +2,9 @@
 //  ToolGlyphs.swift
 //  modlr3d
 //
-//  The one list of tool symbols. The tool pill, the History rows and the
-//  palette's Transform buttons read theirs from here, so a step in History
-//  shows the icon its tool's pill did. The palette draws the Modify tools as
+//  The one list of tool symbols. The tool pill and the History rows read
+//  theirs from here, so a step in History shows the icon its tool's pill
+//  did. The palette draws the Modify and Transform tools as
 //  `ModifyToolIcon` instead.
 //
 
