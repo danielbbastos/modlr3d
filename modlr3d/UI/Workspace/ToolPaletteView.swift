@@ -62,7 +62,7 @@ private struct ToolItem: Identifiable {
     var iconKind: SketchToolIconKind? = nil
     /// Draws a Reference glyph (`ReferenceToolIcon`) instead of `icon`.
     var referenceIcon: ReferenceToolIconKind? = nil
-    /// Draws a Modify glyph (`ModifyToolIcon`) instead of `icon`.
+    /// Draws a Modify or Transform glyph (`ModifyToolIcon`) instead of `icon`.
     var modifyIcon: ModifyToolIconKind? = nil
     /// Opens (or toggles) a column itself, so a tap must not close it first.
     var keepsColumn = false

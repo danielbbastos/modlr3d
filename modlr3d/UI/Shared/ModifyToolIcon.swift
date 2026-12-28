@@ -1,7 +1,7 @@
 import SwiftUI
 import simd
 
-/// Which Modify tool glyph to draw.
+/// Which Modify or Transform tool glyph to draw.
 enum ModifyToolIconKind: CaseIterable, Hashable {
     case extrude, offsetFace, revolve, sweep, loft
     case chamfer, fillet, shell, replaceFace, deleteFace, imprintEdge
@@ -18,7 +18,7 @@ enum ModifyToolIconKind: CaseIterable, Hashable {
     }
 }
 
-/// A Modify tool drawn in the look of `ReferenceToolIcon`: gray shaded
+/// A Modify or Transform tool drawn in the look of `ReferenceToolIcon`: gray shaded
 /// solids, with what the tool picks or makes in the ink color.
 struct ModifyToolIcon: View {
     let kind: ModifyToolIconKind
