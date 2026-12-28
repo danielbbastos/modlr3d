@@ -466,7 +466,10 @@ extension EditorViewModel {
             guard let body = session.document.body(with: id) else { continue }
             let world = body.euclidMesh().transformed(by: body.transform.euclid)
             let scaled = KernelOps.scale(mesh: world, about: pivot, factors: factors)
-            guard !scaled.polygons.isEmpty else { continue }
+            guard !scaled.polygons.isEmpty else {
+                reportFailure(L("Scale produced no geometry."))
+                return
+            }
             let newOrigin = pivot + (body.transform.translation - pivot) * factors
             var transform = Transform3D.identity
             transform.translation = newOrigin
@@ -498,6 +501,8 @@ extension EditorViewModel {
                     outBody.edges = FeatureEdgeExtractor.edges(from: outBody.render)
                 }
             }
+            // Scaled copies are independent bodies (matching `commitScaleCopy`
+            // and Move/Rotate Copy) rather than owned by an in-place `.scale` node.
             if copy {
                 document.bodies.append(outBody)
                 commands.append(AddBodyCommand(body: outBody, title: L("Scale Copy")))
