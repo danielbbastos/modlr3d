@@ -298,21 +298,41 @@ extension EditorViewModel {
                     modelMatrix: nextTransform.matrixFloat
                 ))
             } else {
-                let world = body.euclidMesh().transformed(by: body.transform.euclid)
-                let scaled = KernelOps.scale(mesh: world, about: pivot, factors: factors)
-                guard !scaled.polygons.isEmpty else { continue }
-                let newOrigin = pivot + (body.transform.translation - pivot) * factors
-                let localMesh = scaled.translated(by: Vector(-newOrigin.x, -newOrigin.y, -newOrigin.z))
-                var t = Transform3D.identity
-                t.translation = newOrigin
+                // Transform-only non-uniform preview: T(pivot) * S(factors) * T(-pivot) * M
+                // avoids rebuilding Euclid meshes on the MainActor during drag frames.
+                let toOrigin = simd_double4x4(columns: (
+                    SIMD4(1, 0, 0, 0),
+                    SIMD4(0, 1, 0, 0),
+                    SIMD4(0, 0, 1, 0),
+                    SIMD4(-pivot.x, -pivot.y, -pivot.z, 1)
+                ))
+                let scaleMat = simd_double4x4(columns: (
+                    SIMD4(factors.x, 0, 0, 0),
+                    SIMD4(0, factors.y, 0, 0),
+                    SIMD4(0, 0, factors.z, 0),
+                    SIMD4(0, 0, 0, 1)
+                ))
+                let fromOrigin = simd_double4x4(columns: (
+                    SIMD4(1, 0, 0, 0),
+                    SIMD4(0, 1, 0, 0),
+                    SIMD4(0, 0, 1, 0),
+                    SIMD4(pivot.x, pivot.y, pivot.z, 1)
+                ))
+                let m = fromOrigin * scaleMat * toOrigin * body.transform.matrix
+                let modelMatrix = simd_float4x4(
+                    SIMD4<Float>(m.columns.0),
+                    SIMD4<Float>(m.columns.1),
+                    SIMD4<Float>(m.columns.2),
+                    SIMD4<Float>(m.columns.3)
+                )
                 scalePreviewRevision &+= 1
                 entries.append(ScalePreviewEntry(
                     sourceID: id,
                     previewID: BodyID(),
-                    renderMesh: EuclidBridge.renderMesh(from: localMesh),
-                    edges: FeatureEdgeSet(segments: []),
+                    renderMesh: body.render,
+                    edges: body.edges,
                     meshRevision: (UInt64(1) << 62) | scalePreviewRevision,
-                    modelMatrix: t.matrixFloat
+                    modelMatrix: modelMatrix
                 ))
             }
         }
@@ -459,18 +479,22 @@ extension EditorViewModel {
                 euclidMesh: localMesh,
                 revision: document.nextRevision()
             )
-            if OCCTKernel.useOCCTAsSourceOfTruth, let sourceBrep = body.brep,
-               let placed = OCCTKernel.transformed(sourceBrep, by: body.transform),
-               let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors) {
+            if OCCTKernel.useOCCTAsSourceOfTruth, let sourceBrep = body.brep {
                 var toLocal = Transform3D.identity
                 toLocal.translation = -newOrigin
-                if let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal) {
-                    outBody.brep = localBrep
-                    let m = OCCTKernel.renderMesh(from: localBrep)
-                    if !m.positions.isEmpty {
-                        outBody.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
-                        outBody.edges = FeatureEdgeExtractor.edges(from: outBody.render)
-                    }
+                guard let placed = OCCTKernel.transformed(sourceBrep, by: body.transform),
+                      let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors),
+                      let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal)
+                else {
+                    // Never silently degrade an OCCT-owned B-rep body to mesh-only.
+                    reportFailure(L("Could not scale solid geometry."))
+                    continue
+                }
+                outBody.brep = localBrep
+                let m = OCCTKernel.renderMesh(from: localBrep)
+                if !m.positions.isEmpty {
+                    outBody.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+                    outBody.edges = FeatureEdgeExtractor.edges(from: outBody.render)
                 }
             }
             if copy {
