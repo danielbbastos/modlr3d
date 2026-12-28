@@ -600,11 +600,13 @@ extension EditorViewModel {
     /// Arm Replace Face: the next tap picks the face to move, the one after
     /// it picks the face to move it onto.
     func beginReplaceFace() {
+        let seedPlane = selection.isEmpty ? selectedPlane?.plane : nil
         cancelTransientPicks()
         cancelTool()
         replaceFaceBodyID = selection.count == 1 ? selection.first : nil
         replaceSourceFace = nil
         replaceTargetPlane = nil
+        replaceSeedTargetPlane = seedPlane
         replaceFaceFlip = false
         replaceFacePreview = nil
         replaceFaceRefusal = nil
@@ -623,6 +625,7 @@ extension EditorViewModel {
         replaceFaceBodyID = nil
         replaceSourceFace = nil
         replaceTargetPlane = nil
+        replaceSeedTargetPlane = nil
         replaceFacePreview = nil
         replaceFaceRefusal = nil
         if case .pickingReplaceFace = mode { mode = .idle }
@@ -680,6 +683,12 @@ extension EditorViewModel {
             replaceTargetPlane = nil
             replaceFacePreview = nil
             replaceFaceRefusal = nil
+            if let seedPlane = replaceSeedTargetPlane {
+                replaceTargetPlane = Self.convertPlane(
+                    origin: seedPlane.origin, normal: simd_normalize(seedPlane.normal),
+                    from: .identity, into: body.transform)
+                updateReplaceFacePreview()
+            }
             return
         }
 

@@ -48,6 +48,12 @@ nonisolated enum PlaneConstruction: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Qualified label for the contextual selection rail, where Plane and Axis
+    /// tools appear alongside Sketch and Text.
+    var selectionRailLabel: (title: String, mode: String?) {
+        (L("Plane: \(railLabel.title)"), railLabel.mode)
+    }
+
     var symbol: String {
         switch self {
         case .offset: return "square.3.layers.3d.top.filled"

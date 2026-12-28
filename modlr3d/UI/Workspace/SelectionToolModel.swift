@@ -12,8 +12,9 @@ import Foundation
 /// Tools that can appear on the contextual selection rail, ordered by
 /// priority in `SelectionToolRules`.
 nonisolated enum SelectionToolKind: String, CaseIterable, Hashable, Sendable {
-    case sketch, text
-    case extrude, revolve, sweep, loft
+    case sketch, text, project, offsetEdge
+    case moveRotate
+    case extrude, offsetFace, revolve, sweep, loft
     case move, scale, rotate, mirror, align, split
     case patternLinear, patternCircular, patternAlongPath
     case fillet, chamfer, shell, replaceFace, deleteFace, imprintEdge
@@ -51,6 +52,25 @@ nonisolated struct SelectionToolContext: Equatable, Sendable {
     }
 }
 
+/// Snapshot of an active face or sketch-profile tool driving the Modify submenu.
+nonisolated struct FaceSubmenuContext: Equatable, Sendable {
+    var hasSourceBody: Bool = false
+    var hasSketch: Bool = false
+    var isPlanarFace: Bool = false
+    var editsStep: Bool = false
+    var canOffsetFace: Bool = false
+    var canSwitchOne: Bool = false
+    var canLoft: Bool = false
+    var revolveActive: Bool = false
+    var sweepActive: Bool = false
+    var totalBodyCount: Int = 0
+    var selectionCount: Int = 0
+    var canMirror: Bool = false
+    var canPatternLinear: Bool = false
+    var canPatternCircular: Bool = false
+    var canPatternAlongPath: Bool = false
+}
+
 /// Pure rules deciding which tools appear on the contextual selection rail
 /// and in what priority order.
 nonisolated enum SelectionToolRules {
@@ -71,42 +91,66 @@ nonisolated enum SelectionToolRules {
         if hasPlane && !hasBodies && !hasShapes && !hasPickedFaces && !hasPickedEdges {
             // Plane only
             add(.sketch)
-            add(.axisPerpToFace)
+            add(.moveRotate)
             add(.planeOffset)
-            add(.text)
-            add(.planeParallelToFace)
-            add(.planeMidplane)
-            add(.axisTwoPlanes)
-        } else if hasBodies && !hasPlane && !hasShapes && !hasPickedFaces && !hasPickedEdges {
-            // Body(ies) only
+            add(.axisPerpToFace)
+            add(.project)
             add(.scale)
-            if context.canPatternLinear { add(.patternLinear) }
-            if context.canPatternCircular { add(.patternCircular) }
-            if context.canPatternAlongPath { add(.patternAlongPath) }
-            if context.totalBodyCount >= 2 { add(.align) }
-            if context.bodyCount == 1 {
-                add(.fillet)
-                add(.chamfer)
-                add(.shell)
-            }
-            add(.visualize)
-            add(.newDrawing)
+            add(.text)
             add(.move)
             add(.rotate)
             if context.canMirror { add(.mirror) }
-            if context.visibleBodyCount >= 2 {
-                add(.union)
-                add(.subtract)
-                add(.intersect)
-            }
-            if context.bodyCount == 1 {
+            if context.totalBodyCount >= 1 {
                 add(.split)
+                add(.replaceFace)
+            }
+        } else if hasBodies && !hasPlane && !hasShapes && !hasPickedFaces && !hasPickedEdges {
+            // Body(ies) only
+            if context.bodyCount == 1 {
+                add(.moveRotate)
+                add(.scale)
+                if context.canMirror { add(.mirror) }
+                if context.canPatternLinear { add(.patternLinear) }
+                if context.canPatternCircular { add(.patternCircular) }
+                add(.fillet)
+                add(.chamfer)
+                add(.shell)
+                add(.split)
+                if context.canPatternAlongPath { add(.patternAlongPath) }
+                if context.totalBodyCount >= 2 { add(.align) }
+                if context.visibleBodyCount >= 2 {
+                    add(.union)
+                    add(.subtract)
+                    add(.intersect)
+                }
+                add(.visualize)
+                add(.newDrawing)
+                add(.move)
+                add(.rotate)
                 add(.imprintEdge)
                 add(.replaceFace)
                 add(.deleteFace)
+            } else {
+                add(.moveRotate)
+                if context.visibleBodyCount >= 2 {
+                    add(.union)
+                    add(.subtract)
+                    add(.intersect)
+                }
+                if context.totalBodyCount >= 2 { add(.align) }
+                if context.canMirror { add(.mirror) }
+                add(.scale)
+                if context.canPatternLinear { add(.patternLinear) }
+                if context.canPatternCircular { add(.patternCircular) }
+                if context.canPatternAlongPath { add(.patternAlongPath) }
+                add(.visualize)
+                add(.newDrawing)
+                add(.move)
+                add(.rotate)
             }
         } else if hasShapes && !hasBodies && !hasPlane && !hasPickedFaces && !hasPickedEdges {
             // Shape(s) only
+            add(.moveRotate)
             if context.closedShapeCount > 0 {
                 if context.closedShapeSketchCount == 1 { add(.extrude) }
                 if context.closedShapeCount == 1 {
@@ -115,7 +159,6 @@ nonisolated enum SelectionToolRules {
                 }
                 add(.loft)
             }
-            add(.move)
             add(.rotate)
             if context.canMirror { add(.mirror) }
             if context.hasSingleSketchLine {
@@ -131,23 +174,34 @@ nonisolated enum SelectionToolRules {
             if context.canLoftPickedFaces && !hasBodies && !hasPlane && !hasShapes && !hasPickedEdges {
                 add(.loft)
             } else if hasBodies {
+                add(.moveRotate)
                 add(.scale)
                 if context.canPatternLinear { add(.patternLinear) }
                 if context.canPatternCircular { add(.patternCircular) }
-                if context.canPatternAlongPath && !hasPlane { add(.patternAlongPath) }
-                if context.totalBodyCount >= 2 { add(.align) }
-                if context.canMirror { add(.mirror) }
-                if context.bodyCount == 1 && (hasPlane || context.closedShapeCount > 0) {
-                    add(.split)
+                if hasPlane {
+                    if context.totalBodyCount >= 2 { add(.align) }
+                    if context.canMirror { add(.mirror) }
+                    if context.bodyCount == 1 { add(.split) }
+                    add(.newDrawing)
+                    add(.move)
+                    add(.rotate)
+                } else {
+                    if context.canPatternAlongPath { add(.patternAlongPath) }
+                    if context.totalBodyCount >= 2 { add(.align) }
+                    if context.bodyCount == 1 && context.closedShapeCount > 0 {
+                        add(.split)
+                    }
+                    if context.bodyCount == 1 && hasShapes {
+                        add(.imprintEdge)
+                    }
+                    if context.canLoftPickedFaces { add(.loft) }
+                    add(.newDrawing)
+                    add(.move)
+                    add(.rotate)
+                    if context.canMirror { add(.mirror) }
                 }
-                if context.bodyCount == 1 && hasShapes && !hasPlane {
-                    add(.imprintEdge)
-                }
-                if context.canLoftPickedFaces { add(.loft) }
-                add(.newDrawing)
-                add(.move)
-                add(.rotate)
             } else if hasShapes {
+                add(.moveRotate)
                 if context.closedShapeCount > 0 {
                     if context.closedShapeSketchCount == 1 { add(.extrude) }
                     if context.closedShapeCount == 1 {
@@ -156,9 +210,8 @@ nonisolated enum SelectionToolRules {
                     }
                     add(.loft)
                 }
-                add(.move)
-                add(.rotate)
                 if context.canMirror { add(.mirror) }
+                add(.rotate)
             } else if context.canLoftPickedFaces {
                 add(.loft)
             }
@@ -166,6 +219,61 @@ nonisolated enum SelectionToolRules {
 
         if let active = context.activeTool {
             add(active)
+        }
+        return result
+    }
+
+    static func faceSubmenuTools(for context: FaceSubmenuContext) -> [SelectionToolKind] {
+        var result: [SelectionToolKind] = []
+        func add(_ kind: SelectionToolKind) {
+            if !result.contains(kind) { result.append(kind) }
+        }
+
+        if context.hasSourceBody {
+            if context.isPlanarFace { add(.sketch) }
+            if context.canOffsetFace { add(.offsetFace) }
+            add(.extrude)
+            add(.shell)
+            if context.isPlanarFace && !context.editsStep { add(.moveRotate) }
+            if context.isPlanarFace { add(.planeOffset) }
+            add(.fillet)
+            add(.chamfer)
+            if context.isPlanarFace && !context.editsStep {
+                add(.scale)
+                add(.rotate)
+            }
+            if context.isPlanarFace { add(.axisPerpToFace) }
+            add(.replaceFace)
+            add(.deleteFace)
+            if context.selectionCount == 1 { add(.split) }
+            if context.canMirror { add(.mirror) }
+            if context.canLoft { add(.loft) }
+            if context.totalBodyCount >= 2 { add(.align) }
+            if context.canPatternLinear { add(.patternLinear) }
+            if context.canPatternCircular { add(.patternCircular) }
+            if context.canPatternAlongPath { add(.patternAlongPath) }
+            add(.visualize)
+            if !context.editsStep { add(.move) }
+            if context.isPlanarFace {
+                add(.offsetEdge)
+                add(.project)
+            }
+            if context.selectionCount == 1 { add(.imprintEdge) }
+            if context.isPlanarFace { add(.text) }
+        } else {
+            add(.extrude)
+            if context.canSwitchOne || context.revolveActive { add(.revolve) }
+            if context.canSwitchOne || context.sweepActive { add(.sweep) }
+            if context.canLoft { add(.loft) }
+            if context.hasSketch { add(.sketch) }
+            if context.canMirror { add(.mirror) }
+            if context.canPatternLinear { add(.patternLinear) }
+            if context.canPatternCircular { add(.patternCircular) }
+            if context.hasSketch {
+                add(.offsetEdge)
+                add(.project)
+                add(.text)
+            }
         }
         return result
     }

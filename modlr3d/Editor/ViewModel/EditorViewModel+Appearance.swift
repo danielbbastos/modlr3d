@@ -713,7 +713,12 @@ extension EditorViewModel {
         // selection (Shift-click convention) instead of clearing it.
         if selectionAdditive {
             let hit = bodyHit ?? bodyToExtendBeside(ray: ray)
-            if let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
+            let depth = hit?.distance ?? .infinity
+            let sketchInFront = sketchOutlineHit(ray: ray, occluderDepth: depth) != nil
+            let fillInFront = profileHit(ray: ray).map { $0.distance <= depth * 1.001 + 1e-2 } ?? false
+            let imageInFront = imageHit(ray: ray).map { $0.distance < depth } ?? false
+            if mode.holdsMixedPick, !sketchInFront, !fillInFront, !imageInFront,
+               let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
                let planeID = planeHit.tile.planeID,
                hit == nil || planeHit.distance < hit!.distance - 1e-3 {
                 selectedPlaneID = selectedPlaneID == planeID ? nil : planeID

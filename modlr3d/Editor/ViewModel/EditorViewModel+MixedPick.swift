@@ -129,12 +129,13 @@ extension EditorViewModel {
             }
             return 0
         }()
-        if selection.count == 1, selectedPlane == nil, shapeCount == 0,
+        let planeCount = (selectedPlane != nil || translatePlaneID != nil || rotateAxisState?.planeBaseline != nil) ? 1 : 0
+        if selection.count == 1, planeCount == 0, shapeCount == 0,
            livePick.isEmpty, let id = selection.first {
             return session.document.body(with: id)?.name ?? L("1 body")
         }
         return SelectionCountText.text(
-            planes: selectedPlane != nil ? 1 : 0,
+            planes: planeCount,
             shapes: shapeCount,
             edges: livePick.edgeCount,
             faces: livePick.faceCount,

@@ -79,10 +79,17 @@ final class SelectionToolModelTests: XCTestCase {
     }
 
     func testPlaneOnlyRules() {
-        let context = SelectionToolContext(planeCount: 1)
+        let noBodies = SelectionToolContext(planeCount: 1, canMirror: true)
         XCTAssertEqual(
-            SelectionToolRules.tools(for: context),
-            [.sketch, .axisPerpToFace, .planeOffset, .text, .planeParallelToFace, .planeMidplane, .axisTwoPlanes]
+            SelectionToolRules.tools(for: noBodies),
+            [.sketch, .moveRotate, .planeOffset, .axisPerpToFace, .project, .scale, .text, .move, .rotate, .mirror]
+        )
+
+        let withBody = SelectionToolContext(totalBodyCount: 1, planeCount: 1, canMirror: true)
+        XCTAssertEqual(
+            SelectionToolRules.tools(for: withBody),
+            [.sketch, .moveRotate, .planeOffset, .axisPerpToFace, .project, .scale, .text,
+             .move, .rotate, .mirror, .split, .replaceFace]
         )
     }
 
@@ -98,10 +105,12 @@ final class SelectionToolModelTests: XCTestCase {
         )
         let tools = SelectionToolRules.tools(for: context)
         XCTAssertEqual(tools, [
-            .scale, .patternLinear, .patternCircular, .patternAlongPath,
-            .fillet, .chamfer, .shell,
-            .visualize, .newDrawing, .move, .rotate, .mirror,
-            .split, .imprintEdge, .replaceFace, .deleteFace,
+            .moveRotate, .scale, .mirror,
+            .patternLinear, .patternCircular,
+            .fillet, .chamfer, .shell, .split,
+            .patternAlongPath,
+            .visualize, .newDrawing, .move, .rotate,
+            .imprintEdge, .replaceFace, .deleteFace,
         ])
         XCTAssertFalse(tools.contains(.align))
         XCTAssertFalse(tools.contains(.union))
@@ -121,9 +130,11 @@ final class SelectionToolModelTests: XCTestCase {
         )
         let tools = SelectionToolRules.tools(for: context)
         XCTAssertEqual(tools, [
-            .scale, .patternLinear, .patternCircular, .patternAlongPath, .align,
-            .visualize, .newDrawing, .move, .rotate, .mirror,
+            .moveRotate,
             .union, .subtract, .intersect,
+            .align, .mirror, .scale,
+            .patternLinear, .patternCircular, .patternAlongPath,
+            .visualize, .newDrawing, .move, .rotate,
         ])
         XCTAssertFalse(tools.contains(.fillet))
         XCTAssertFalse(tools.contains(.chamfer))
@@ -144,7 +155,7 @@ final class SelectionToolModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SelectionToolRules.tools(for: oneClosed),
-            [.extrude, .revolve, .sweep, .loft, .move, .rotate, .mirror, .planeOnCurve]
+            [.moveRotate, .extrude, .revolve, .sweep, .loft, .rotate, .mirror, .planeOnCurve]
         )
 
         let twoClosedSameSketch = SelectionToolContext(
@@ -155,7 +166,7 @@ final class SelectionToolModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SelectionToolRules.tools(for: twoClosedSameSketch),
-            [.extrude, .loft, .move, .rotate, .mirror]
+            [.moveRotate, .extrude, .loft, .rotate, .mirror]
         )
 
         let twoClosedDifferentSketches = SelectionToolContext(
@@ -166,7 +177,7 @@ final class SelectionToolModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SelectionToolRules.tools(for: twoClosedDifferentSketches),
-            [.loft, .move, .rotate]
+            [.moveRotate, .loft, .rotate]
         )
 
         let singleLine = SelectionToolContext(
@@ -177,7 +188,7 @@ final class SelectionToolModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SelectionToolRules.tools(for: singleLine),
-            [.move, .rotate, .mirror, .axisAlongEdge, .planePerpToEdge, .planeThroughEdgeAtAngle, .planeOnCurve]
+            [.moveRotate, .rotate, .mirror, .axisAlongEdge, .planePerpToEdge, .planeThroughEdgeAtAngle, .planeOnCurve]
         )
     }
 
@@ -194,7 +205,7 @@ final class SelectionToolModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SelectionToolRules.tools(for: planeAndBody),
-            [.scale, .patternLinear, .patternCircular, .align, .mirror, .split, .newDrawing, .move, .rotate]
+            [.moveRotate, .scale, .patternLinear, .patternCircular, .align, .mirror, .split, .newDrawing, .move, .rotate]
         )
 
         let shapeAndBody = SelectionToolContext(
@@ -208,7 +219,7 @@ final class SelectionToolModelTests: XCTestCase {
         )
         XCTAssertEqual(
             SelectionToolRules.tools(for: shapeAndBody),
-            [.scale, .mirror, .split, .imprintEdge, .newDrawing, .move, .rotate]
+            [.moveRotate, .scale, .split, .imprintEdge, .newDrawing, .move, .rotate, .mirror]
         )
 
         let pickedFacesLoft = SelectionToolContext(pickedFaceCount: 2, canLoftPickedFaces: true)
@@ -232,9 +243,11 @@ final class SelectionToolModelTests: XCTestCase {
         XCTAssertEqual(vm.selectionCountText, "1 plane")
         XCTAssertEqual(vm.selectionRailSubtitle, "1 plane")
         XCTAssertTrue(vm.showsSelectionToolRail)
+        XCTAssertNotNil(vm.gizmoOrigin)
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
         XCTAssertEqual(
             SelectionToolRules.tools(for: vm.selectionToolContext),
-            [.sketch, .axisPerpToFace, .planeOffset, .text, .planeParallelToFace, .planeMidplane, .axisTwoPlanes]
+            [.sketch, .moveRotate, .planeOffset, .axisPerpToFace, .project, .scale, .text, .move, .rotate, .mirror]
         )
     }
 
@@ -408,23 +421,167 @@ final class SelectionToolModelTests: XCTestCase {
         vm.session.perform(AddSketchCommand(sketch: sketch))
 
         vm.selectedSketchEntityIDs = [lineID]
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
         vm.beginRotateTool()
         XCTAssertEqual(vm.mode, .rotatingAroundAxis)
         XCTAssertEqual(vm.selectionRailSubtitle, "1 shape")
         let rotateTools = SelectionToolRules.tools(for: vm.selectionToolContext)
-        XCTAssertTrue(rotateTools.contains(.move))
+        XCTAssertTrue(rotateTools.contains(.moveRotate))
         XCTAssertTrue(rotateTools.contains(.rotate))
         XCTAssertEqual(vm.selectionToolContext.activeTool, .rotate)
 
-        // Switching off a body transform tool keeps the body selected in `.selected`.
+        // Switching off a body transform tool keeps the body selected in `.selected`
+        // and restores `.moveRotate` as the active tool.
         let body = addBox(vm, name: "Block", at: .zero)
         vm.cancelToolSelection()
         vm.selection = [body.id]
         vm.updateModeForSelection()
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
+        vm.beginScaleTool()
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .scale)
+        vm.cancelActiveTransformToolWithoutDeselecting()
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
         vm.beginMoveTool()
         XCTAssertEqual(vm.mode, .translating)
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .move)
         vm.cancelActiveTransformToolWithoutDeselecting()
         XCTAssertEqual(vm.selection, [body.id])
         XCTAssertEqual(vm.mode, .selected(body.id))
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
+    }
+
+    func testAdditiveTapOnSketchLineOverConstructionPlaneTogglesSketchEntity() throws {
+        let vm = try makeViewModel()
+        let plane = ConstructionPlane(plane: .ground, size: 40)
+        vm.session.perform(AddConstructionPlaneCommand(plane: plane))
+        let lineID = UUID()
+        let sketch = Sketch(name: "S", plane: .ground, entities: [
+            .line(id: lineID, a: SIMD2(-5, 0), b: SIMD2(5, 0)),
+        ])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+
+        vm.selectionAdditive = true
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 20, 0), direction: SIMD3(0, -1, 0))))
+        vm.selectionAdditive = false
+
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [lineID])
+        XCTAssertNil(vm.selectedPlaneID)
+    }
+
+    func testSelectionRailLabelsQualifyPlaneAndAxisConstructions() {
+        XCTAssertEqual(PlaneConstruction.offset.railLabel.title, "Offset")
+        XCTAssertNil(PlaneConstruction.offset.railLabel.mode)
+        XCTAssertEqual(PlaneConstruction.offset.selectionRailLabel.title, "Plane: Offset")
+        XCTAssertNil(PlaneConstruction.offset.selectionRailLabel.mode)
+
+        XCTAssertEqual(PlaneConstruction.parallelToFaceAtPoint.railLabel.title, "Parallel to Face")
+        XCTAssertEqual(PlaneConstruction.parallelToFaceAtPoint.railLabel.mode, "at point")
+        XCTAssertEqual(PlaneConstruction.parallelToFaceAtPoint.selectionRailLabel.title, "Plane: Parallel to Face")
+        XCTAssertEqual(PlaneConstruction.parallelToFaceAtPoint.selectionRailLabel.mode, "at point")
+
+        XCTAssertEqual(AxisConstruction.perpendicularToFaceAtPoint.railLabel.title, "Perpendicular to Face")
+        XCTAssertEqual(AxisConstruction.perpendicularToFaceAtPoint.railLabel.mode, "at point")
+        XCTAssertEqual(AxisConstruction.perpendicularToFaceAtPoint.selectionRailLabel.title, "Axis: Perpendicular to Face")
+        XCTAssertEqual(AxisConstruction.perpendicularToFaceAtPoint.selectionRailLabel.mode, "at point")
+
+        XCTAssertEqual(AxisConstruction.twoPlanes.selectionRailLabel.title, "Axis: Through 2 Planes")
+        XCTAssertNil(AxisConstruction.twoPlanes.selectionRailLabel.mode)
+        XCTAssertEqual(AxisConstruction.alongEdge.selectionRailLabel.title, "Axis: Along Edge")
+        XCTAssertNil(AxisConstruction.alongEdge.selectionRailLabel.mode)
+    }
+
+    func testPlaneGizmoScaleMirrorProjectAndReplaceFace() throws {
+        let vm = try makeViewModel()
+        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        vm.session.perform(AddConstructionPlaneCommand(plane: plane))
+
+        // Gizmo move + undo
+        vm.selectItemPlane(plane.id)
+        XCTAssertNotNil(vm.gizmoOrigin)
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
+        vm.beginMove()
+        vm.updateMove(delta: SIMD3(0, 3, 0))
+        vm.endMove()
+        XCTAssertEqual(vm.session.document.planes.first?.plane.origin.y ?? 0, 8, accuracy: 1e-6)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.planes.first?.plane.origin.y ?? 0, 5, accuracy: 1e-6)
+
+        // Gizmo rotate + undo
+        vm.selectItemPlane(plane.id)
+        vm.beginMove()
+        vm.applyRotation(part: .xRing, degrees: 90)
+        vm.endMove()
+        XCTAssertEqual(abs(vm.session.document.planes.first?.plane.normal.z ?? 0), 1, accuracy: 1e-6)
+        vm.undo()
+        XCTAssertEqual(abs(vm.session.document.planes.first?.plane.normal.y ?? 0), 1, accuracy: 1e-6)
+
+        // Scale + undo
+        vm.selectItemPlane(plane.id)
+        vm.beginScaleTool()
+        XCTAssertTrue(vm.scaleEntryActive)
+        vm.commitScale(factor: 2)
+        XCTAssertEqual(vm.session.document.planes.first?.size ?? 0, 40, accuracy: 1e-6)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.planes.first?.size ?? 0, 20, accuracy: 1e-6)
+
+        // Mirror (keep originals) + undo
+        vm.selectItemPlane(plane.id)
+        vm.mirrorKeepsOriginals = true
+        vm.mirrorSelection(across: .ground)
+        XCTAssertEqual(vm.session.document.planes.count, 2)
+        XCTAssertEqual(vm.session.document.planes[1].plane.origin.y, -5, accuracy: 1e-6)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.planes.count, 1)
+
+        // Replace Face pre-seeds target plane
+        vm.selectItemPlane(plane.id)
+        vm.beginReplaceFace()
+        XCTAssertEqual(vm.mode, .pickingReplaceFace)
+        XCTAssertEqual(vm.replaceSeedTargetPlane, plane.plane)
+        vm.cancelReplaceFace()
+
+        // Project enters sketch on that plane with .project armed
+        vm.selectItemPlane(plane.id)
+        vm.startSketch(tool: .project)
+        guard case .sketching(_, tool: .project) = vm.mode else {
+            return XCTFail("Expected sketching with .project, got \(vm.mode)")
+        }
+        XCTAssertEqual(vm.activeSketch?.plane, plane.plane)
+    }
+
+    func testFaceSubmenuToolOrderForPlanarFaceAndSketchProfile() {
+        let planarFace = FaceSubmenuContext(
+            hasSourceBody: true,
+            isPlanarFace: true,
+            canOffsetFace: true,
+            canLoft: true,
+            totalBodyCount: 2,
+            selectionCount: 1,
+            canMirror: true,
+            canPatternLinear: true,
+            canPatternCircular: true,
+            canPatternAlongPath: true
+        )
+        XCTAssertEqual(SelectionToolRules.faceSubmenuTools(for: planarFace), [
+            .sketch, .offsetFace, .extrude, .shell, .moveRotate, .planeOffset, .fillet,
+            .chamfer, .scale, .rotate, .axisPerpToFace, .replaceFace, .deleteFace,
+            .split, .mirror, .loft, .align,
+            .patternLinear, .patternCircular, .patternAlongPath,
+            .visualize, .move, .offsetEdge, .project, .imprintEdge, .text,
+        ])
+
+        let sketchProfile = FaceSubmenuContext(
+            hasSketch: true,
+            canSwitchOne: true,
+            canLoft: true,
+            canMirror: true,
+            canPatternLinear: true,
+            canPatternCircular: true
+        )
+        XCTAssertEqual(SelectionToolRules.faceSubmenuTools(for: sketchProfile), [
+            .extrude, .revolve, .sweep, .loft, .sketch, .mirror,
+            .patternLinear, .patternCircular,
+            .offsetEdge, .project, .text,
+        ])
     }
 }

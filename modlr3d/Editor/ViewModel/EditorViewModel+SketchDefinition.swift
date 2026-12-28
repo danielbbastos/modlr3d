@@ -107,6 +107,10 @@ extension EditorViewModel {
             beginSketch(on: .readable(origin: plane.origin, normal: plane.normal), tool: tool)
             return
         }
+        if case .extruding = mode, let sketchID = toolContext?.sketchID {
+            openItemSketch(sketchID, arming: tool ?? .line, moveCamera: true)
+            return
+        }
         cancelTool()
         selection.removeAll()
         // Looking straight at a plane just defined by a view: sketch on it.

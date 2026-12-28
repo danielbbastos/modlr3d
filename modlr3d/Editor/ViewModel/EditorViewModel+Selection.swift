@@ -408,7 +408,7 @@ extension EditorViewModel {
                 case nil: return nil
                 }
             default:
-                return (modelSketchMoveToolArmed && hasModelSketchSelection) ? .move : nil
+                return gizmoOrigin != nil ? .moveRotate : nil
             }
         }()
 
@@ -446,11 +446,12 @@ extension EditorViewModel {
         }
 
         let pick = livePick
+        let hasActivePlane = selectedPlane != nil || translatePlaneID != nil || rotateAxisState?.planeBaseline != nil
         return SelectionToolContext(
             bodyCount: selection.count,
             totalBodyCount: session.document.bodies.count,
             visibleBodyCount: visibleBodyCount,
-            planeCount: selectedPlane != nil ? 1 : 0,
+            planeCount: hasActivePlane ? 1 : 0,
             sketchEntityCount: sketchEntityCount,
             closedShapeSketchCount: closedShapeSketchCount,
             closedShapeCount: closedShapeCount,
