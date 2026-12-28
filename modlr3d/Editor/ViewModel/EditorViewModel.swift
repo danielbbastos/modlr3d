@@ -116,6 +116,7 @@ final class EditorViewModel {
                mode != .pickingMirrorSource && mode != .pickingMirrorPlane,
                armedMirrorTool != nil {
                 armedMirrorTool = nil
+                mirrorPreviewGeneration &+= 1
                 mirrorPreviewEntries.removeAll()
                 mirrorTargets = []
                 mirrorSketchTarget = nil
@@ -2901,6 +2902,7 @@ final class EditorViewModel {
     /// Interactive Mirror tool state and live preview entries.
     var armedMirrorTool: MirrorToolState?
     var mirrorPreviewEntries: [MirrorPreviewEntry] = []
+    @ObservationIgnored var mirrorPreviewGeneration: UInt64 = 0
     /// The body the shell pick previews from: the replayed input while
     /// editing, else the live document body.
     var shellSourceBody: Body? {

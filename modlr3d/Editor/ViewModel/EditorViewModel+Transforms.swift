@@ -966,6 +966,7 @@ extension EditorViewModel {
         cancelSectionPlanePick()
         if armedMirrorTool != nil {
             armedMirrorTool = nil
+            mirrorPreviewGeneration &+= 1
             mirrorPreviewEntries.removeAll()
             mirrorTargets = []
             mirrorSketchTarget = nil

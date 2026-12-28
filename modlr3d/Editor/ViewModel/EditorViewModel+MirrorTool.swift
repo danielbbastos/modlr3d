@@ -73,6 +73,7 @@ extension EditorViewModel {
         let restorePlaneID = armedMirrorTool?.planeTargetID ?? mirrorPlaneTargetID
         let restoreBodies = armedMirrorTool.map { Set($0.bodies) } ?? mirrorTargets
         armedMirrorTool = nil
+        mirrorPreviewGeneration &+= 1
         mirrorPreviewEntries.removeAll()
         mirrorTargets = []
         mirrorSketchTarget = nil
@@ -115,6 +116,7 @@ extension EditorViewModel {
         guard var state = armedMirrorTool else { return }
         state.clearPlane()
         armedMirrorTool = state
+        mirrorPreviewGeneration &+= 1
         mirrorPreviewEntries.removeAll()
         mode = .pickingMirrorPlane
     }
@@ -213,41 +215,60 @@ extension EditorViewModel {
     }
 
     func rebuildMirrorToolPreview() {
+        mirrorPreviewGeneration &+= 1
+        let generation = mirrorPreviewGeneration
         mirrorPreviewEntries.removeAll()
         armedMirrorTool?.failureMessage = nil
         guard let state = armedMirrorTool, let plane = state.mirrorPlane else { return }
         guard !state.bodies.isEmpty else { return }
 
-        var entries: [MirrorPreviewEntry] = []
-        let n = simd_normalize(plane.normal)
-        for id in state.bodies {
-            guard let body = session.document.body(with: id) else { continue }
-            let world = body.euclidMesh().transformed(by: body.transform.euclid)
-            let mirrored = KernelOps.mirror(mesh: world, across: plane)
-            guard !mirrored.polygons.isEmpty else { continue }
-            let t = body.transform.translation
-            let pivot = t - 2 * simd_dot(t - plane.origin, n) * n
-            var transform = Transform3D.identity
-            transform.translation = pivot
-            let localMesh = mirrored.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
-            let render = EuclidBridge.renderMesh(from: localMesh)
-            mirrorStepPreviewRevision &+= 1
-            let rev = (UInt64(1) << 60) | mirrorStepPreviewRevision
-            entries.append(MirrorPreviewEntry(
-                sourceID: id,
-                previewID: BodyID(),
-                renderMesh: render,
-                edges: FeatureEdgeSet(segments: []),
-                meshRevision: rev,
-                modelMatrix: transform.matrixFloat
-            ))
+        let inputs: [(BodyID, Euclid.Mesh, Transform3D)] = state.bodies.compactMap { id in
+            guard let body = session.document.body(with: id) else { return nil }
+            return (id, body.euclidMesh(), body.transform)
         }
-        if entries.isEmpty {
-            armedMirrorTool?.failureMessage = L("Mirror produced no geometry.")
-        } else {
-            armedMirrorTool?.failureMessage = nil
+        guard !inputs.isEmpty else { return }
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let n = simd_normalize(plane.normal)
+            var computed: [(sourceID: BodyID, render: RenderMesh, matrix: simd_float4x4)] = []
+            for (id, mesh, bodyTransform) in inputs {
+                let world = mesh.transformed(by: bodyTransform.euclid)
+                let mirrored = KernelOps.mirror(mesh: world, across: plane)
+                guard !mirrored.polygons.isEmpty else { continue }
+                let t = bodyTransform.translation
+                let pivot = t - 2 * simd_dot(t - plane.origin, n) * n
+                var transform = Transform3D.identity
+                transform.translation = pivot
+                let localMesh = mirrored.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
+                let render = EuclidBridge.renderMesh(from: localMesh)
+                computed.append((id, render, transform.matrixFloat))
+            }
+            await MainActor.run { [weak self] in
+                guard let self,
+                      self.mirrorPreviewGeneration == generation,
+                      self.armedMirrorTool != nil
+                else { return }
+                var entries: [MirrorPreviewEntry] = []
+                for item in computed {
+                    self.mirrorStepPreviewRevision &+= 1
+                    let rev = (UInt64(1) << 60) | self.mirrorStepPreviewRevision
+                    entries.append(MirrorPreviewEntry(
+                        sourceID: item.sourceID,
+                        previewID: BodyID(),
+                        renderMesh: item.render,
+                        edges: FeatureEdgeSet(segments: []),
+                        meshRevision: rev,
+                        modelMatrix: item.matrix
+                    ))
+                }
+                if entries.isEmpty {
+                    self.armedMirrorTool?.failureMessage = L("Mirror produced no geometry.")
+                } else {
+                    self.armedMirrorTool?.failureMessage = nil
+                }
+                self.mirrorPreviewEntries = entries
+            }
         }
-        mirrorPreviewEntries = entries
     }
 
     func applyMirrorTool() {
@@ -259,6 +280,7 @@ extension EditorViewModel {
 
         // Clear tool state before committing.
         armedMirrorTool = nil
+        mirrorPreviewGeneration &+= 1
         mirrorPreviewEntries.removeAll()
         mirrorTargets = []
         mirrorSketchTarget = nil

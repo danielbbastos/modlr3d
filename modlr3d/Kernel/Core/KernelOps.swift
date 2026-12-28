@@ -241,7 +241,7 @@ nonisolated enum KernelOps {
         about pivot: SIMD3<Double>,
         factors: SIMD3<Double>
     ) -> Euclid.Mesh {
-        guard factors.x > 1e-6, factors.y > 1e-6, factors.z > 1e-6 else { return mesh }
+        guard factors.x > 1e-6, factors.y > 1e-6, factors.z > 1e-6 else { return Euclid.Mesh([]) }
         let inv = SIMD3(1.0 / factors.x, 1.0 / factors.y, 1.0 / factors.z)
         func scalePoint(_ v: Vector) -> Vector {
             let p = SIMD3(v.x, v.y, v.z)

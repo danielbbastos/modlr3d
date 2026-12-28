@@ -103,6 +103,10 @@ final class ScaleToolStateTests: XCTestCase {
         XCTAssertEqual(scaledSize.z, 5.0, accuracy: 0.05)
         let origSize = origBounds.max - origBounds.min
         XCTAssertEqual(origSize.x, 10.0, accuracy: 0.05, "Original handle must not be mutated")
+        XCTAssertTrue(
+            KernelOps.scale(mesh: Mesh.cube(size: 10), about: .zero, factors: SIMD3(0, 1, 1)).polygons.isEmpty,
+            "Invalid scale factor must return an empty mesh"
+        )
     }
 
     func testFeatureGraphScaleReplay() throws {
