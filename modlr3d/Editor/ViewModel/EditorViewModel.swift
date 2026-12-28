@@ -2298,6 +2298,7 @@ final class EditorViewModel {
     var scaleDragState: ScaleDragState?
     var scalePivotDragActive = false
     var scalePreviewEntries: [ScalePreviewEntry] = []
+    var isCommittingScale = false
     @ObservationIgnored var scalePreviewRevision: UInt64 = 0
 
     // MARK: - Rotate Around Axis (plan §B6, spec §5.3)

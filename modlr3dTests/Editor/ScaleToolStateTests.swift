@@ -142,4 +142,85 @@ final class ScaleToolStateTests: XCTestCase {
         XCTAssertEqual(size.y, 10.0, accuracy: 0.05)
         XCTAssertEqual(size.z, 5.0, accuracy: 0.05)
     }
+
+    func testFeatureKindScaleCodableRoundTrip() throws {
+        let bodyRef = BodyRef(producer: FeatureID(), bodyID: BodyID())
+        let original = FeatureKind.scale(
+            body: bodyRef,
+            factors: PointWrapper(SIMD3(2.0, 0.5, 3.0)),
+            pivot: PointWrapper(SIMD3(1.0, -2.0, 4.5))
+        )
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(FeatureKind.self, from: data)
+        guard case let .scale(ref, factors, pivot) = decoded else {
+            return XCTFail("Expected decoded FeatureKind.scale")
+        }
+        XCTAssertEqual(ref, bodyRef)
+        XCTAssertEqual(factors.point, SIMD3(2.0, 0.5, 3.0))
+        XCTAssertEqual(pivot.point, SIMD3(1.0, -2.0, 4.5))
+    }
+
+    func testEvalScaleWithOffsetPivotPreservesBodyID() throws {
+        let bodyID = BodyID()
+        let boxNode = FeatureNode(
+            name: "Box",
+            kind: .primitive(spec: .box(width: 10, depth: 10, height: 10), placement: .identity),
+            outputBodyIDs: [bodyID]
+        )
+        let scaleNode = FeatureNode(
+            name: "Scale",
+            kind: .scale(
+                body: BodyRef(producer: boxNode.id, bodyID: bodyID),
+                factors: PointWrapper(SIMD3(2.0, 1.0, 1.0)),
+                pivot: PointWrapper(SIMD3(5.0, 0.0, 0.0))
+            ),
+            outputBodyIDs: [bodyID]
+        )
+        let graph = FeatureGraph(nodes: [boxNode, scaleNode])
+        var nextRev: UInt64 = 1
+        let result = graph.evaluate(sketches: [], planes: [], naming: SignatureNaming(), nextRevision: {
+            defer { nextRev += 1 }
+            return nextRev
+        })
+        XCTAssertTrue(result.errors.isEmpty, "Unexpected errors: \(result.errors)")
+        let scaledBody = try XCTUnwrap(result.bodies.first { $0.id == bodyID })
+        XCTAssertNotNil(scaledBody.brep)
+        XCTAssertGreaterThan(scaledBody.edges.segmentCount, 0)
+        let placed = try XCTUnwrap(OCCTKernel.transformed(try XCTUnwrap(scaledBody.brep), by: scaledBody.transform))
+        let b = try XCTUnwrap(OCCTKernel.bounds(placed))
+        XCTAssertEqual(b.min.x, -15.0, accuracy: 0.05)
+        XCTAssertEqual(b.max.x, 5.0, accuracy: 0.05)
+    }
+
+    func testProjectMergeKitRemapsScalePivot() throws {
+        let bodyID = BodyID()
+        let boxNode = FeatureNode(
+            name: "Box",
+            kind: .primitive(spec: .box(width: 10, depth: 10, height: 10), placement: .identity),
+            outputBodyIDs: [bodyID]
+        )
+        let scaleNode = FeatureNode(
+            name: "Scale",
+            kind: .scale(
+                body: BodyRef(producer: boxNode.id, bodyID: bodyID),
+                factors: PointWrapper(SIMD3(2.0, 3.0, 4.0)),
+                pivot: PointWrapper(SIMD3(1.0, 2.0, 3.0))
+            ),
+            outputBodyIDs: [bodyID]
+        )
+        var guest = DesignDocument()
+        guest.features = FeatureGraph(nodes: [boxNode, scaleNode])
+        let merged = ProjectMergeKit.insert(guest, into: DesignDocument(), translation: SIMD3(10, 20, 30))
+        let remappedScale = try XCTUnwrap(merged.document.features.nodes.first {
+            if case .scale = $0.kind { return true }
+            return false
+        })
+        guard case let .scale(ref, factors, pivot) = remappedScale.kind else {
+            return XCTFail("Expected remapped FeatureKind.scale")
+        }
+        XCTAssertNotEqual(ref.bodyID, bodyID)
+        XCTAssertNotEqual(ref.producer, boxNode.id)
+        XCTAssertEqual(factors.point, SIMD3(2.0, 3.0, 4.0))
+        XCTAssertEqual(pivot.point, SIMD3(11.0, 22.0, 33.0))
+    }
 }

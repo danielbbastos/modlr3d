@@ -44,7 +44,7 @@ extension EditorViewModel {
             } ?? false
         case .move: bodyStepEdit != nil
         case .mirror: armedMirrorTool?.canApply ?? (bodyStepEdit != nil)
-        case .scale: scaleTool?.canApply ?? true
+        case .scale: (scaleTool?.canApply ?? true) && !isCommittingScale
         case .primitive: true
         case .union, .subtract, .intersect: canCommitBooleanTool
         case .imprint, nil: false

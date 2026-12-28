@@ -414,9 +414,8 @@ extension EditorViewModel {
                 commitTransforms(title: L("Scale"), before: before, after: after)
                 session.save()
             } else {
-                if commitNonUniformScale(ids: ids, factors: factors, pivot: pivot, copy: copy) {
-                    closeScaleTool()
-                }
+                guard !isCommittingScale else { return }
+                commitNonUniformScale(ids: ids, factors: factors, pivot: pivot, copy: copy)
             }
         }
     }
@@ -460,86 +459,127 @@ extension EditorViewModel {
         factors: SIMD3<Double>,
         pivot: SIMD3<Double>,
         copy: Bool
-    ) -> Bool {
-        var document = session.document
-        var commands: [DocumentCommand] = []
-        var resultIDs: Set<BodyID> = []
-        for id in ids {
-            guard let body = session.document.body(with: id) else { continue }
-            let world = body.euclidMesh().transformed(by: body.transform.euclid)
-            let scaled = KernelOps.scale(mesh: world, about: pivot, factors: factors)
-            guard !scaled.polygons.isEmpty else {
-                reportFailure(L("Scale produced no geometry."))
-                return false
-            }
-            let newOrigin = pivot + (body.transform.translation - pivot) * factors
-            var transform = Transform3D.identity
-            transform.translation = newOrigin
-            let localMesh = scaled.translated(by: Vector(-newOrigin.x, -newOrigin.y, -newOrigin.z))
-            var outBody = Body(
-                id: copy ? BodyID() : id,
-                name: copy ? document.uniqueBodyName(base: body.name) : body.name,
-                transform: transform,
-                primitive: nil,
-                euclidMesh: localMesh,
-                revision: document.nextRevision()
-            )
-            if OCCTKernel.useOCCTAsSourceOfTruth, let sourceBrep = body.brep {
-                var toLocal = Transform3D.identity
-                toLocal.translation = -newOrigin
-                guard let placed = OCCTKernel.transformed(sourceBrep, by: body.transform),
-                      let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors),
-                      let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal)
-                else {
-                    // Never silently degrade an OCCT-owned B-rep body to mesh-only,
-                    // and abort the whole commit so multi-body selections stay consistent.
-                    reportFailure(L("Could not scale solid geometry."))
-                    return false
-                }
-                outBody.brep = localBrep
-                let m = OCCTKernel.renderMesh(from: localBrep)
-                if !m.positions.isEmpty {
-                    outBody.render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
-                    outBody.edges = FeatureEdgeExtractor.edges(from: outBody.render)
-                }
-            }
-            // Scaled copies are independent bodies (matching `commitScaleCopy`
-            // and Move/Rotate Copy) rather than owned by an in-place `.scale` node.
-            if copy {
-                document.bodies.append(outBody)
-                commands.append(AddBodyCommand(body: outBody, title: L("Scale Copy")))
-                resultIDs.insert(outBody.id)
-            } else {
-                commands.append(ReplaceBodyCommand(
-                    title: L("Scale"), before: body, after: outBody
-                ))
-                if let owner = featureNode(owning: id) {
-                    let node = FeatureNode(
-                        name: L("Scale"),
-                        kind: .scale(
-                            body: BodyRef(producer: owner.id, bodyID: id),
-                            factors: PointWrapper(factors),
-                            pivot: PointWrapper(pivot)
-                        ),
-                        outputBodyIDs: [id]
-                    )
-                    commands.append(AppendFeatureCommand(node: node))
-                }
-                resultIDs.insert(id)
-            }
+    ) {
+        let useOCCT = OCCTKernel.useOCCTAsSourceOfTruth
+        let items: [(id: BodyID, body: Body, ownerID: FeatureID?)] = ids.compactMap { id in
+            guard let body = session.document.body(with: id) else { return nil }
+            return (id, body, featureNode(owning: id)?.id)
         }
-        guard !commands.isEmpty else {
+        guard !items.isEmpty else {
             reportFailure(L("Scale produced no geometry."))
-            return false
+            return
         }
-        session.perform(commands.count == 1
-            ? commands[0]
-            : CompositeCommand(title: copy ? L("Scale Copy") : L("Scale"), commands: commands))
-        selection = resultIDs
-        if resultIDs.count == 1, let only = resultIDs.first {
-            mode = .selected(only)
+        isCommittingScale = true
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            enum Built {
+                case failure(String)
+                case success([(source: Body, ownerID: FeatureID?, localMesh: Euclid.Mesh, transform: Transform3D, brep: BRepHandle?, render: RenderMesh?, edges: FeatureEdgeSet?)])
+            }
+            var built: [(source: Body, ownerID: FeatureID?, localMesh: Euclid.Mesh, transform: Transform3D, brep: BRepHandle?, render: RenderMesh?, edges: FeatureEdgeSet?)] = []
+            var outcome: Built?
+            for item in items {
+                let body = item.body
+                let world = body.euclidMesh().transformed(by: body.transform.euclid)
+                let scaled = KernelOps.scale(mesh: world, about: pivot, factors: factors)
+                guard !scaled.polygons.isEmpty else {
+                    outcome = .failure(L("Scale produced no geometry."))
+                    break
+                }
+                let newOrigin = pivot + (body.transform.translation - pivot) * factors
+                var transform = Transform3D.identity
+                transform.translation = newOrigin
+                let localMesh = scaled.translated(by: Vector(-newOrigin.x, -newOrigin.y, -newOrigin.z))
+                var outBrep: BRepHandle?
+                var outRender: RenderMesh?
+                var outEdges: FeatureEdgeSet?
+                if useOCCT, let sourceBrep = body.brep {
+                    var toLocal = Transform3D.identity
+                    toLocal.translation = -newOrigin
+                    guard let placed = OCCTKernel.transformed(sourceBrep, by: body.transform),
+                          let scaledBrep = OCCTKernel.nonUniformlyScaled(placed, about: pivot, factors: factors),
+                          let localBrep = OCCTKernel.transformed(scaledBrep, by: toLocal)
+                    else {
+                        // Never silently degrade an OCCT-owned B-rep body to mesh-only,
+                        // and abort the whole commit so multi-body selections stay consistent.
+                        outcome = .failure(L("Could not scale solid geometry."))
+                        break
+                    }
+                    outBrep = localBrep
+                    let m = OCCTKernel.renderMesh(from: localBrep)
+                    if !m.positions.isEmpty {
+                        let render = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+                        outRender = render
+                        outEdges = FeatureEdgeExtractor.edges(from: render)
+                    }
+                }
+                built.append((body, item.ownerID, localMesh, transform, outBrep, outRender, outEdges))
+            }
+            let finalOutcome = outcome ?? .success(built)
+
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isCommittingScale = false
+                switch finalOutcome {
+                case .failure(let message):
+                    self.reportFailure(message)
+                case .success(let entries):
+                    var document = self.session.document
+                    var commands: [DocumentCommand] = []
+                    var resultIDs: Set<BodyID> = []
+                    for entry in entries {
+                        let body = entry.source
+                        var outBody = Body(
+                            id: copy ? BodyID() : body.id,
+                            name: copy ? document.uniqueBodyName(base: body.name) : body.name,
+                            transform: entry.transform,
+                            primitive: nil,
+                            euclidMesh: entry.localMesh,
+                            revision: document.nextRevision()
+                        )
+                        if let brep = entry.brep { outBody.brep = brep }
+                        if let render = entry.render { outBody.render = render }
+                        if let edges = entry.edges { outBody.edges = edges }
+                        // Scaled copies are independent bodies (matching `commitScaleCopy`
+                        // and Move/Rotate Copy) rather than owned by an in-place `.scale` node.
+                        if copy {
+                            document.bodies.append(outBody)
+                            commands.append(AddBodyCommand(body: outBody, title: L("Scale Copy")))
+                            resultIDs.insert(outBody.id)
+                        } else {
+                            commands.append(ReplaceBodyCommand(
+                                title: L("Scale"), before: body, after: outBody
+                            ))
+                            if let ownerID = entry.ownerID {
+                                let node = FeatureNode(
+                                    name: L("Scale"),
+                                    kind: .scale(
+                                        body: BodyRef(producer: ownerID, bodyID: body.id),
+                                        factors: PointWrapper(factors),
+                                        pivot: PointWrapper(pivot)
+                                    ),
+                                    outputBodyIDs: [body.id]
+                                )
+                                commands.append(AppendFeatureCommand(node: node))
+                            }
+                            resultIDs.insert(body.id)
+                        }
+                    }
+                    guard !commands.isEmpty else {
+                        self.reportFailure(L("Scale produced no geometry."))
+                        return
+                    }
+                    self.session.perform(commands.count == 1
+                        ? commands[0]
+                        : CompositeCommand(title: copy ? L("Scale Copy") : L("Scale"), commands: commands))
+                    self.selection = resultIDs
+                    if resultIDs.count == 1, let only = resultIDs.first {
+                        self.mode = .selected(only)
+                    }
+                    self.closeScaleTool()
+                    self.session.save()
+                }
+            }
         }
-        session.save()
-        return true
     }
 }
