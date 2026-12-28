@@ -39,11 +39,15 @@ struct ToolPillContent {
 
     var glyph: Glyph
     var title: String
-    /// A count or a stage, beside the title; `statusIsFailure` draws it in
-    /// orange (a refusal).
+    /// A count or a stage beside the title, or a refusal (`statusIsFailure`)
+    /// drawn in orange on its own line below the description.
     var status: String?
     var statusIsFailure = false
     var statusID: String?
+    /// Counts and stages shown inline next to the title.
+    var inlineStatus: String? { statusIsFailure ? nil : status }
+    /// Orange refusal/failure message shown on its own line below the description.
+    var failureStatus: String? { statusIsFailure ? status : nil }
     /// A short live note after the status (the blend drag's ceiling), shown
     /// with the window closed.
     var note: String?
@@ -201,8 +205,13 @@ struct ToolPillContent {
             }
         case .scale:
             content.glyph = .system(ToolGlyphs.scale)
-            content.title = L("Scale")
-            content.description = L("Uniform, about the body pivot")
+            content.title = ScaleToolText.title
+            if let state = vm.scaleTool {
+                setStatus(ScaleToolText.status(state: state))
+                content.description = ScaleToolText.instruction(state: state)
+            } else {
+                content.description = L("Uniform, about the body pivot")
+            }
             content.cancelID = "ScaleCancel"
             content.applyID = "ScaleApply"
         case .rotate:
@@ -280,10 +289,17 @@ struct ToolPillContent {
             content.applyID = "MoveStepApply"
         case .mirror:
             content.glyph = .system(ToolGlyphs.mirror)
-            content.title = L("Mirror")
-            content.description = BodyToolText.mirrorStepInstruction
-            content.cancelID = "MirrorStepCancel"
-            content.applyID = "MirrorStepApply"
+            content.title = MirrorToolText.title
+            if let state = vm.armedMirrorTool {
+                setStatus(MirrorToolText.status(state: state))
+                content.description = MirrorToolText.instruction(state: state)
+                content.cancelID = "MirrorCancel"
+                content.applyID = "MirrorApply"
+            } else {
+                content.description = BodyToolText.mirrorStepInstruction
+                content.cancelID = "MirrorStepCancel"
+                content.applyID = "MirrorStepApply"
+            }
         case .primitive:
             content.glyph = .system("cube")
             content.title = vm.editingPrimitiveBody?.primitive?.displayName ?? ""
@@ -335,9 +351,20 @@ struct ToolPill: View {
         Group {
             switch arrangement {
             case .oneLine:
-                HStack(spacing: Self.segmentSpacing) {
-                    head
-                    actions(measuring: false)
+                if let failure = content.failureStatus, !failure.isEmpty {
+                    VStack(spacing: 6) {
+                        HStack(spacing: Self.segmentSpacing) {
+                            head
+                            actions(measuring: false)
+                        }
+                        ToolPillFailureStatus(text: failure,
+                                              identifier: content.statusID ?? "ToolPillStatus")
+                    }
+                } else {
+                    HStack(spacing: Self.segmentSpacing) {
+                        head
+                        actions(measuring: false)
+                    }
                 }
             case .twoLines:
                 VStack(spacing: 6) {
@@ -346,12 +373,16 @@ struct ToolPill: View {
                         actions(measuring: false)
                     }
                     ToolPillDescription(text: content.description, identifier: content.descriptionID)
+                    ToolPillFailureStatus(text: content.failureStatus,
+                                          identifier: content.statusID ?? "ToolPillStatus")
                 }
             case .threeLines:
                 VStack(spacing: 6) {
                     head
                     actions(measuring: false)
                     ToolPillDescription(text: content.description, identifier: content.descriptionID)
+                    ToolPillFailureStatus(text: content.failureStatus,
+                                          identifier: content.statusID ?? "ToolPillStatus")
                 }
             }
         }
@@ -561,12 +592,10 @@ private struct ToolPillHead: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
                 .fixedSize()
-            if let status = content.status {
-                // Concrete colour for a refusal, not hierarchical (gotcha 10).
+            if let status = content.inlineStatus {
                 Text(status)
                     .font(.caption)
-                    .foregroundStyle(content.statusIsFailure ? AnyShapeStyle(Color.orange)
-                                                             : AnyShapeStyle(.secondary))
+                    .foregroundStyle(.secondary)
                     .lineLimit(wraps ? 2 : 1)
                     .accessibilityIdentifier(content.statusID ?? "ToolPillStatus")
             }
@@ -640,6 +669,25 @@ struct ToolPillDescription: View {
     }
 }
 
+/// The orange refusal/failure message, always on its own line under the
+/// description.
+struct ToolPillFailureStatus: View {
+    let text: String?
+    var identifier = "ToolPillStatus"
+
+    var body: some View {
+        if let text, !text.isEmpty {
+            // Concrete colour for a refusal, not hierarchical (gotcha 10).
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(Color.orange)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
 /// Hidden one-line copies of the three segments, each reporting its width.
 struct ToolPillMeasure: View {
     let viewModel: EditorViewModel
@@ -647,15 +695,25 @@ struct ToolPillMeasure: View {
 
     var body: some View {
         let pill = ToolPill(viewModel: viewModel)
+        let content = ToolPillContent.make(viewModel)
         VStack(alignment: .leading, spacing: 0) {
             pill.head
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.head = $0 }
             pill.actions(measuring: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.actions = $0 }
-            Text(ToolPillContent.make(viewModel).description)
-                .font(.subheadline)
-                .fixedSize()
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.description = $0 }
+            VStack(spacing: 0) {
+                if !content.description.isEmpty {
+                    Text(content.description)
+                        .font(.subheadline)
+                        .fixedSize()
+                }
+                if let failure = content.failureStatus, !failure.isEmpty {
+                    Text(failure)
+                        .font(.caption)
+                        .fixedSize()
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.description = $0 }
         }
         .fixedSize()
         .hidden()

@@ -64,7 +64,8 @@ extension EditorViewModel {
         case let .pattern(_, _, extras?, _) where !extras.isEmpty:
             let n = 1 + extras.count
             return LCount(n, one: "1 body", other: "\(n) bodies")
-        case let .mirror(body, _, _), let .pattern(body, _, _, _), let .transform(body, _):
+        case let .mirror(body, _, _), let .pattern(body, _, _, _), let .transform(body, _),
+             let .scale(body, _, _):
             return bodyName(body.bodyID) ?? L("1 body")
         case let .deleteBody(bodies):
             return LCount(bodies.count, one: "1 body", other: "\(bodies.count) bodies")

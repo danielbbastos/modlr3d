@@ -1516,6 +1516,8 @@ final class EditorViewModel {
         }
 
         appendBodyStepDrawables(to: &scene)
+        appendMirrorToolDrawables(to: &scene)
+        appendScaleToolDrawables(to: &scene)
 
         // Construction planes: translucent bordered quads (spec §6.1).
         // An Items-selected plane takes the accent colour.
@@ -1594,6 +1596,10 @@ final class EditorViewModel {
             // Origin tiles go in unscaled: the renderer resolves their size
             // per frame from its camera (see `worldPlaneTiles`).
             scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
+        case .pickingMirrorSource:
+            if armedMirrorTool?.hasTargets == true {
+                scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
+            }
         case .pickingPlaneReferences, .pickingAxisReferences:
             // Construct ▸ Plane or Axis waiting for a face or plane: the
             // origin tiles, so an origin plane is something seen, never a
@@ -1744,7 +1750,9 @@ final class EditorViewModel {
     /// selected inserted image (plan §B10) attaches the gizmo at its center.
     var gizmoOrigin: SIMD3<Float>? {
         // Visualization selects bodies to dress, never to move.
-        guard !visualizeActive, let base = gizmoBaseOrigin else { return nil }
+        // While Scale is active, its own gizmo replaces Move/Rotate.
+        guard !visualizeActive, !scaleEntryActive, scaleTool == nil,
+              let base = gizmoBaseOrigin else { return nil }
         return base + activeGizmoPivotOffset
     }
 
@@ -2255,7 +2263,16 @@ final class EditorViewModel {
     // MARK: - Scale (uniform, about the body pivot — spec §5.4 v1)
 
     /// True while the palette's Scale tool shows its factor field.
-    var scaleEntryActive = false
+    var scaleEntryActive = false {
+        didSet {
+            if !scaleEntryActive, scaleTool != nil {
+                scaleTool = nil
+                scaleDragState = nil
+                scalePivotDragActive = false
+                scalePreviewEntries.removeAll()
+            }
+        }
+    }
 
     /// Factor typed in the scale bar; an empty-grid tap commits it
     /// (spec §5.4 "commit by tapping empty grid").
@@ -2264,6 +2281,13 @@ final class EditorViewModel {
     /// Copy badge on the scale bar (spec §5.4): committing scales a
     /// duplicate, keeping the original.
     var scaleCopyOnCommit = false
+
+    /// Modern interactive Scale tool state, drag state, and live preview.
+    var scaleTool: ScaleToolState?
+    var scaleDragState: ScaleDragState?
+    var scalePivotDragActive = false
+    var scalePreviewEntries: [ScalePreviewEntry] = []
+    @ObservationIgnored var scalePreviewRevision: UInt64 = 0
 
     // MARK: - Rotate Around Axis (plan §B6, spec §5.3)
 
@@ -2366,15 +2390,12 @@ final class EditorViewModel {
         }
     }
 
-    /// The status pill while Section View or Mirror waits for its plane.
+    /// The status pill while Section View waits for its plane. (Mirror uses
+    /// the modern top `ToolPill` instead.)
     var planePickPrompt: (icon: String, text: String)? {
         switch mode {
         case .pickingSectionPlane:
             return ("square.split.diagonal.2x2", "Choose a section plane")
-        case .pickingMirrorSource:
-            return ("rectangle.on.rectangle", "Choose a body or shape to mirror")
-        case .pickingMirrorPlane:
-            return ("rectangle.on.rectangle", "Choose a face or plane to mirror across")
         default:
             return nil
         }
@@ -2867,6 +2888,9 @@ final class EditorViewModel {
     /// The reopened Mirror step's live result.
     let mirrorStepPreviewID = BodyID()
     @ObservationIgnored var mirrorStepPreviewRevision: UInt64 = 0
+    /// Interactive Mirror tool state and live preview entries.
+    var armedMirrorTool: MirrorToolState?
+    var mirrorPreviewEntries: [MirrorPreviewEntry] = []
     /// The body the shell pick previews from: the replayed input while
     /// editing, else the live document body.
     var shellSourceBody: Body? {

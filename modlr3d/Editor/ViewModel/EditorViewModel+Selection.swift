@@ -320,6 +320,7 @@ extension EditorViewModel {
         case let .mirror(body, _, _): current = body
         case let .pattern(body, _, _, _): current = body
         case let .transform(body, _): current = body
+        case let .scale(body, _, _): current = body
         default: return false
         }
         cancelTransientPicks()

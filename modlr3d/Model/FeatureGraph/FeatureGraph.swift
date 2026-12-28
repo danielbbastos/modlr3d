@@ -343,6 +343,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// originals are consumed, and on documents written before it existed.
     case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef], design: BooleanDesign? = nil)
     case transform(body: BodyRef, delta: Transform3D)
+    case scale(body: BodyRef, factors: PointWrapper, pivot: PointWrapper)
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
     /// `extraBodies` are further sources patterned alongside `body` (nil on
     /// single-body patterns and documents written before it existed).
@@ -499,7 +500,7 @@ nonisolated extension FeatureNode {
             addPlane(plane)
         case let .imprint(_, sketches):
             ids.formUnion(sketches)
-        case .primitive, .boolean, .transform, .pattern, .pushPull, .moveFace,
+        case .primitive, .boolean, .transform, .scale, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
              .deleteFace, .offsetFace, .blendRadius, .replaceFace, .deleteBody:
             break
@@ -519,7 +520,7 @@ nonisolated extension FeatureNode {
              let .revolve(_, plane, _, _, _, _), let .sweep(_, plane, _, _, _, _),
              let .mirror(_, plane, _):
             add(plane)
-        case .primitive, .loft, .boolean, .transform, .pattern, .pushPull, .moveFace,
+        case .primitive, .loft, .boolean, .transform, .scale, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
              .deleteFace, .offsetFace, .blendRadius, .replaceFace, .imprint, .deleteBody:
             break
@@ -551,7 +552,7 @@ nonisolated extension FeatureNode {
             // An original can be a target too.
             let own = ([body] + (extras ?? [])).map(\.bodyID)
             return own + (result?.resolvedTargets ?? []).map(\.bodyID).filter { !own.contains($0) }
-        case let .transform(body, _), let .mirror(body, _, _),
+        case let .transform(body, _), let .scale(body, _, _), let .mirror(body, _, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _, _),
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
              let .blendRadius(body, _, _):
@@ -935,6 +936,9 @@ nonisolated extension FeatureGraph {
 
         case let .transform(body, delta):
             evalTransform(node, bodyRef: body, delta: delta, into: &state, next: nextRevision)
+        case let .scale(body, factors, pivot):
+            evalScale(node, bodyRef: body, factors: factors.point, pivot: pivot.point,
+                      into: &state, next: nextRevision)
         }
     }
 

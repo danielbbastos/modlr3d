@@ -42,8 +42,10 @@ extension EditorViewModel {
                 if $0.path != nil { return canApplyPathPattern }
                 return true
             } ?? false
-        case .move, .mirror: bodyStepEdit != nil
-        case .scale, .primitive: true
+        case .move: bodyStepEdit != nil
+        case .mirror: armedMirrorTool?.canApply ?? (bodyStepEdit != nil)
+        case .scale: scaleTool?.canApply ?? true
+        case .primitive: true
         case .union, .subtract, .intersect: canCommitBooleanTool
         case .imprint, nil: false
         }
@@ -63,7 +65,9 @@ extension EditorViewModel {
         case .scale: cancelScaleEntry()
         case .rotate: cancelRotateAxis()
         case .pattern: cancelPattern()
-        case .move, .mirror: cancelBodyStepEdit()
+        case .move: cancelBodyStepEdit()
+        case .mirror:
+            if armedMirrorTool != nil { cancelMirrorTool() } else { cancelBodyStepEdit() }
         case .primitive:
             loadPrimitiveDraft() // what was typed is not wanted
             finishEditing()
@@ -85,10 +89,13 @@ extension EditorViewModel {
         case .deleteFace: commitDeleteFace()
         case .axis: commitAxis()
         case .plane: commitPlane()
-        case .scale: commitScale(factor: scalePendingFactor)
+        case .scale:
+            if scaleTool != nil { applyScaleTool() } else { commitScale(factor: scalePendingFactor) }
         case .rotate: commitRotateAxis()
         case .pattern: commitPattern()
-        case .move, .mirror: applyBodyStepEdit()
+        case .move: applyBodyStepEdit()
+        case .mirror:
+            if armedMirrorTool != nil { applyMirrorTool() } else { applyBodyStepEdit() }
         case .primitive:
             commitPrimitiveDraft()
             finishEditing()

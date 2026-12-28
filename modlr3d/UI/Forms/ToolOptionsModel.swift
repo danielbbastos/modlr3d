@@ -247,7 +247,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
         case .rotatingAroundAxis: return .rotate
         case .patterning: return .pattern
         case .editingMoveStep: return .move
-        case .editingMirrorStep: return .mirror
+        case .editingMirrorStep, .pickingMirrorSource, .pickingMirrorPlane: return .mirror
         case .editingPrimitive: return editingPrimitive ? .primitive : nil
         case .pickingBooleanTool(let kind): return BodyTool(boolean: kind)
         default: return nil

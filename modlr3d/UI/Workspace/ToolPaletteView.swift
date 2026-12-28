@@ -12,7 +12,7 @@ import SwiftUI
 
 // MARK: - Palette model (view-layer only; values captured at build time)
 
-private enum ToolMenu { case insert, mirror }
+private enum ToolMenu { case insert }
 
 private enum ReferenceFamily { case plane, axis }
 
@@ -469,14 +469,10 @@ struct ToolPaletteView: View {
                            || viewModel.selectedPlane != nil,
                        begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
         case .mirror:
-            if viewModel.selectedPlane != nil && (!viewModel.selection.isEmpty || viewModel.canMirrorModelSketchSelection) {
-                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror,
-                         accessibilityID: "MirrorButton",
-                         run: { viewModel.mirrorSelectionAcrossSelectedPlane() }, modifyIcon: .mirror)
-            } else {
-                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror,
-                         modifyIcon: .mirror)
-            }
+            toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
+                       active: viewModel.isMirrorPickActive, enabled: true,
+                       begin: { viewModel.beginMirror() },
+                       cancel: { viewModel.cancelMirrorTool() })
         case .align: alignItem
         case .split:
             toggleItem(L("Split"), "square.split.1x2", "SplitButton", glyph: .split,
@@ -624,8 +620,10 @@ struct ToolPaletteView: View {
                            active: viewModel.faceRotateActive, enabled: true,
                            begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
             case .mirror:
-                ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror,
-                         modifyIcon: .mirror)
+                toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
+                           active: viewModel.isMirrorPickActive, enabled: true,
+                           begin: { viewModel.beginMirror() },
+                           cancel: { viewModel.cancelMirrorTool() })
             case .loft:
                 ToolItem(
                     id: "Loft", label: L("Loft"), icon: ToolGlyphs.loft,
@@ -1011,13 +1009,10 @@ struct ToolPaletteView: View {
             // Bodies, or sketch shapes picked in the model view: the same
             // face / plane menu either way.
             // Nothing selected: Mirror asks what to mirror, then the plane.
-            viewModel.canMirrorFromModelView
-                ? ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror,
-                           modifyIcon: .mirror)
-                : toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
-                             active: viewModel.isMirrorPickActive, enabled: true,
-                             begin: { viewModel.beginMirror() },
-                             cancel: { viewModel.cancelPlanePickPrompt() }),
+            toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
+                       active: viewModel.isMirrorPickActive, enabled: true,
+                       begin: { viewModel.beginMirror() },
+                       cancel: { viewModel.cancelMirrorTool() }),
             moveItem,
             rotateItem,
             alignItem,
@@ -1531,7 +1526,6 @@ struct ToolPaletteView: View {
     private func toolView(_ item: ToolItem, inFlyout: Bool = false) -> some View {
         switch item.menu {
         case .insert: insertSymbolMenu
-        case .mirror: mirrorMenu
         case nil: actionButton(item, inFlyout: inFlyout)
         }
     }
@@ -1555,33 +1549,6 @@ struct ToolPaletteView: View {
     }
 
     // MARK: - Menu-backed tools (kept bespoke)
-
-    private var mirrorMenu: some View {
-        Menu {
-            // Any planar face or plane on screen — the common case: mirror a
-            // half across its own cut face, or a part across a side face.
-            Button {
-                viewModel.beginMirrorPlanePick()
-                dismissFlyouts()
-            } label: {
-                Label("Pick a Face or Plane…", systemImage: "hand.tap")
-            }
-            .accessibilityIdentifier("MirrorPickPlane")
-            Section("Mirror Across") {
-                ForEach(Array(viewModel.mirrorPlaneOptions.enumerated()), id: \.offset) { _, option in
-                    Button(option.label) {
-                        viewModel.mirrorSelection(across: option.plane)
-                        dismissFlyouts()
-                    }
-                }
-            }
-            Toggle("Keep Originals", isOn: $viewModel.mirrorKeepsOriginals)
-                .accessibilityIdentifier("MirrorKeepOriginals")
-        } label: {
-            glyphCell(ModifyToolIcon(kind: .mirror), label: L("Mirror"), active: false)
-        }
-        .disabled(!viewModel.canMirrorFromModelView)
-    }
 
     private var insertSymbolMenu: some View {
         let armed = viewModel.pendingSymbolID != nil

@@ -477,6 +477,17 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                               normalY:(double)ny
                               normalZ:(double)nz;
 
+/// Non-uniformly scale a shape about `(ox, oy, oz)` by `(sx, sy, sz)`.
+/// Uses `gp_GTrsf` with `BRepBuilderAPI_GTransform(..., copy = Standard_True)`
+/// so the input shape is never mutated.
++ (nullable OCCTShape *)nonUniformlyScaledShape:(OCCTShape *)shape
+                                         originX:(double)ox
+                                         originY:(double)oy
+                                         originZ:(double)oz
+                                          scaleX:(double)sx
+                                          scaleY:(double)sy
+                                          scaleZ:(double)sz;
+
 + (nullable OCCTShape *)transformedShape:(OCCTShape *)shape
                                   matrix:(NSData *)transform;
 

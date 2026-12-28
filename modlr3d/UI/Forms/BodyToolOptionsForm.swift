@@ -267,25 +267,83 @@ struct BodyToolOptionsForm: View {
 
     // MARK: Transform ▸ Scale, Rotate
 
-    /// Uniform scale about the body pivot (spec §5.4): the factor, and Copy
-    /// (scales a duplicate).
+    /// Interactive Scale tool: Uniform or Non-uniform mode, factor field(s),
+    /// Copy toggle, and Reset Pivot when offset.
+    @ViewBuilder
     private var scaleOptions: some View {
-        OptionGroup {
-            OptionRow(L("Factor")) {
-                // A multiplier, not a length — `.plain` so the display unit
-                // never scales it.
-                ExpressionValueField(
-                    placeholder: L("Factor"),
-                    value: Binding(get: { viewModel.scalePendingFactor },
-                                   set: { viewModel.scalePendingFactor = $0 }),
-                    kind: .plain, clamp: nil, width: 90, identifier: "ScaleFactorField",
-                    onSubmit: { viewModel.applyBodyTool() })
-            }
-            OptionRow(L("Copy")) {
-                Toggle("Copy", isOn: Binding(get: { viewModel.scaleCopyOnCommit },
-                                             set: { viewModel.scaleCopyOnCommit = $0 }))
+        if let state = viewModel.scaleTool {
+            OptionGroup {
+                if state.supportsNonUniform {
+                    OptionPickerRow(
+                        L("Mode"),
+                        "ScaleModePicker",
+                        selection: Binding(
+                            get: { state.mode },
+                            set: { viewModel.setScaleToolMode($0) }
+                        ),
+                        choices: Array(ScaleToolState.ScaleMode.allCases)
+                    ) { $0.title }
+                }
+                if state.mode == .uniform || !state.supportsNonUniform {
+                    OptionRow(L("Factor")) {
+                        ExpressionValueField(
+                            placeholder: L("Factor"),
+                            value: Binding(
+                                get: { state.uniformFactor },
+                                set: { viewModel.setScaleToolFactor($0, axis: 1) }
+                            ),
+                            kind: .plain, clamp: nil, width: 90, identifier: "ScaleFactorField",
+                            onSubmit: { viewModel.applyBodyTool() }
+                        )
+                    }
+                } else {
+                    ForEach([(0, "X"), (1, "Y"), (2, "Z")], id: \.0) { axis, name in
+                        OptionRow(name) {
+                            ExpressionValueField(
+                                placeholder: name,
+                                value: Binding(
+                                    get: { viewModel.scaleTool?.factors[axis] ?? 1 },
+                                    set: { viewModel.setScaleToolFactor($0, axis: axis) }
+                                ),
+                                kind: .plain, clamp: nil, width: 90, identifier: "ScaleFactor\(name)Field",
+                                onSubmit: { viewModel.applyBodyTool() }
+                            )
+                        }
+                    }
+                }
+                OptionRow(L("Copy")) {
+                    Toggle("Copy", isOn: Binding(
+                        get: { state.copy },
+                        set: { viewModel.setScaleToolCopy($0) }
+                    ))
                     .labelsHidden()
                     .accessibilityIdentifier("ScaleCopyBadge")
+                }
+                if state.isPivotOffset {
+                    OptionRow(L("Pivot")) {
+                        Button(L("Reset Pivot")) {
+                            viewModel.resetScaleToolPivot()
+                        }
+                        .accessibilityIdentifier("ScaleResetPivot")
+                    }
+                }
+            }
+        } else {
+            OptionGroup {
+                OptionRow(L("Factor")) {
+                    ExpressionValueField(
+                        placeholder: L("Factor"),
+                        value: Binding(get: { viewModel.scalePendingFactor },
+                                       set: { viewModel.scalePendingFactor = $0 }),
+                        kind: .plain, clamp: nil, width: 90, identifier: "ScaleFactorField",
+                        onSubmit: { viewModel.applyBodyTool() })
+                }
+                OptionRow(L("Copy")) {
+                    Toggle("Copy", isOn: Binding(get: { viewModel.scaleCopyOnCommit },
+                                                 set: { viewModel.scaleCopyOnCommit = $0 }))
+                        .labelsHidden()
+                        .accessibilityIdentifier("ScaleCopyBadge")
+                }
             }
         }
     }
@@ -349,12 +407,100 @@ struct BodyToolOptionsForm: View {
         }
     }
 
-    // MARK: Mirror step
+    // MARK: Mirror
 
-    /// A reopened Mirror step: its plane and whether the original stays.
+    /// Interactive Mirror tool (or a reopened Mirror step): targets, mirror
+    /// plane, and whether the original stays.
     @ViewBuilder
     private var mirrorStepOptions: some View {
-        if let state = viewModel.mirrorStep {
+        if let state = viewModel.armedMirrorTool {
+            OptionSection(title: L("Mirror")) {
+                OptionGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button {
+                            viewModel.setMirrorToolPickMode(.targets)
+                        } label: {
+                            OptionRow(L("To Mirror")) {
+                                if state.bodies.isEmpty && state.sketchTarget == nil && state.planeTargetID == nil {
+                                    Text(L("Select bodies"))
+                                        .foregroundStyle(state.pickMode == .targets ? Color.accentColor : .secondary)
+                                        .accessibilityIdentifier("MirrorTargetsEmpty")
+                                } else if state.sketchTarget != nil {
+                                    OptionCount(L("Sketch shapes"), identifier: "MirrorSketchTarget")
+                                } else if state.planeTargetID != nil && state.bodies.isEmpty {
+                                    OptionCount(L("1 plane"), identifier: "MirrorPlaneTarget")
+                                } else {
+                                    OptionCount(
+                                        LCount(state.bodies.count, one: "\(state.bodies.count) body",
+                                               other: "\(state.bodies.count) bodies"),
+                                        identifier: "MirrorTargetsCount"
+                                    )
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("MirrorTargetsRow")
+
+                        if !state.bodies.isEmpty {
+                            OptionChipList(
+                                names: viewModel.mirrorToolBodyNames(state.bodies),
+                                clear: L("Remove body"),
+                                identifier: "MirrorTargetChip"
+                            ) { index in
+                                guard state.bodies.indices.contains(index) else { return }
+                                viewModel.removeMirrorToolBody(state.bodies[index])
+                            }
+                        }
+                    }
+
+                    OptionRow(L("Mirror Plane")) {
+                        HStack(spacing: 6) {
+                            Menu {
+                                Button {
+                                    viewModel.setMirrorToolPickMode(.plane)
+                                } label: {
+                                    Label(L("Pick in viewport"), systemImage: "hand.tap")
+                                }
+                                Divider()
+                                ForEach(Array(viewModel.mirrorPlaneOptions.enumerated()), id: \.offset) { _, option in
+                                    Button(option.label) {
+                                        viewModel.setMirrorToolPlane(option.plane, label: option.label)
+                                    }
+                                }
+                            } label: {
+                                OptionMenuLabel(
+                                    title: state.mirrorPlaneLabel ?? L("Select plane"),
+                                    symbol: ToolGlyphs.mirror
+                                )
+                            }
+                            .accessibilityIdentifier("MirrorPlaneMenu")
+
+                            if state.mirrorPlane != nil {
+                                Button {
+                                    viewModel.clearMirrorToolPlane()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(L("Clear mirror plane"))
+                                .accessibilityIdentifier("MirrorClearPlane")
+                            }
+                        }
+                    }
+
+                    OptionRow(L("Keep Original")) {
+                        Toggle(L("Keep Original"), isOn: Binding(
+                            get: { state.keepOriginal },
+                            set: { viewModel.setMirrorToolKeepsOriginal($0) }
+                        ))
+                        .labelsHidden()
+                        .accessibilityIdentifier("MirrorKeepOriginals")
+                    }
+                }
+            }
+        } else if let state = viewModel.mirrorStep {
             OptionGroup {
                 OptionRow(L("Plane")) {
                     Menu {

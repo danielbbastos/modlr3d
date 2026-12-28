@@ -200,6 +200,9 @@ extension EditorViewModel {
         case let .transform(body, delta):
             guard body != ref else { cancelFeatureBodyPick(); return }
             after = .transform(body: ref, delta: delta)
+        case let .scale(body, factors, pivot):
+            guard body != ref else { cancelFeatureBodyPick(); return }
+            after = .scale(body: ref, factors: factors, pivot: pivot)
         default:
             cancelFeatureBodyPick()
             return

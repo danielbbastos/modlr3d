@@ -680,6 +680,18 @@ nonisolated enum OCCTKernel {
         ).map(BRepHandle.init)
     }
 
+    /// Non-uniformly scale a solid about `origin` by per-axis `factors`.
+    static func nonUniformlyScaled(_ handle: BRepHandle,
+                                   about origin: SIMD3<Double>,
+                                   factors: SIMD3<Double>) -> BRepHandle? {
+        guard factors.x > 1e-6, factors.y > 1e-6, factors.z > 1e-6 else { return nil }
+        return OCCTBridge.nonUniformlyScaledShape(
+            handle.shape,
+            originX: origin.x, originY: origin.y, originZ: origin.z,
+            scaleX: factors.x, scaleY: factors.y, scaleZ: factors.z
+        ).map(BRepHandle.init)
+    }
+
     /// OCCT boolean of two solids. op: 0 = union, 1 = subtract (a − b), 2 = intersect.
     /// Map a `BooleanKind` to `OCCTBridge`'s op code (0 union, 1 subtract,
     /// 2 intersect).
@@ -1532,6 +1544,8 @@ nonisolated enum OCCTKernel {
         case move(SIMD3<Double>)
         /// Scale the face about its centroid by `factor`.
         case scale(Double)
+        /// Non-uniformly scale the face about its centroid along its own (u, v) axes.
+        case nonUniformScale(SIMD2<Double>)
         /// Rotate the face about the line through its centroid along `axis`
         /// by `angle` radians. Only a TILT (axis in the face's plane, give or
         /// take) stays exact; a twist about the normal makes ruled walls and
@@ -1567,6 +1581,32 @@ nonisolated enum OCCTKernel {
             }
             rows = rows.map { $0 * factor }
             translation = center * (1 - factor)
+        case let .nonUniformScale(factors):
+            guard factors.x > 1e-6, factors.y > 1e-6,
+                  abs(factors.x - 1) > 1e-9 || abs(factors.y - 1) > 1e-9 else {
+                return .failure(.kernelRefused("nothing to scale"))
+            }
+            let u = simd_normalize(face.basisX)
+            let v = simd_normalize(face.basisY)
+            // M = sx * u*u^T + sy * v*v^T + n*n^T
+            let r0 = SIMD3(
+                factors.x * u.x * u.x + factors.y * v.x * v.x + normal.x * normal.x,
+                factors.x * u.x * u.y + factors.y * v.x * v.y + normal.x * normal.y,
+                factors.x * u.x * u.z + factors.y * v.x * v.z + normal.x * normal.z
+            )
+            let r1 = SIMD3(
+                factors.x * u.y * u.x + factors.y * v.y * v.x + normal.y * normal.x,
+                factors.x * u.y * u.y + factors.y * v.y * v.y + normal.y * normal.y,
+                factors.x * u.y * u.z + factors.y * v.y * v.z + normal.y * normal.z
+            )
+            let r2 = SIMD3(
+                factors.x * u.z * u.x + factors.y * v.z * v.x + normal.z * normal.x,
+                factors.x * u.z * u.y + factors.y * v.z * v.y + normal.z * normal.y,
+                factors.x * u.z * u.z + factors.y * v.z * v.z + normal.z * normal.z
+            )
+            rows = [r0, r1, r2]
+            let rc = SIMD3(simd_dot(r0, center), simd_dot(r1, center), simd_dot(r2, center))
+            translation = center - rc
         case let .rotate(angle, axis):
             guard abs(angle) > 1e-9, simd_length(axis) > 1e-9 else {
                 return .failure(.kernelRefused("nothing to rotate"))

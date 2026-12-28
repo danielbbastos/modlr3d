@@ -516,6 +516,22 @@ extension EditorViewModel {
             return
         }
         if scaleEntryActive {
+            if scaleTool != nil {
+                // Tapping empty space commits when valid, or dismisses Scale
+                // and clears selection when nothing changed.
+                if HitTester.pickBody(ray: ray, in: scene) == nil {
+                    if scaleTool?.canApply == true {
+                        applyScaleTool()
+                    } else {
+                        closeScaleTool()
+                        selection = []
+                        selectedPlaneID = nil
+                        mode = .idle
+                    }
+                    return
+                }
+                return
+            }
             // Spec §5.4: tapping an empty grid area commits the pending
             // scale; tapping a body just dismisses the field.
             if HitTester.pickBody(ray: ray, in: scene) == nil {

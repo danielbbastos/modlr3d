@@ -1810,6 +1810,7 @@ extension EditorViewModel {
         case .sweep: return L("Sweep")
         case .loft: return L("Loft")
         case .transform: return L("Move")
+        case .scale: return L("Scale")
         case .mirror: return L("Mirror")
         case let .pattern(_, spec, _, _): return L("Pattern ×\(spec.instanceCount)")
         case let .chamfer(_, edges, setback):

@@ -198,6 +198,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var linearPatternDragActive = false
     /// Unit screen direction of the dragged pattern arrow's axis.
     private var linearPatternDragAxis = CGVector(dx: 0, dy: -1)
+    private var scaleArrowDragActive = false
+    private var scalePivotDragActive = false
     private var circularPatternRingDragActive = false
     private var circularPatternCenterDragActive = false
     private var pathPatternDragActive = false
@@ -708,6 +710,27 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sweepTwistDragActive = true
             return true
         }
+        // Scale tool: drag the pivot dot to move it, or drag an arrow to scale;
+        // anywhere else orbits.
+        if viewModel.scaleTool != nil {
+            if let pivotPoint = ScaleGizmoOverlay.pivotScreenPoint(viewModel, control: self),
+               hypot(point.x - pivotPoint.x, point.y - pivotPoint.y) <= Self.pullHandleTouchRadius,
+               viewModel.beginScalePivotDrag(ray: ray) {
+                scalePivotDragActive = true
+                sceneDidChange()
+                return true
+            }
+            let arrows = ScaleGizmoOverlay.arrowScreenPoints(viewModel, control: self)
+            if let best = arrows.min(by: {
+                hypot(point.x - $0.point.x, point.y - $0.point.y)
+                    < hypot(point.x - $1.point.x, point.y - $1.point.y)
+            }), hypot(point.x - best.point.x, point.y - best.point.y) <= Self.pullHandleTouchRadius,
+               viewModel.beginScaleArrowDrag(axisIndex: best.index, ray: ray) {
+                scaleArrowDragActive = true
+                sceneDidChange()
+                return true
+            }
+        }
         // Pattern – Linear: a drag starting on an arrow sets that direction's
         // distance; any other orbits.
         if viewModel.isLinearPatternOpen {
@@ -1109,6 +1132,16 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if scalePivotDragActive {
+            viewModel.updateScalePivotDrag(ray: ray)
+            sceneDidChange()
+            return
+        }
+        if scaleArrowDragActive {
+            viewModel.updateScaleArrowDrag(ray: ray)
+            sceneDidChange()
+            return
+        }
         if linearPatternDragActive {
             let along = Double((point.x - dragStartPoint.x) * linearPatternDragAxis.dx
                                + (point.y - dragStartPoint.y) * linearPatternDragAxis.dy) * worldPerPoint
@@ -1265,6 +1298,18 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if revolveDragActive {
             revolveDragActive = false
             viewModel.endRevolveDrag()
+            sceneDidChange()
+            return
+        }
+        if scalePivotDragActive {
+            scalePivotDragActive = false
+            viewModel.endScalePivotDrag()
+            sceneDidChange()
+            return
+        }
+        if scaleArrowDragActive {
+            scaleArrowDragActive = false
+            viewModel.endScaleArrowDrag()
             sceneDidChange()
             return
         }
