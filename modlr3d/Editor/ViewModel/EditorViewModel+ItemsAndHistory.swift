@@ -444,6 +444,7 @@ extension EditorViewModel {
         }
         switchingSelection {
             cancelTool()
+            selectedPlaneID = nil
             selectedImageID = nil
             settleMixedPick(bodies: bodies, pick: picked.pick, anchor: id)
         }

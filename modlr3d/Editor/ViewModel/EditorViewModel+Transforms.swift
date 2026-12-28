@@ -346,7 +346,7 @@ extension EditorViewModel {
     }
 
     func beginScaleEntry() {
-        guard !selection.isEmpty else { return }
+        guard !selection.isEmpty || selectedPlane != nil else { return }
         cancelTransientPicks()
         axisEntryPart = nil
         scalePendingFactor = 1
@@ -359,15 +359,31 @@ extension EditorViewModel {
         scaleCopyOnCommit = false
     }
 
-    /// Multiply each selected body's uniform scale by `factor`. Transform3D
-    /// scales about the translation point, so this is scale-about-pivot.
-    /// With the Copy badge on, scaled duplicates are added instead.
+    /// Multiply each selected body's uniform scale by `factor`, or scale the
+    /// selected construction plane's size.
     func commitScale(factor: Double) {
         scaleEntryActive = false
         let copy = scaleCopyOnCommit
         scaleCopyOnCommit = false
         guard factor > 0.001 else {
             errorMessage = L("Scale factor must be greater than 0.001.")
+            return
+        }
+        if selection.isEmpty, let plane = selectedPlane {
+            let newSize = max(0.1, plane.size * factor)
+            if copy {
+                let clone = ConstructionPlane(plane: plane.plane, size: newSize)
+                session.perform(AddConstructionPlaneCommand(plane: clone, title: L("Scale Copy")))
+                selectedPlaneID = clone.id
+                session.save()
+                return
+            }
+            guard abs(factor - 1) > 1e-9 else { return }
+            var after = plane
+            after.size = newSize
+            session.perform(UpdateConstructionPlaneCommand(
+                title: L("Scale"), id: plane.id, before: plane, after: after))
+            session.save()
             return
         }
         if copy {
@@ -424,6 +440,15 @@ extension EditorViewModel {
     }
 
     func beginRotateAxisPick() {
+        if selection.isEmpty, let plane = selectedPlane {
+            cancelTransientPicks()
+            cancelTool()
+            axisEntryPart = nil
+            scaleEntryActive = false
+            rotateAxisState = RotateAxisState(before: [:], planeBaseline: plane)
+            mode = .rotatingAroundAxis
+            return
+        }
         guard !selection.isEmpty else { return }
         cancelTransientPicks()
         cancelTool()
@@ -441,7 +466,16 @@ extension EditorViewModel {
     }
 
     func cancelRotateAxis() {
+        var restorePlaneID: ConstructionPlaneID?
         if let state = rotateAxisState {
+            if let baseline = state.planeBaseline {
+                restorePlaneID = baseline.id
+                session.preview { document in
+                    if let index = document.planes.firstIndex(where: { $0.id == baseline.id }) {
+                        document.planes[index] = baseline
+                    }
+                }
+            }
             if !state.sketchBaselines.isEmpty {
                 restoreModelSketchBaselines(state.sketchBaselines)
                 modelSketchSplitIdentities.removeAll()
@@ -462,6 +496,7 @@ extension EditorViewModel {
         if wasSketchRotate { copyOnDrag = false }
         if case .rotatingAroundAxis = mode {
             mode = .idle
+            if let restorePlaneID { selectedPlaneID = restorePlaneID }
         }
     }
 
@@ -495,6 +530,21 @@ extension EditorViewModel {
               let direction = state.axisDirection
         else { return }
         let radians: Double = state.angleDegrees * Double.pi / 180
+        if let baseline = state.planeBaseline {
+            let q = simd_quatd(angle: radians, axis: simd_normalize(direction))
+            session.preview { document in
+                if let index = document.planes.firstIndex(where: { $0.id == baseline.id }) {
+                    var updated = baseline
+                    updated.plane = SketchPlane(
+                        origin: point + q.act(baseline.plane.origin - point),
+                        xAxis: q.act(baseline.plane.xAxis),
+                        yAxis: q.act(baseline.plane.yAxis)
+                    )
+                    document.planes[index] = updated
+                }
+            }
+            return
+        }
         session.preview { document in
             for (id, original) in state.before {
                 if let index = document.bodyIndex(of: id) {
@@ -548,6 +598,23 @@ extension EditorViewModel {
             return
         }
         let radians: Double = state.angleDegrees * Double.pi / 180
+        if let baseline = state.planeBaseline {
+            let after = session.document.planes.first(where: { $0.id == baseline.id }) ?? baseline
+            session.preview { document in
+                if let index = document.planes.firstIndex(where: { $0.id == baseline.id }) {
+                    document.planes[index] = baseline
+                }
+            }
+            rotateAxisState = nil
+            mode = .idle
+            selectedPlaneID = baseline.id
+            if after != baseline {
+                session.perform(UpdateConstructionPlaneCommand(
+                    title: L("Rotate"), id: baseline.id, before: baseline, after: after))
+                session.save()
+            }
+            return
+        }
         if !state.sketchBaselines.isEmpty {
             commitRotateAxisSketches(state, point: point, direction: direction, radians: radians)
             return
@@ -679,6 +746,17 @@ extension EditorViewModel {
     }
 
     func beginTranslatePick() {
+        if selection.isEmpty, let plane = selectedPlane {
+            let planeID = plane.id
+            cancelTransientPicks()
+            cancelTool()
+            translatePlaneID = planeID
+            axisEntryPart = nil
+            scaleEntryActive = false
+            transformPickPoints = []
+            mode = .translating
+            return
+        }
         guard !selection.isEmpty else { return }
         cancelTransientPicks()
         cancelTool()
@@ -689,9 +767,12 @@ extension EditorViewModel {
     }
 
     func cancelTranslate() {
+        let restorePlaneID = translatePlaneID
+        translatePlaneID = nil
         transformPickPoints = []
         if case .translating = mode {
             mode = .idle
+            if let restorePlaneID { selectedPlaneID = restorePlaneID }
         }
     }
 
@@ -912,6 +993,19 @@ extension EditorViewModel {
         }
         let delta = point - transformPickPoints[0]
         transformPickPoints = []
+        if selection.isEmpty, let id = translatePlaneID,
+           let before = session.document.planes.first(where: { $0.id == id }) {
+            translatePlaneID = nil
+            mode = .idle
+            selectedPlaneID = id
+            guard simd_length(delta) > 1e-9 else { return }
+            var after = before
+            after.plane.origin += delta
+            session.perform(UpdateConstructionPlaneCommand(
+                title: L("Translate"), id: id, before: before, after: after))
+            session.save()
+            return
+        }
         guard simd_length(delta) > 1e-9 else {
             mode = .idle
             return
@@ -1008,13 +1102,15 @@ extension EditorViewModel {
     /// Mirror ▸ Pick a Face or Plane…: show the plane tiles; the next tap on
     /// a tile, a construction plane or a planar face is the mirror plane.
     func beginMirrorPlanePick() {
-        // Read the sketch target BEFORE cancelTool clears the region pick.
+        // Read the sketch or plane target BEFORE cancelTool clears the selection.
         let sketchTarget = selection.isEmpty ? modelSketchMirrorTarget : nil
-        guard !selection.isEmpty || sketchTarget != nil else { return }
+        let planeTarget = (selection.isEmpty && sketchTarget == nil) ? selectedPlane?.id : nil
+        guard !selection.isEmpty || sketchTarget != nil || planeTarget != nil else { return }
         cancelTransientPicks()
         cancelTool()
         mirrorTargets = selection
         mirrorSketchTarget = sketchTarget
+        mirrorPlaneTargetID = planeTarget
         mode = .pickingMirrorPlane
     }
 
@@ -1080,10 +1176,13 @@ extension EditorViewModel {
 
     func cancelMirrorPlanePick() {
         guard case .pickingMirrorPlane = mode else { return }
+        let restorePlaneID = mirrorPlaneTargetID
         selection = mirrorTargets
         mirrorTargets = []
         mirrorSketchTarget = nil
+        mirrorPlaneTargetID = nil
         updateModeForSelection()
+        if selection.isEmpty, let restorePlaneID { selectedPlaneID = restorePlaneID }
     }
 
     /// Tap routing while Mirror waits for its plane: a world or construction
@@ -1123,6 +1222,43 @@ extension EditorViewModel {
         // No bodies but sketch shapes picked in the model view: mirror those.
         if selection.isEmpty, let target = modelSketchMirrorTarget {
             mirrorSketchShapes(target, across: plane)
+            return
+        }
+        // No bodies or sketch shapes: mirror the selected construction plane.
+        if selection.isEmpty {
+            let targetID = mirrorPlaneTargetID ?? selectedPlane?.id
+            mirrorPlaneTargetID = nil
+            guard let targetID,
+                  let before = session.document.planes.first(where: { $0.id == targetID })
+            else {
+                mode = .idle
+                return
+            }
+            let n = simd_normalize(plane.normal)
+            func reflectPoint(_ p: SIMD3<Double>) -> SIMD3<Double> {
+                p - 2 * simd_dot(p - plane.origin, n) * n
+            }
+            func reflectVector(_ v: SIMD3<Double>) -> SIMD3<Double> {
+                v - 2 * simd_dot(v, n) * n
+            }
+            let rOrigin = reflectPoint(before.plane.origin)
+            let rX = simd_normalize(reflectVector(before.plane.xAxis))
+            let rN = simd_normalize(reflectVector(simd_normalize(before.plane.normal)))
+            let rY = simd_normalize(simd_cross(rN, rX))
+            let reflected = SketchPlane(origin: rOrigin, xAxis: rX, yAxis: rY)
+            mode = .idle
+            if mirrorKeepsOriginals {
+                let copy = ConstructionPlane(plane: reflected, size: before.size)
+                session.perform(AddConstructionPlaneCommand(plane: copy, title: L("Mirror")))
+                selectedPlaneID = copy.id
+            } else {
+                var after = before
+                after.plane = reflected
+                session.perform(UpdateConstructionPlaneCommand(
+                    title: L("Mirror"), id: before.id, before: before, after: after))
+                selectedPlaneID = before.id
+            }
+            session.save()
             return
         }
         cancelTransientPicks()
@@ -1201,12 +1337,43 @@ extension EditorViewModel {
         session.save()
     }
 
-    /// "Split" in the palette: the next tap picks the cutter — a world or
-    /// construction plane tile, or a sketch profile fill.
+    /// Mirror the current selection across the selected construction plane.
+    func mirrorSelectionAcrossSelectedPlane() {
+        guard let plane = selectedPlane else { return }
+        let sketchPlane = plane.plane
+        selectedPlaneID = nil
+        mirrorSelection(across: sketchPlane)
+    }
+
+    /// "Split" in the palette: splits immediately when a construction plane
+    /// is also selected, otherwise waits for a cutter tap.
     func beginSplitCutterPick() {
+        if selection.isEmpty, let plane = selectedPlane {
+            let visible = session.document.bodies.filter { !$0.isHidden }
+            if visible.count == 1, let body = visible.first {
+                selectedPlaneID = nil
+                cancelTransientPicks()
+                cancelTool()
+                let world = body.euclidMesh().transformed(by: body.transform.euclid)
+                let halves = KernelOps.split(body: world, byPlane: plane.plane)
+                performSplit(of: body, halves: (halves.kept, halves.other))
+            } else {
+                showNotice(L("Select a body along with the plane to split it."))
+            }
+            return
+        }
         guard selection.count == 1, let target = selection.first,
-              session.document.body(with: target) != nil
+              let body = session.document.body(with: target)
         else { return }
+        if let plane = selectedPlane {
+            selectedPlaneID = nil
+            cancelTransientPicks()
+            cancelTool()
+            let world = body.euclidMesh().transformed(by: body.transform.euclid)
+            let halves = KernelOps.split(body: world, byPlane: plane.plane)
+            performSplit(of: body, halves: (halves.kept, halves.other))
+            return
+        }
         cancelTransientPicks()
         cancelTool()
         mode = .pickingSplitCutter(target: target)

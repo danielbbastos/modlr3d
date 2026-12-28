@@ -439,12 +439,10 @@ extension EditorViewModel {
     }
 
     func handleTap(ray: Ray) {
-        // Any viewport tap dismisses pending gizmo numeric entry and an
-        // Items plane selection.
+        // Any viewport tap dismisses pending gizmo numeric entry.
         axisEntryPart = nil
         cancelAngleEntry()
         editingExtrudeArrow = false
-        selectedPlaneID = nil
         mixedPickBeforeTap = nil
         switchingSelection { routeTap(ray: ray) }
     }
@@ -476,7 +474,8 @@ extension EditorViewModel {
         case .idle, .editingPrimitive, .selected, .faceSelected:
             extending = AppSettings.shared.selectionExtension.extends(shift: tapShiftHeld)
                 && (tapShiftHeld || HitTester.pickBody(ray: ray, in: scene) != nil
-                    || (!visualizeActive && bodyToExtendBeside(ray: ray) != nil))
+                    || (!visualizeActive && bodyToExtendBeside(ray: ray) != nil)
+                    || (!visualizeActive && PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles) != nil))
         default:
             break
         }
@@ -714,6 +713,17 @@ extension EditorViewModel {
         // selection (Shift-click convention) instead of clearing it.
         if selectionAdditive {
             let hit = bodyHit ?? bodyToExtendBeside(ray: ray)
+            let depth = hit?.distance ?? .infinity
+            let sketchInFront = sketchOutlineHit(ray: ray, occluderDepth: depth) != nil
+            let fillInFront = profileHit(ray: ray).map { $0.distance <= depth * 1.001 + 1e-2 } ?? false
+            let imageInFront = imageHit(ray: ray).map { $0.distance < depth } ?? false
+            if mode.holdsMixedPick, !sketchInFront, !fillInFront, !imageInFront,
+               let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
+               let planeID = planeHit.tile.planeID,
+               hit == nil || planeHit.distance < hit!.distance - 1e-3 {
+                selectedPlaneID = selectedPlaneID == planeID ? nil : planeID
+                return
+            }
             if let hit, toggleOffsetFace(hit: hit) {
                 return
             }
@@ -727,8 +737,9 @@ extension EditorViewModel {
             return
         }
 
-        // Plain (non-additive) taps drop any sketch-entity selection left
-        // over from Select mode, so the orange highlight can't get stuck.
+        // Plain (non-additive) taps drop any sketch-entity or plane selection
+        // left over, so the highlight can't get stuck.
+        selectedPlaneID = nil
         selectedSketchEntityIDs.removeAll()
         selectedSketchPoints.removeAll()
         selectedConstraintID = nil
@@ -776,6 +787,13 @@ extension EditorViewModel {
             return
         }
         selectedImageID = nil
+
+        if let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
+           let planeID = planeHit.tile.planeID,
+           bodyHit == nil || planeHit.distance < bodyHit!.distance - 1e-3 {
+            selectItemPlane(planeID)
+            return
+        }
 
         if let hit = bodyHit {
             cancelTool()
@@ -876,14 +894,6 @@ extension EditorViewModel {
             cancelTool()
             selection = [body.id]
             selectTappedBodyEdge(body: body, hit: beside.hit, ray: beside.ray)
-            return
-        }
-
-        // Tapping a construction plane starts a new sketch on it.
-        if let hit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles) {
-            cancelTool()
-            selection.removeAll()
-            beginSketch(on: hit.tile.plane, tool: .line)
             return
         }
 

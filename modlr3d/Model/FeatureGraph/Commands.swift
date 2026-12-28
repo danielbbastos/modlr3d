@@ -1447,6 +1447,23 @@ struct AddConstructionPlaneCommand: DocumentCommand {
     }
 }
 
+struct UpdateConstructionPlaneCommand: DocumentCommand {
+    let title: String
+    let id: ConstructionPlaneID
+    let before: ConstructionPlane
+    let after: ConstructionPlane
+
+    func apply(to document: inout DesignDocument) {
+        guard let index = document.planes.firstIndex(where: { $0.id == id }) else { return }
+        document.planes[index] = after
+    }
+
+    func revert(in document: inout DesignDocument) {
+        guard let index = document.planes.firstIndex(where: { $0.id == id }) else { return }
+        document.planes[index] = before
+    }
+}
+
 // MARK: - Construction axes (spec §6.2)
 
 struct AddConstructionAxisCommand: DocumentCommand {

@@ -630,6 +630,17 @@ extension EditorViewModel {
             moveDragDelta = nil
             return
         }
+        // Selected construction plane: drag or rotate it with the gizmo.
+        if selection.isEmpty, selectedImage == nil, !hasModelSketchSelection,
+           let plane = selectedPlane {
+            axisEntryPart = nil
+            scaleEntryActive = false
+            moveDragDelta = nil
+            planeMoveBefore = plane
+            moveRotationPivot = plane.plane.origin
+            moveGizmoBasis = gizmoBasis
+            return
+        }
         guard !selection.isEmpty else { return }
         axisEntryPart = nil
         scaleEntryActive = false
@@ -742,6 +753,17 @@ extension EditorViewModel {
                 ModelSketchMotion(translation: worldDelta, pivot: move.pivot), title: L("Move"))
             return
         }
+        if let before = planeMoveBefore {
+            let worldDelta = SIMD3<Double>(Double(delta.x), Double(delta.y), Double(delta.z))
+            session.preview { document in
+                if let index = document.planes.firstIndex(where: { $0.id == before.id }) {
+                    var updated = before
+                    updated.plane.origin = before.plane.origin + worldDelta
+                    document.planes[index] = updated
+                }
+            }
+            return
+        }
         guard let moveBefore else { return }
         let worldDelta = SIMD3<Double>(Double(delta.x), Double(delta.y), Double(delta.z))
         session.preview { document in
@@ -777,6 +799,29 @@ extension EditorViewModel {
                                axis: SIMD3(Double(axis.x), Double(axis.y), Double(axis.z)))
             previewModelSketchMotion(
                 ModelSketchMotion(rotation: q, pivot: move.pivot), title: L("Rotate"))
+            return
+        }
+        if let before = planeMoveBefore {
+            let axis = gizmoBasis.axis(part)
+            let q = simd_quatd(angle: degrees * .pi / 180,
+                               axis: simd_normalize(SIMD3(Double(axis.x), Double(axis.y), Double(axis.z))))
+            let pivot = moveRotationPivot ?? before.plane.origin
+            let isIdentity = degrees.truncatingRemainder(dividingBy: 360) == 0
+            session.preview { document in
+                if let index = document.planes.firstIndex(where: { $0.id == before.id }) {
+                    guard !isIdentity else {
+                        document.planes[index] = before
+                        return
+                    }
+                    var updated = before
+                    updated.plane = SketchPlane(
+                        origin: pivot + q.act(before.plane.origin - pivot),
+                        xAxis: q.act(before.plane.xAxis),
+                        yAxis: q.act(before.plane.yAxis)
+                    )
+                    document.planes[index] = updated
+                }
+            }
             return
         }
         guard let moveBefore else { return }
@@ -864,6 +909,22 @@ extension EditorViewModel {
         if endMoveStepDrag() { return }
         if modelSketchMove != nil {
             endModelSketchMove()
+            return
+        }
+        if let before = planeMoveBefore {
+            planeMoveBefore = nil
+            moveRotationPivot = nil
+            moveGizmoBasis = nil
+            guard let after = session.document.planes.first(where: { $0.id == before.id }),
+                  after != before else { return }
+            session.preview { document in
+                if let index = document.planes.firstIndex(where: { $0.id == before.id }) {
+                    document.planes[index] = before
+                }
+            }
+            session.perform(UpdateConstructionPlaneCommand(
+                title: L("Move"), id: before.id, before: before, after: after))
+            session.save()
             return
         }
         if imageInteractionBaseline != nil {
@@ -1040,6 +1101,21 @@ extension EditorViewModel {
             let delta = SIMD3<Float>(
                 Float(axis.x * distance), Float(axis.y * distance), Float(axis.z * distance))
             commitFaceMove(worldDelta: delta)
+            return
+        }
+        // Selected construction plane: exact move along the arrow's axis.
+        if selection.isEmpty, !hasModelSketchSelection, let plane = selectedPlane {
+            var after = plane
+            after.plane.origin += axis * distance
+            if copyOnDrag {
+                let clone = ConstructionPlane(plane: after.plane, size: plane.size)
+                session.perform(AddConstructionPlaneCommand(plane: clone, title: L("Copy")))
+                selectedPlaneID = clone.id
+            } else {
+                session.perform(UpdateConstructionPlaneCommand(
+                    title: L("Move"), id: plane.id, before: plane, after: after))
+            }
+            session.save()
             return
         }
         // Sketch entities selected in model mode (QA-24): the typed distance

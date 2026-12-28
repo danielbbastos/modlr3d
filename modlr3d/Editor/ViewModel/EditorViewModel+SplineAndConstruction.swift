@@ -1443,6 +1443,27 @@ extension EditorViewModel {
                 seed.curve = (points, .bodyEdge(body.id, points: points, meshRevision: body.meshRevision))
             }
         }
+        if seed.edge == nil && seed.curve == nil,
+           modelSketchSelection.count == 1,
+           let (sketch, ids) = modelSketchSelection.first,
+           ids.count == 1, !sketch.isHidden,
+           let id = ids.first,
+           let entity = sketch.entities.first(where: { $0.id == id }),
+           let points = ConstructionPicker.curvePolylines(of: entity, on: sketch.plane).first,
+           points.count >= 2 {
+            let source = ConstructionSource.sketchEntity(sketch.id, entity: entity.id, side: 0)
+            switch entity {
+            case .line:
+                if let start = points.first, let end = points.last, simd_length(end - start) > 1e-9 {
+                    seed.edge = (start, end, source)
+                    seed.curve = (points, source)
+                }
+            case .arc, .circle, .ellipse, .spline:
+                seed.curve = (points, source)
+            case .rect, .polygon:
+                break
+            }
+        }
         return seed
     }
 }

@@ -403,11 +403,13 @@ nonisolated enum BodyToolText {
     }
 }
 
-/// What is picked, as the rail and the info bar count it: "2 edges, 1 body".
-/// Always edges, faces, bodies, leaving out the kinds with none.
+/// What is picked, as the rail and the info bar count it: "1 plane, 2 edges, 1 body".
+/// Always planes, shapes, edges, faces, bodies, leaving out the kinds with none.
 nonisolated enum SelectionCountText {
-    static func text(edges: Int, faces: Int, bodies: Int) -> String? {
+    static func text(planes: Int = 0, shapes: Int = 0, edges: Int, faces: Int, bodies: Int) -> String? {
         var parts: [String] = []
+        if planes > 0 { parts.append(LCount(planes, one: "\(planes) plane", other: "\(planes) planes")) }
+        if shapes > 0 { parts.append(LCount(shapes, one: "\(shapes) shape", other: "\(shapes) shapes")) }
         if edges > 0 { parts.append(LCount(edges, one: "\(edges) edge", other: "\(edges) edges")) }
         if faces > 0 { parts.append(LCount(faces, one: "\(faces) face", other: "\(faces) faces")) }
         if bodies > 0 { parts.append(LCount(bodies, one: "\(bodies) body", other: "\(bodies) bodies")) }

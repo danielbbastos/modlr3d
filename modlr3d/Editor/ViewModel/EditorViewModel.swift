@@ -103,8 +103,9 @@ final class EditorViewModel {
             }
             // A sketch Mirror's line pick belongs to the sketch it started in.
             if mode.sketchID != oldValue.sketchID { pendingSketchMirrorIDs = [] }
-            // An Items plane selection lives only while idle.
-            if mode != .idle { selectedPlaneID = nil; modelSketchMoveToolArmed = false }
+            // A construction plane selection lives across mixed-pick modes.
+            if !mode.holdsMixedPick { selectedPlaneID = nil }
+            if mode != .idle { modelSketchMoveToolArmed = false }
             if mode.primitiveBodyID != oldValue.primitiveBodyID { primitiveEditChanged(from: oldValue) }
             // Picked edges and faces live only while nothing else owns the taps.
             if !mixedPickWriting, !mixedPick.isEmpty, !mode.holdsMixedPick { mixedPick = MixedPick() }
@@ -1769,6 +1770,11 @@ final class EditorViewModel {
         if let centroid = modelSketchSelectionCentroid {
             return SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z))
         }
+        // Selected construction plane: the gizmo sits at the plane's origin.
+        if selection.isEmpty, selectedImage == nil, let plane = selectedPlane {
+            let o = plane.plane.origin
+            return SIMD3(Float(o.x), Float(o.y), Float(o.z))
+        }
         switch mode {
         case .selected, .editingPrimitive:
             break
@@ -2173,6 +2179,16 @@ final class EditorViewModel {
         }
     }
 
+    /// Sketch entities selected in model mode, including alongside bodies or planes.
+    var selectedModelSketchEntities: [(sketch: Sketch, ids: Set<UUID>)] {
+        guard mode.holdsMixedPick, selectedImage == nil,
+              !selectedSketchEntityIDs.isEmpty else { return [] }
+        return session.document.sketches.compactMap { sketch in
+            let ids = Set(sketch.entities.map(\.id)).intersection(selectedSketchEntityIDs)
+            return ids.isEmpty ? nil : (sketch, ids)
+        }
+    }
+
     /// True when the Move/Rotate gizmo is up for sketch entities in model mode.
     var hasModelSketchSelection: Bool { !modelSketchSelection.isEmpty }
 
@@ -2266,6 +2282,8 @@ final class EditorViewModel {
         /// The sketch line the axis was taken from (sketch-edge rotations),
         /// so re-picking a rotating line can swap it back into the moved set.
         var axisEntityID: UUID?
+        /// Construction plane rotated instead of bodies.
+        var planeBaseline: ConstructionPlane? = nil
 
         var hasAxis: Bool { axisPoint != nil && axisDirection != nil }
     }
@@ -2278,6 +2296,14 @@ final class EditorViewModel {
 
     /// Source point picked so far for Translate/Align (marker + pill state).
     var transformPickPoints: [SIMD3<Double>] = []
+    /// Construction plane currently being moved/rotated with the gizmo.
+    var planeMoveBefore: ConstructionPlane?
+    /// Construction plane being translated by point-to-point picks.
+    var translatePlaneID: ConstructionPlaneID?
+    /// Construction plane waiting for a mirror plane pick.
+    var mirrorPlaneTargetID: ConstructionPlaneID?
+    /// Construction plane pre-seeding Replace Face's target plane.
+    var replaceSeedTargetPlane: SketchPlane?
     /// Body that moves in an Align (owner of the first tapped snap point).
     var alignSourceBody: BodyID?
 
@@ -6431,8 +6457,10 @@ final class EditorViewModel {
 
     var canMirrorModelSketchSelection: Bool { modelSketchMirrorTarget != nil }
 
-    /// Transform ▸ Mirror is live: bodies, or sketch shapes, are selected.
-    var canMirrorFromModelView: Bool { !selection.isEmpty || canMirrorModelSketchSelection }
+    /// Transform ▸ Mirror is live: bodies, sketch shapes, or a plane are selected.
+    var canMirrorFromModelView: Bool {
+        !selection.isEmpty || canMirrorModelSketchSelection || selectedPlane != nil
+    }
 
     /// A clicked-on sketch region as its sketch and boundary entities —
     /// clicking inside a closed shape selects the region, not its lines.
@@ -7356,7 +7384,7 @@ final class EditorViewModel {
         _ = session.changeCount
         _ = exactMetricsRevision
         // An Items-selected construction plane reads "1 plane".
-        if selectedPlane != nil {
+        if selectedPlane != nil, selection.isEmpty, selectedSketchEntityIDs.isEmpty {
             return [MeasurementRow(label: L("Selected"), value: L("1 plane"), rank: .count)]
         }
         switch mode {
@@ -7544,9 +7572,9 @@ final class EditorViewModel {
     /// idle; the next sketch tool starts on it (see `startSketch`).
     var selectedPlaneID: ConstructionPlaneID?
 
-    /// The selected construction plane, while the editor is idle.
+    /// The selected construction plane, while no tool owns the taps.
     var selectedPlane: ConstructionPlane? {
-        guard mode == .idle, let id = selectedPlaneID else { return nil }
+        guard mode.holdsMixedPick, let id = selectedPlaneID else { return nil }
         _ = session.changeCount
         return session.document.planes.first { $0.id == id }
     }
