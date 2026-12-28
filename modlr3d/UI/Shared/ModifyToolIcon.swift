@@ -66,15 +66,11 @@ extension ReferenceIconScene {
             ])
         case .imprintEdge: imprintEdge
         case .patternLinear:
-            cubes(scale: 17, side: 0.56, height: 0.56,
-                  at: (0..<3).map { SIMD2(0.28 + 0.78 * Double($0), 0.48) })
-        case .patternCircular:
-            cubes(scale: 12.6, side: 0.62, height: 0.55, at: [225.0, 135, 315, 45].map { degrees in
-                let a = degrees * .pi / 180
-                return SIMD2(0.5 + 0.9 * cos(a), 0.5 + 0.9 * sin(a))
-            }, original: 3)
-        case .patternAlongPath:
-            patternAlongPath
+            // The original cube and three copies in a 2x2.
+            modify(12.87, 22, 19.88, cube(0, 0, side: 0.62, original: true) + cube(0.95, 0, side: 0.62)
+                   + cube(0, 0.95, side: 0.62) + cube(0.95, 0.95, side: 0.62))
+        case .patternCircular: patternCircular
+        case .patternAlongPath: patternAlongPath
         case .union:
             coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .ink)])
         case .subtract: subtract
@@ -175,47 +171,51 @@ extension ReferenceIconScene {
         ])
     }
 
-    /// Three small cubes marching along a gentle S-curve path, the path
-    /// drawn underneath in ink and copies topped in ink.
-    private static var patternAlongPath: ReferenceIconScene {
-        let curve: [P] = steps(24, from: 0, to: 1).map { t in
-            let x = -0.3 + 2.0 * t
-            let y = 0.5 + 0.42 * sin(t * 2 * .pi)
-            return P(x, y, 0.02)
+    /// The original cube at the back and two copies in front, a dashed ring
+    /// through all three at half their height.
+    private static var patternCircular: ReferenceIconScene {
+        let radius = 0.92, side = 0.66
+        func at(_ degrees: Double) -> SIMD2<Double> {
+            let a = degrees * .pi / 180
+            return SIMD2(radius * cos(a), radius * sin(a))
         }
-        let centers: [SIMD2<Double>] = [0.08, 0.50, 0.92].map { (t: Double) -> SIMD2<Double> in
-            let x = -0.3 + 2.0 * t
-            let y = 0.5 + 0.42 * sin(t * 2 * .pi)
-            return SIMD2(x, y)
+        // Only the stretches of ring outside the cubes are drawn.
+        func ring(_ from: Double, _ to: Double) -> Part {
+            .line(circle(radius, side / 2, x: 0, y: 0, from: from, to: to), width: 1.3, gap: 2.9, dash: [2.2, 2.4])
         }
-        let side = 0.50, height = 0.50, h = side / 2
-        var parts: [Part] = [.line(curve, width: 1.7)]
-        for (i, c) in centers.enumerated() {
-            parts.append(.box(min: P(c.x - h, c.y - h, 0), max: P(c.x + h, c.y + h, height)))
-            if i != 0 {
-                parts.append(.face([P(c.x - h, c.y - h, height), P(c.x + h, c.y - h, height),
-                                    P(c.x + h, c.y + h, height), P(c.x - h, c.y + h, height)], .ink))
-            }
-        }
-        return ReferenceIconScene(scale: 14.5, at: CGPoint(x: 22, y: 22), center: P(0.7, 0.5, height / 2), parts: parts)
+        let back = at(225), left = at(105), right = at(345)
+        return modify(11.31, 22, 27.57, cube(back.x, back.y, side: side, original: true)
+                      + [ring(249.65, 321.9), ring(200.35, 128.15)]
+                      + cube(left.x, left.y, side: side) + cube(right.x, right.y, side: side)
+                      + [ring(5.75, 84.3)])
     }
 
-    /// Cubes centred on `centers` (back to front): the `original` one gray,
-    /// the copies with ink tops. Centred in the glyph.
-    private static func cubes(scale: Double, side: Double, height: Double,
-                              at centers: [SIMD2<Double>], original: Int = 0) -> ReferenceIconScene {
-        let h = side / 2
-        var parts: [Part] = []
-        for (i, c) in centers.enumerated() {
-            parts.append(.box(min: P(c.x - h, c.y - h, 0), max: P(c.x + h, c.y + h, height)))
-            if i != original {
-                parts.append(.face([P(c.x - h, c.y - h, height), P(c.x + h, c.y - h, height),
-                                    P(c.x + h, c.y + h, height), P(c.x - h, c.y + h, height)], .ink))
-            }
+    /// The original cube and two copies along a mild S-shaped path that runs
+    /// through them at half their height.
+    private static var patternAlongPath: ReferenceIconScene {
+        let side = 0.72, turn = -40 * Double.pi / 180
+        func at(_ t: Double) -> SIMD2<Double> {
+            let u = 2.7 * (t - 0.5), w = -0.6 * sin(2 * .pi * t)
+            return SIMD2(u * cos(turn) - w * sin(turn), u * sin(turn) + w * cos(turn))
         }
-        let xs = centers.map(\.x), ys = centers.map(\.y)
-        let mid = P((xs.min()! + xs.max()!) / 2, (ys.min()! + ys.max()!) / 2, height / 2)
-        return ReferenceIconScene(scale: scale, at: CGPoint(x: 22, y: 22), center: mid, parts: parts)
+        func path(_ from: Double, _ to: Double) -> Part {
+            .line(steps(16, from: from, to: to).map { let p = at($0); return P(p.x, p.y, side / 2) },
+                  width: 1.3, gap: 2.9)
+        }
+        let first = at(0.12), middle = at(0.5), last = at(0.88)
+        // The stretch between the first two cubes is hidden behind them.
+        return modify(8.18, 20.98, 24.95, cube(first.x, first.y, side: side, original: true)
+                      + cube(middle.x, middle.y, side: side) + [path(0.965, 1.17)]
+                      + cube(last.x, last.y, side: side)
+                      + [path(-0.1, 0.035), path(0.582, 0.756)])
+    }
+
+    /// A cube centred on (x, y) standing on the ground, as tall as it is
+    /// wide; the `original` one has an ink top.
+    private static func cube(_ x: Double, _ y: Double, side: Double, original: Bool = false) -> [Part] {
+        let h = side / 2
+        let box = Part.box(min: P(x - h, y - h, 0), max: P(x + h, y + h, side))
+        return original ? [box, .face(level(side, x: (x - h)...(x + h), y: (y - h)...(y + h)), .ink)] : [box]
     }
 
     /// A thick ring around its axis, clear of it, with the near quarter open
