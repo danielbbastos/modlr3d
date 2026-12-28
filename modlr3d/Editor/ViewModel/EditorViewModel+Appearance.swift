@@ -892,13 +892,6 @@ extension EditorViewModel {
             return
         }
 
-        // Tapping a construction plane selects it.
-        if let hit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
-           let planeID = hit.tile.planeID {
-            selectItemPlane(planeID)
-            return
-        }
-
         cancelTool()
         selection.removeAll()
         mode = .idle
