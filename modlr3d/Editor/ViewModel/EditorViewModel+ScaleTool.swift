@@ -371,10 +371,9 @@ extension EditorViewModel {
             errorMessage = L("Scale factor must be greater than 0.001.")
             return
         }
-        closeScaleTool()
-
         switch target {
         case .plane(let planeID):
+            closeScaleTool()
             guard let plane = session.document.planes.first(where: { $0.id == planeID }) else { return }
             let factor = factors.x
             let newSize = max(0.1, plane.size * factor)
@@ -394,6 +393,7 @@ extension EditorViewModel {
 
         case .bodies(let ids):
             if state.isUniform {
+                closeScaleTool()
                 let factor = factors.x
                 if copy {
                     commitScaleCopy(ids: ids, factor: factor, pivot: pivot)
@@ -414,7 +414,9 @@ extension EditorViewModel {
                 commitTransforms(title: L("Scale"), before: before, after: after)
                 session.save()
             } else {
-                commitNonUniformScale(ids: ids, factors: factors, pivot: pivot, copy: copy)
+                if commitNonUniformScale(ids: ids, factors: factors, pivot: pivot, copy: copy) {
+                    closeScaleTool()
+                }
             }
         }
     }
@@ -458,7 +460,7 @@ extension EditorViewModel {
         factors: SIMD3<Double>,
         pivot: SIMD3<Double>,
         copy: Bool
-    ) {
+    ) -> Bool {
         var document = session.document
         var commands: [DocumentCommand] = []
         var resultIDs: Set<BodyID> = []
@@ -468,7 +470,7 @@ extension EditorViewModel {
             let scaled = KernelOps.scale(mesh: world, about: pivot, factors: factors)
             guard !scaled.polygons.isEmpty else {
                 reportFailure(L("Scale produced no geometry."))
-                return
+                return false
             }
             let newOrigin = pivot + (body.transform.translation - pivot) * factors
             var transform = Transform3D.identity
@@ -492,7 +494,7 @@ extension EditorViewModel {
                     // Never silently degrade an OCCT-owned B-rep body to mesh-only,
                     // and abort the whole commit so multi-body selections stay consistent.
                     reportFailure(L("Could not scale solid geometry."))
-                    return
+                    return false
                 }
                 outBody.brep = localBrep
                 let m = OCCTKernel.renderMesh(from: localBrep)
@@ -528,7 +530,7 @@ extension EditorViewModel {
         }
         guard !commands.isEmpty else {
             reportFailure(L("Scale produced no geometry."))
-            return
+            return false
         }
         session.perform(commands.count == 1
             ? commands[0]
@@ -538,5 +540,6 @@ extension EditorViewModel {
             mode = .selected(only)
         }
         session.save()
+        return true
     }
 }
