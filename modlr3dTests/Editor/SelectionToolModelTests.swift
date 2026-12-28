@@ -532,14 +532,26 @@ final class SelectionToolModelTests: XCTestCase {
         vm.undo()
         XCTAssertEqual(vm.session.document.planes.first?.size ?? 0, 20, accuracy: 1e-6)
 
-        // Mirror (keep originals) + undo
+        // Mirror (keep originals) via picker flow + undo
         vm.selectItemPlane(plane.id)
         vm.mirrorKeepsOriginals = true
+        vm.beginMirrorPlanePick()
+        XCTAssertEqual(vm.mode, .pickingMirrorPlane)
         vm.mirrorSelection(across: .ground)
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertNotNil(vm.selectedPlane)
         XCTAssertEqual(vm.session.document.planes.count, 2)
         XCTAssertEqual(vm.session.document.planes[1].plane.origin.y, -5, accuracy: 1e-6)
         vm.undo()
         XCTAssertEqual(vm.session.document.planes.count, 1)
+
+        // Cancel selection while rotating a plane clears both mode and selectedPlaneID
+        vm.selectItemPlane(plane.id)
+        vm.beginRotateTool()
+        XCTAssertEqual(vm.mode, .rotatingAroundAxis)
+        vm.cancelToolSelection()
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertNil(vm.selectedPlaneID)
 
         // Replace Face pre-seeds target plane
         vm.selectItemPlane(plane.id)

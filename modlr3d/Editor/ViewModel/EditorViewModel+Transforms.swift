@@ -1230,7 +1230,10 @@ extension EditorViewModel {
             mirrorPlaneTargetID = nil
             guard let targetID,
                   let before = session.document.planes.first(where: { $0.id == targetID })
-            else { return }
+            else {
+                mode = .idle
+                return
+            }
             let n = simd_normalize(plane.normal)
             func reflectPoint(_ p: SIMD3<Double>) -> SIMD3<Double> {
                 p - 2 * simd_dot(p - plane.origin, n) * n
@@ -1243,6 +1246,7 @@ extension EditorViewModel {
             let rN = simd_normalize(reflectVector(simd_normalize(before.plane.normal)))
             let rY = simd_normalize(simd_cross(rN, rX))
             let reflected = SketchPlane(origin: rOrigin, xAxis: rX, yAxis: rY)
+            mode = .idle
             if mirrorKeepsOriginals {
                 let copy = ConstructionPlane(plane: reflected, size: before.size)
                 session.perform(AddConstructionPlaneCommand(plane: copy, title: L("Mirror")))

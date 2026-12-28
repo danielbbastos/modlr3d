@@ -282,12 +282,12 @@ extension EditorViewModel {
         if case .aligning = mode { cancelAlign() }
         if case .pickingSplitCutter = mode { cancelSplitCutterPick() }
         modelSketchMoveToolArmed = false
-        selectedPlaneID = nil
-        selectedSketchEntityIDs.removeAll()
-        mixedPick = MixedPick()
         cancelToolCommit()
         cancelTool()
         deselectAfterModification()
+        selectedPlaneID = nil
+        selectedSketchEntityIDs.removeAll()
+        mixedPick = MixedPick()
     }
 
     /// The profile (with holes) under the ray, across all sketches, with the
