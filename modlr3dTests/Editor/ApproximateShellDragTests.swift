@@ -556,5 +556,61 @@ final class ApproximateShellDragTests: XCTestCase {
         waitUntil("snapped back") { self.settled(vm) && !vm.shellPreviewHeld }
         XCTAssertEqual(vm.shellThickness, 1.0, accuracy: 1e-9)
     }
+
+    // MARK: Closed-body arrow
+
+    func testNoArrowBeforeBodyIsPicked() throws {
+        let vm = try makeViewModel()
+        vm.beginShell()
+        XCTAssertNil(vm.shellBodyID)
+        XCTAssertNil(vm.shellArrowState)
+        XCTAssertNil(vm.extrudeArrowLabel)
+        XCTAssertFalse(vm.beginShellDrag())
+    }
+
+    func testClosedShellArrowDragAndHiddenEdges() throws {
+        EditorViewModel.exactShellDragBudget = 0
+        EditorViewModel.approxPauseDelay = 10
+        let vm = try makeViewModel()
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Box", revision: 1))
+        vm.session.perform(AddBodyCommand(body: body))
+        vm.toggleSelection(of: body.id)
+        vm.beginShell()
+        XCTAssertTrue(vm.shellSelectedFaces.isEmpty)
+        waitUntil("closed plan lands") { vm.usableShellPlan != nil && !vm.isSettlingShellPreview }
+
+        let closedArrow = try XCTUnwrap(vm.shellArrowState)
+        XCTAssertNotNil(vm.extrudeArrowLabel)
+        XCTAssertTrue(vm.beginShellDrag())
+        let start = vm.shellThickness
+        vm.updateShellDrag(delta: 1)
+        XCTAssertGreaterThan(vm.shellThickness, start)
+        XCTAssertEqual(vm.scene.bodies.filter(\.showsHiddenEdges).map(\.id), [body.id],
+                       "hidden edges stay on during a closed-shell drag")
+        vm.endShellDrag()
+        waitUntil("closed drag settles") { self.settled(vm) }
+        XCTAssertNotNil(vm.shellPreview)
+        XCTAssertNil(vm.approximateShellPreview)
+
+        // Opening the top face moves the arrow to its boundary and closes any text edit.
+        vm.beginExtrudeArrowEdit()
+        XCTAssertTrue(vm.editingExtrudeArrow)
+        openTop(vm)
+        XCTAssertFalse(vm.editingExtrudeArrow, "opening the first face closes the text field")
+        let openArrow = try XCTUnwrap(vm.shellArrowState)
+        let closedBase = try XCTUnwrap(closedArrow.base)
+        let openBase = try XCTUnwrap(openArrow.base)
+        XCTAssertGreaterThan(simd_distance(closedBase, openBase), 1.0)
+
+        // Closing the last face moves the arrow back and closes any text edit.
+        vm.beginExtrudeArrowEdit()
+        XCTAssertTrue(vm.editingExtrudeArrow)
+        vm.clearShellFaces()
+        XCTAssertFalse(vm.editingExtrudeArrow, "closing the last face closes the text field")
+        let backBase = try XCTUnwrap(vm.shellArrowState?.base)
+        XCTAssertLessThan(simd_distance(backBase, closedBase), 1e-4)
+    }
     #endif
 }

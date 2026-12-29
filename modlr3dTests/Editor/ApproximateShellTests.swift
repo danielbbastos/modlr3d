@@ -248,6 +248,67 @@ final class ApproximateShellTests: XCTestCase {
         XCTAssertGreaterThan(signedVolume(result.mesh), 0)
     }
 
+    // MARK: Filleted bowl
+
+    func testFilletedBowlHasNoSpikes() throws {
+        let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 91.83, height: 85), placement: .identity))
+        let cylBounds = renderMesh(cyl).localAABB
+        let bowl = try OCCTKernel.filletResult(
+            cyl, at: [SIMD3(91.83, Double(cylBounds.min.y), 0)],
+            radius: 57, tolerance: OCCTKernel.matchTolerance(for: cyl)).get()
+        let mesh = renderMesh(bowl)
+        let bounds = mesh.localAABB
+        let yMin = bounds.min.y
+        let yMax = bounds.max.y
+        let axis = SIMD2<Float>((bounds.min.x + bounds.max.x) / 2, (bounds.min.z + bounds.max.z) / 2)
+        let top = face(in: mesh, axis: 1, value: yMax, normal: [0, 1, 0])
+        XCTAssertFalse(top.triangles.isEmpty)
+
+        for (label, open) in [("closed", [PlanarFace]()), ("openTop", [top])] {
+            let plan = try XCTUnwrap(ApproximateShell.plan(mesh: mesh, edges: nil, openFaces: open,
+                                                           roundOutside: false), label)
+            let maxOff = plan.inward.off.map { simd_length($0) }.max() ?? 0
+            XCTAssertLessThanOrEqual(maxOff, 1.5, "\(label): max inward offset length \(maxOff)")
+
+            for t: Float in [2, 10] {
+                let built = try XCTUnwrap(ApproximateShell.build(plan, thickness: t), "\(label) t=\(t)")
+                var maxOvershoot: Float = 0
+                for p in built.mesh.positions {
+                    maxOvershoot = max(
+                        maxOvershoot,
+                        bounds.min.x - p.x, p.x - bounds.max.x,
+                        bounds.min.y - p.y, p.y - bounds.max.y,
+                        bounds.min.z - p.z, p.z - bounds.max.z
+                    )
+                }
+                XCTAssertLessThanOrEqual(maxOvershoot, 0.01,
+                                         "\(label) t=\(t): vertex left source bounds by \(maxOvershoot) mm")
+
+                if open.isEmpty {
+                    var checked = 0
+                    var maxFilletErr = 0.0
+                    for i in plan.inward.base.indices where simd_length(plan.inward.off[i]) > 0.5 {
+                        let base = plan.inward.base[i]
+                        let r0 = hypot(Double(base.x - axis.x), Double(base.z - axis.y))
+                        let h0 = Double(base.y - yMin)
+                        guard r0 > 34.83 + 1.0, h0 < 57.0 - 1.0,
+                              abs(hypot(r0 - 34.83, h0 - 57.0) - 57.0) < 0.05 else { continue }
+                        let p = built.mesh.positions[i]
+                        let r = hypot(Double(p.x - axis.x), Double(p.z - axis.y))
+                        let h = Double(p.y - yMin)
+                        let distFromCenter = hypot(r - 34.83, h - 57.0)
+                        let err = abs((57.0 - distFromCenter) - Double(t))
+                        maxFilletErr = max(maxFilletErr, err)
+                        checked += 1
+                    }
+                    XCTAssertGreaterThan(checked, 20, "\(label) t=\(t): expected fillet vertices")
+                    XCTAssertLessThanOrEqual(maxFilletErr, 0.01,
+                                             "\(label) t=\(t): fillet distance error \(maxFilletErr) mm")
+                }
+            }
+        }
+    }
+
     // MARK: Hole
 
     func testOpenFaceWithThroughHole() throws {

@@ -72,21 +72,26 @@ extension EditorViewModel {
         )
     }
 
-    /// The last open face's arrow anchor (body-local), cached per face set.
+    /// The last open face's arrow anchor, or the body's closed anchor when no
+    /// face is open (body-local), cached per body, mesh revision and face set.
     func shellArrowAnchor(for body: Body, up: SIMD3<Double>) -> ShellArrowAnchor.Anchor? {
         if let cached = shellArrowAnchorCache, cached.bodyID == body.id,
+           cached.meshRevision == body.meshRevision,
            cached.generation == shellFacesGeneration {
             return cached.anchor
         }
         let anchor = shellSelectedFaces.last.flatMap { ShellArrowAnchor.anchor(for: $0, up: up) }
-        shellArrowAnchorCache = (body.id, shellFacesGeneration, anchor)
+            ?? ShellArrowAnchor.closedAnchor(mesh: body.render, up: up)
+        shellArrowAnchorCache = (body.id, body.meshRevision, shellFacesGeneration, anchor)
         return anchor
     }
 
     /// The body that stands for the shelled one wears its hidden edges while
-    /// Shell is armed with a body, except while the arrow is dragged.
+    /// Shell is armed with a body. With a face open they turn off during a
+    /// drag; for a closed shell they stay on so the cavity remains visible.
     var shellHiddenEdgesBodyID: BodyID? {
-        guard case .pickingShellFaces = mode, !shellDragActive else { return nil }
+        guard case .pickingShellFaces = mode,
+              !shellDragActive || shellSelectedFaces.isEmpty else { return nil }
         return shellBodyID
     }
 
@@ -413,10 +418,10 @@ extension EditorViewModel {
     // MARK: Drag
 
     /// Begin dragging Shell's arrow (`beginBlendDrag`'s shape). Refused
-    /// during a commit, or with no open face (no arrow to grab).
+    /// during a commit, or when there is no arrow to grab.
     func beginShellDrag() -> Bool {
         guard case .pickingShellFaces = mode, shellBodyID != nil,
-              !shellSelectedFaces.isEmpty, !isComputingShellCommit else { return false }
+              shellArrowState != nil, !isComputingShellCommit else { return false }
         shellPreviewSession.endSettlingDrag()
         shellDragStartThickness = shellThickness
         isDraggingShellThickness = true

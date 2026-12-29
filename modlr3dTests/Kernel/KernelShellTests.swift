@@ -168,4 +168,61 @@ extension KernelShellTests {
         XCTAssertEqual(OCCTKernel.volume(closed), closedOuter - 1000, accuracy: 0.5)
         XCTAssertNil(OCCTKernel.shell(cube, openingAt: [], thickness: 0, tolerance: 0.5))
     }
+
+    func testRotatedSubdividedBoxClosedShellStaysWithinBounds() throws {
+        // 20x20x20 box with each face subdivided into a 4x4 grid of quads so
+        // interior face vertices have only a single adjacent normal.
+        let s = 20.0
+        let lo = Vector(-s / 2, -s / 2, -s / 2)
+        let n = 4
+        let specs: [(Vector, Vector, Vector)] = [
+            (lo, Vector(0, 0, s), Vector(0, s, 0)),
+            (Vector(s / 2, -s / 2, -s / 2), Vector(0, s, 0), Vector(0, 0, s)),
+            (lo, Vector(s, 0, 0), Vector(0, 0, s)),
+            (Vector(-s / 2, s / 2, -s / 2), Vector(0, 0, s), Vector(s, 0, 0)),
+            (lo, Vector(0, s, 0), Vector(s, 0, 0)),
+            (Vector(-s / 2, -s / 2, s / 2), Vector(s, 0, 0), Vector(0, s, 0)),
+        ]
+        var polygons: [Euclid.Polygon] = []
+        for (o, u, v) in specs {
+            let nrm = u.cross(v).normalized()
+            for j in 0..<n {
+                for i in 0..<n {
+                    let u0 = Double(i) / Double(n), u1 = Double(i + 1) / Double(n)
+                    let v0 = Double(j) / Double(n), v1 = Double(j + 1) / Double(n)
+                    let p00 = o + u * u0 + v * v0
+                    let p10 = o + u * u1 + v * v0
+                    let p11 = o + u * u1 + v * v1
+                    let p01 = o + u * u0 + v * v1
+                    polygons.append(try XCTUnwrap(Euclid.Polygon([
+                        Vertex(p00, nrm), Vertex(p10, nrm), Vertex(p11, nrm), Vertex(p01, nrm),
+                    ])))
+                }
+            }
+        }
+        let axis = Vector(1, 2, 3).normalized()
+        let rotation = try XCTUnwrap(Rotation(axis: axis, angle: .radians(0.7)))
+        let rotated = Euclid.Mesh(polygons).rotated(by: rotation)
+        for poly in rotated.polygons {
+            let pn = poly.plane.normal
+            XCTAssertGreaterThan(abs(pn.x), 0.05)
+            XCTAssertGreaterThan(abs(pn.y), 0.05)
+            XCTAssertGreaterThan(abs(pn.z), 0.05)
+        }
+        let srcBounds = rotated.bounds
+        let out = KernelOps.shell(mesh: rotated, thickness: 2)
+        XCTAssertFalse(out.polygons.isEmpty)
+        let tol = 1e-4
+        for poly in out.polygons {
+            for v in poly.vertices {
+                let p = v.position
+                XCTAssertGreaterThanOrEqual(p.x, srcBounds.min.x - tol)
+                XCTAssertLessThanOrEqual(p.x, srcBounds.max.x + tol)
+                XCTAssertGreaterThanOrEqual(p.y, srcBounds.min.y - tol)
+                XCTAssertLessThanOrEqual(p.y, srcBounds.max.y + tol)
+                XCTAssertGreaterThanOrEqual(p.z, srcBounds.min.z - tol)
+                XCTAssertLessThanOrEqual(p.z, srcBounds.max.z + tol)
+            }
+        }
+    }
 }

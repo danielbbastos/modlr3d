@@ -566,12 +566,11 @@ final class EditorViewModel {
     }
 
     /// Shell's drag arrow: on the LAST picked open face's boundary (from the
-    /// source body), pointing into the face, the handle travelling the
-    /// signed thickness along it. No open face, no arrow (a closed hollow is
-    /// driven from the options form). World mm like the blend arrow.
+    /// source body), or on the closed body's top surface when no face is open,
+    /// pointing inward with the handle travelling the signed thickness along
+    /// it. World mm like the blend arrow.
     var shellArrowState: PullArrowState? {
-        guard case .pickingShellFaces = mode, let body = shellSourceBody,
-              !shellSelectedFaces.isEmpty else { return nil }
+        guard case .pickingShellFaces = mode, let body = shellSourceBody else { return nil }
         let matrix = body.transform.matrixFloat
         let up4 = matrix.inverse * SIMD4<Float>(0, 1, 0, 0)
         let up = SIMD3(Double(up4.x), Double(up4.y), Double(up4.z))
@@ -2901,9 +2900,10 @@ final class EditorViewModel {
             shellFacesGeneration &+= 1
             shellOpenPointsCache = nil
             shellArrowAnchorCache = nil
-            // The arrow goes with the last open face, and its text field too:
-            // left on, the next face's arrow would open already being edited.
-            if shellSelectedFaces.isEmpty, editingExtrudeArrow, case .pickingShellFaces = mode {
+            // Close the arrow's text field when switching between closed and
+            // open-face anchors, because the arrow jumps in both directions.
+            if oldValue.isEmpty != shellSelectedFaces.isEmpty, editingExtrudeArrow,
+               case .pickingShellFaces = mode {
                 editingExtrudeArrow = false
             }
         }
@@ -2911,7 +2911,7 @@ final class EditorViewModel {
     /// Bumped whenever the open faces change; what staleness checks compare.
     var shellFacesGeneration: UInt64 = 0
     @ObservationIgnored var shellOpenPointsCache: (sourceRevision: UInt64, generation: UInt64, points: [SIMD3<Double>])?
-    @ObservationIgnored var shellArrowAnchorCache: (bodyID: BodyID, generation: UInt64, anchor: ShellArrowAnchor.Anchor?)?
+    @ObservationIgnored var shellArrowAnchorCache: (bodyID: BodyID, meshRevision: UInt64, generation: UInt64, anchor: ShellArrowAnchor.Anchor?)?
     /// Editing an existing shell node (History "Edit Faces"): the node, its
     /// consumed-body ref, and the replayed INPUT body the pick and preview
     /// run against — the document's copy is already hollow.
