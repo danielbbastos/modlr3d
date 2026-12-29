@@ -536,6 +536,10 @@ struct BodyToolOptionsForm: View {
                         OptionRow(L("Bodies")) {
                             OptionCount(L("1 plane"), identifier: "TranslatePlaneTarget")
                         }
+                    } else if state.isFaceTarget {
+                        OptionRow(L("Face")) {
+                            OptionCount(L("1 face"), identifier: "TranslateFaceTarget")
+                        }
                     } else {
                         VStack(alignment: .leading, spacing: 0) {
                             Button {
@@ -620,13 +624,15 @@ struct BodyToolOptionsForm: View {
                         }
                     }
 
-                    OptionRow(L("Copy")) {
-                        Toggle(L("Copy"), isOn: Binding(
-                            get: { state.copy },
-                            set: { viewModel.setTranslateCopy($0) }
-                        ))
-                        .labelsHidden()
-                        .accessibilityIdentifier("TranslateCopyToggle")
+                    if state.canCopy {
+                        OptionRow(L("Copy")) {
+                            Toggle(L("Copy"), isOn: Binding(
+                                get: { state.copy },
+                                set: { viewModel.setTranslateCopy($0) }
+                            ))
+                            .labelsHidden()
+                            .accessibilityIdentifier("TranslateCopyToggle")
+                        }
                     }
                 }
             }

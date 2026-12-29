@@ -235,7 +235,12 @@ nonisolated enum BodyTool: Equatable, Sendable {
     /// The tool the editor is in, if it is one of these. Scale's numeric
     /// entry rides on top of whatever mode it was opened from, so it wins.
     @MainActor
-    static func active(mode: EditorMode, scaleEntryActive: Bool, editingPrimitive: Bool) -> BodyTool? {
+    static func active(
+        mode: EditorMode,
+        scaleEntryActive: Bool,
+        editingPrimitive: Bool,
+        faceMoveActive: Bool = false
+    ) -> BodyTool? {
         if scaleEntryActive { return .scale }
         switch mode {
         case .pickingBlendEdges(let kind): return kind == .chamfer ? .chamfer : .fillet
@@ -248,6 +253,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
         case .rotatingAroundAxis: return .rotate
         case .patterning: return .pattern
         case .translating: return .translate
+        case .faceSelected where faceMoveActive: return .translate
         case .editingMoveStep: return .move
         case .editingMirrorStep, .pickingMirrorSource, .pickingMirrorPlane: return .mirror
         case .editingPrimitive: return editingPrimitive ? .primitive : nil

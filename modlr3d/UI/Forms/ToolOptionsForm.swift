@@ -117,7 +117,9 @@ struct ToolOptionsForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let outline = viewModel.toolOutline {
+            if viewModel.isFaceTranslateActive, let tool = viewModel.activeBodyTool {
+                BodyToolOptionsForm(viewModel: viewModel, tool: tool)
+            } else if let outline = viewModel.toolOutline {
                 content(outline)
             } else if let tool = viewModel.activeBodyTool {
                 BodyToolOptionsForm(viewModel: viewModel, tool: tool)

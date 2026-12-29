@@ -765,12 +765,13 @@ extension EditorViewModel {
         }
         // A reopened offset step never turns into a face move.
         if isEditingOffsetFaceStep { return }
-        if case .faceSelected = mode {
+        if case .faceSelected(let bodyID) = mode {
             axisEntryPart = nil
             scaleEntryActive = false
             faceScaleActive = false
             faceRotateActive = false
             faceMoveActive = true
+            beginFaceTranslate(bodyID: bodyID)
             return
         }
         beginTranslatePick()

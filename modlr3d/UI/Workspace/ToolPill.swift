@@ -72,7 +72,7 @@ struct ToolPillContent {
     @MainActor
     static func make(_ vm: EditorViewModel) -> ToolPillContent {
         let options = vm.toolOptionsLocation == .topPill && vm.toolHasOptions
-        if vm.toolOutline == nil, let tool = vm.bodyToolPillTool {
+        if (vm.toolOutline == nil || vm.isFaceTranslateActive), let tool = vm.bodyToolPillTool {
             return body(tool, vm, showsOptions: options)
         }
         return ToolPillContent(

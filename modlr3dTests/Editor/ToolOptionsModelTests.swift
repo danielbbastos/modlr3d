@@ -425,5 +425,11 @@ final class BodyToolModelTests: XCTestCase {
                        .railLabel)
         XCTAssertEqual(BodyTool.translate.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: false),
                        .topPill)
+
+        let bodyID = BodyID()
+        XCTAssertNil(BodyTool.active(mode: .faceSelected(bodyID), scaleEntryActive: false,
+                                     editingPrimitive: false, faceMoveActive: false))
+        XCTAssertEqual(BodyTool.active(mode: .faceSelected(bodyID), scaleEntryActive: false,
+                                       editingPrimitive: false, faceMoveActive: true), .translate)
     }
 }

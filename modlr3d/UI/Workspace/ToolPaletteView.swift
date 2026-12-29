@@ -617,10 +617,9 @@ struct ToolPaletteView: View {
             case .patternCircular: patternItem(.circular)
             case .patternAlongPath: patternItem(.alongPath)
             case .move:
-                ToolItem(id: "Translate", label: L("Translate"), icon: ToolGlyphs.move,
-                         accessibilityID: "TranslateButton",
-                         run: { viewModel.cancelTool(); viewModel.beginTranslatePick() },
-                         modifyIcon: .translate)
+                toggleItem(L("Translate"), ToolGlyphs.move, "TranslateButton", glyph: .translate,
+                           active: viewModel.faceMoveActive, enabled: true,
+                           begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() })
             case .rotate:
                 toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
                            active: viewModel.faceRotateActive, enabled: true,

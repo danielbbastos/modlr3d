@@ -547,6 +547,10 @@ extension EditorViewModel {
         if handleMixedPickTap(ray: ray) { return }
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
+            if isFaceTranslateActive {
+                handleTranslateToolTap(ray: ray)
+                return
+            }
             // One finger tap on the canvas does nothing — on a solid,
             // on empty space, with or without a selection. The finger
             // navigates (a double-tap sketches); the Pencil selects.
@@ -631,6 +635,10 @@ extension EditorViewModel {
 
     private func routeDoubleTap(ray: Ray) {
         if case .translating = mode {
+            handleTranslateToolDoubleTap(ray: ray)
+            return
+        }
+        if isFaceTranslateActive {
             handleTranslateToolDoubleTap(ray: ray)
             return
         }

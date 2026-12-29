@@ -28,6 +28,10 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
     var bodies: [BodyID] = []
     /// Construction plane to translate (when translating a plane instead of bodies).
     var planeID: ConstructionPlaneID?
+    /// Body whose selected flat face is being translated (mutually exclusive with bodies/planeID).
+    var faceBodyID: BodyID?
+    /// Commit failure message displayed in the top pill.
+    var failureMessage: String?
     /// Start point of the translation vector.
     var start: SIMD3<Double>?
     /// End point of the translation vector.
@@ -40,22 +44,43 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
     init(
         bodies: [BodyID] = [],
         planeID: ConstructionPlaneID? = nil,
+        faceBodyID: BodyID? = nil,
         start: SIMD3<Double>? = nil,
         end: SIMD3<Double>? = nil,
         copy: Bool = false,
-        active: Slot? = nil
+        active: Slot? = nil,
+        failureMessage: String? = nil
     ) {
-        var seen = Set<BodyID>()
-        self.bodies = bodies.filter { seen.insert($0).inserted }
+        if faceBodyID != nil {
+            self.bodies = []
+            self.copy = false
+        } else {
+            var seen = Set<BodyID>()
+            self.bodies = bodies.filter { seen.insert($0).inserted }
+            self.copy = copy
+        }
         self.planeID = planeID
+        self.faceBodyID = faceBodyID
         self.start = start
         self.end = end
-        self.copy = copy
+        self.failureMessage = failureMessage
         if let active {
             self.active = active
         } else {
-            self.active = (self.bodies.isEmpty && planeID == nil) ? .bodies : .start
+            self.active = (self.bodies.isEmpty && planeID == nil && faceBodyID == nil) ? .bodies : .start
         }
+    }
+
+    var isFaceTarget: Bool {
+        faceBodyID != nil
+    }
+
+    var canCopy: Bool {
+        !isFaceTarget
+    }
+
+    var showsFaceArrows: Bool {
+        isFaceTarget && start == nil
     }
 
     var delta: SIMD3<Double>? {
@@ -68,7 +93,7 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
     }
 
     var hasTargets: Bool {
-        !bodies.isEmpty || planeID != nil
+        !bodies.isEmpty || planeID != nil || faceBodyID != nil
     }
 
     var hasPreview: Bool {
@@ -80,7 +105,7 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
     }
 
     mutating func toggleBody(_ id: BodyID) {
-        guard planeID == nil else { return }
+        guard planeID == nil, faceBodyID == nil else { return }
         if let index = bodies.firstIndex(of: id) {
             bodies.remove(at: index)
         } else {
@@ -92,18 +117,36 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
     }
 
     mutating func removeBody(_ id: BodyID) {
+        guard faceBodyID == nil else { return }
         bodies.removeAll { $0 == id }
-        if bodies.isEmpty && planeID == nil {
+        if bodies.isEmpty && planeID == nil && faceBodyID == nil {
             active = .bodies
         }
     }
 
     mutating func activate(_ slot: Slot) {
-        if slot == .bodies && planeID != nil { return }
+        if slot == .bodies && (planeID != nil || faceBodyID != nil) { return }
         active = slot
     }
 
+    mutating func setCopy(_ enabled: Bool) {
+        guard canCopy else {
+            copy = false
+            return
+        }
+        copy = enabled
+    }
+
+    mutating func toggleCopy() {
+        guard canCopy else {
+            copy = false
+            return
+        }
+        copy.toggle()
+    }
+
     mutating func setPoint(_ point: SIMD3<Double>) {
+        failureMessage = nil
         switch active {
         case .start:
             start = point
@@ -117,6 +160,7 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
     }
 
     mutating func clearPoint(_ slot: Slot) {
+        failureMessage = nil
         switch slot {
         case .start:
             start = nil
@@ -135,8 +179,11 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
 
     func pruned(keeping available: Set<BodyID>) -> TranslateToolState {
         var copy = self
+        if let faceBodyID, !available.contains(faceBodyID) {
+            copy.faceBodyID = nil
+        }
         copy.bodies = bodies.filter(available.contains)
-        if copy.bodies.isEmpty && copy.planeID == nil {
+        if copy.bodies.isEmpty && copy.planeID == nil && copy.faceBodyID == nil {
             copy.active = .bodies
         }
         return copy
@@ -184,6 +231,9 @@ nonisolated enum TranslateToolText {
     static var title: String { L("Translate") }
 
     static func status(state: TranslateToolState) -> BodyToolText.Status? {
+        if let failure = state.failureMessage, !failure.isEmpty {
+            return BodyToolText.Status(text: failure, isFailure: true)
+        }
         if state.isSamePoint {
             return BodyToolText.Status(
                 text: L("Start and end are the same point"),
@@ -200,12 +250,18 @@ nonisolated enum TranslateToolText {
         if state.planeID != nil {
             return BodyToolText.Status(text: L("1 plane"), isFailure: false)
         }
+        if state.faceBodyID != nil {
+            return BodyToolText.Status(text: L("1 face"), isFailure: false)
+        }
         return nil
     }
 
     static func instruction(state: TranslateToolState) -> String {
         if !state.hasTargets {
             return L("Select bodies to move")
+        }
+        if state.showsFaceArrows {
+            return L("Drag an arrow or tap a start point")
         }
         if state.start == nil {
             return L("Tap a start point")

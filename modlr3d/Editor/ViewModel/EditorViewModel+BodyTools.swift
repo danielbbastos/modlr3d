@@ -13,7 +13,8 @@ extension EditorViewModel {
     /// The armed body tool, if any (`BodyTool.active`).
     var activeBodyTool: BodyTool? {
         BodyTool.active(mode: mode, scaleEntryActive: scaleEntryActive,
-                        editingPrimitive: editingPrimitiveBody?.primitive != nil)
+                        editingPrimitive: editingPrimitiveBody?.primitive != nil,
+                        faceMoveActive: isFaceTranslateActive)
     }
 
     /// The armed body tool draws the top tool pill.
