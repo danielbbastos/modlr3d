@@ -226,7 +226,7 @@ nonisolated enum ToolRailRules {
 nonisolated enum BodyTool: Equatable, Sendable {
     case chamfer, fillet, shell, replaceFace, deleteFace, imprint
     case axis, plane
-    case scale, rotate, pattern
+    case scale, rotate, pattern, translate
     /// A Move / Rotate / Scale or Mirror step reopened from History.
     case move, mirror
     case primitive
@@ -247,6 +247,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
         case .pickingPlaneReferences: return .plane
         case .rotatingAroundAxis: return .rotate
         case .patterning: return .pattern
+        case .translating: return .translate
         case .editingMoveStep: return .move
         case .editingMirrorStep, .pickingMirrorSource, .pickingMirrorPlane: return .mirror
         case .editingPrimitive: return editingPrimitive ? .primitive : nil
@@ -302,7 +303,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
     /// drag anywhere, with no arrow.
     var hasValuePill: Bool {
         switch self {
-        case .chamfer, .fillet, .shell, .plane, .scale, .pattern, .move, .primitive: true
+        case .chamfer, .fillet, .shell, .plane, .scale, .pattern, .move, .primitive, .translate: true
         case .replaceFace, .deleteFace, .imprint, .axis, .rotate, .mirror,
              .union, .subtract, .intersect: false
         }

@@ -499,7 +499,7 @@ extension EditorViewModel {
             rotateAxisState = nil
             mode = .idle
         case .translating:
-            cancelTranslate()
+            pruneTranslateTool(live: liveIDs)
         case .aligning:
             cancelAlign()
         default:

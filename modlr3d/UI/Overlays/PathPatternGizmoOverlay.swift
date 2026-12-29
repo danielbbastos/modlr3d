@@ -143,27 +143,9 @@ struct PathPatternGizmoOverlay: View {
     @ViewBuilder
     private func guide(from origin: CGPoint, to a: ScreenArrow) -> some View {
         if let tail = a.guideEnd {
-            let gx = tail.x - origin.x, gy = tail.y - origin.y, gLen = hypot(gx, gy)
-            if gLen > 8 {
-                let ux = gx / gLen, uy = gy / gLen
-                let head = Path { p in
-                    p.move(to: CGPoint(x: tail.x + ux * 6, y: tail.y + uy * 6))
-                    p.addLine(to: CGPoint(x: tail.x - ux * 2 - uy * 4, y: tail.y - uy * 2 + ux * 4))
-                    p.addLine(to: CGPoint(x: tail.x - ux * 2 + uy * 4, y: tail.y - uy * 2 - ux * 4))
-                    p.closeSubpath()
-                }
-                let color = PatternGizmoOverlay.guideLineColor(darkCanvas: viewModel.darkCanvas)
-                ZStack {
-                    Path { p in
-                        p.move(to: origin)
-                        p.addLine(to: tail)
-                    }
-                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
-                    head.fill(color)
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
+            PatternGizmoOverlay.dashedArrowGuide(
+                from: origin, to: tail, darkCanvas: viewModel.darkCanvas, tipOffset: 6
+            )
         }
     }
 

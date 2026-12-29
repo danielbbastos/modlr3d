@@ -147,6 +147,36 @@ struct PatternGizmoOverlay: View {
         darkCanvas ? Color(white: 0.96, opacity: 0.9) : Color(white: 0.45, opacity: 0.85)
     }
 
+    /// Dashed line from `origin` to `tip`, ending in a small triangular
+    /// arrowhead (`tipOffset` shifts the arrowhead along the line direction).
+    @ViewBuilder
+    static func dashedArrowGuide(from origin: CGPoint, to tip: CGPoint,
+                                 darkCanvas: Bool, tipOffset: CGFloat = 0) -> some View {
+        let gx = tip.x - origin.x, gy = tip.y - origin.y, gLen = hypot(gx, gy)
+        if gLen > 8 {
+            let ux = gx / gLen, uy = gy / gLen
+            let tipPt = CGPoint(x: tip.x + ux * tipOffset, y: tip.y + uy * tipOffset)
+            let base = CGPoint(x: tipPt.x - ux * 8, y: tipPt.y - uy * 8)
+            let head = Path { p in
+                p.move(to: tipPt)
+                p.addLine(to: CGPoint(x: base.x - uy * 4, y: base.y + ux * 4))
+                p.addLine(to: CGPoint(x: base.x + uy * 4, y: base.y - ux * 4))
+                p.closeSubpath()
+            }
+            let color = guideLineColor(darkCanvas: darkCanvas)
+            ZStack {
+                Path { p in
+                    p.move(to: origin)
+                    p.addLine(to: tip)
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
+                head.fill(color)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     @ViewBuilder
     private func slab(_ a: ScreenArrow) -> some View {
         ZStack {
