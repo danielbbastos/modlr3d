@@ -116,10 +116,69 @@ struct ToolPillContent {
         }
     }
 
+    static func bodyGlyph(
+        _ tool: BodyTool,
+        axisConstruction: AxisConstruction = .automatic,
+        planeConstruction: PlaneConstruction = .offset,
+        linearPatternActive: Bool = false,
+        circularPatternActive: Bool = false,
+        pathPatternActive: Bool = false,
+        patternKind: EditorViewModel.PatternState.Kind? = nil,
+        moveStepDelta: Transform3D = .identity
+    ) -> Glyph {
+        switch tool {
+        case .chamfer: .modify(.chamfer)
+        case .fillet: .modify(.fillet)
+        case .shell: .modify(.shell)
+        case .replaceFace: .modify(.replaceFace)
+        case .deleteFace: .modify(.deleteFace)
+        case .axis: .reference(.axisConstruction(axisConstruction))
+        case .plane: .reference(.planeConstruction(planeConstruction))
+        case .scale: .modify(.scale)
+        case .rotate: .modify(.rotate)
+        case .pattern:
+            if linearPatternActive {
+                .modify(.patternLinear)
+            } else if circularPatternActive {
+                .modify(.patternCircular)
+            } else if pathPatternActive {
+                .modify(.patternAlongPath)
+            } else {
+                switch patternKind {
+                case .circular: .modify(.patternCircular)
+                case .alongPath: .modify(.patternAlongPath)
+                case .linear, nil: .modify(.patternLinear)
+                }
+            }
+        case .move:
+            switch BodyToolText.moveStepTitle(moveStepDelta) {
+            case .move: .modify(.translate)
+            case .rotate: .modify(.rotate)
+            case .scale: .modify(.scale)
+            }
+        case .mirror: .modify(.mirror)
+        case .primitive: .system("cube")
+        case .union, .subtract, .intersect:
+            .modify(ModifyToolIconKind(tool.booleanKind ?? .union))
+        case .translate: .modify(.translate)
+        case .imprint: .system("cube")
+        }
+    }
+
     @MainActor
     private static func body(_ tool: BodyTool, _ vm: EditorViewModel, showsOptions: Bool) -> ToolPillContent {
         var content = ToolPillContent(
-            glyph: .system("cube"), title: "", description: "", showsOptions: showsOptions,
+            glyph: bodyGlyph(
+                tool,
+                axisConstruction: vm.axisConstruction,
+                planeConstruction: vm.planeConstruction,
+                linearPatternActive: vm.linearPattern != nil,
+                circularPatternActive: vm.circularPattern != nil,
+                pathPatternActive: vm.pathPattern != nil,
+                patternKind: vm.patternState?.kind,
+                moveStepDelta: vm.moveStep?.delta ?? .identity
+            ),
+            title: "", description: "", showsOptions: showsOptions,
             applyEnabled: vm.canApplyBodyTool, applyIsDefaultAction: true,
             cancel: {
                 vm.cancelBodyTool()
@@ -139,7 +198,6 @@ struct ToolPillContent {
         case .chamfer, .fillet:
             let kind: BlendKind = tool == .chamfer ? .chamfer : .fillet
             let count = vm.blendSelectedEdges.isEmpty ? 0 : vm.blendSelectedEdgeCount
-            content.glyph = .modify(kind == .chamfer ? .chamfer : .fillet)
             content.title = kind.title
             setStatus(bodyStatus(tool, vm))
             if content.statusIsFailure { content.statusID = "BlendFailureHint" }
@@ -154,7 +212,6 @@ struct ToolPillContent {
             content.cancelID = "BlendCancel"
             content.applyID = "BlendApply"
         case .shell:
-            content.glyph = .modify(.shell)
             content.title = L("Shell")
             setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.shellInstruction(
@@ -162,7 +219,6 @@ struct ToolPillContent {
             content.cancelID = "ShellCancel"
             content.applyID = "ShellApply"
         case .replaceFace:
-            content.glyph = .modify(.replaceFace)
             content.title = L("Replace Face")
             setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.replaceFaceInstruction(
@@ -175,14 +231,12 @@ struct ToolPillContent {
                                                 action: { vm.replaceFaceFlip.toggle() })]
             }
         case .deleteFace:
-            content.glyph = .modify(.deleteFace)
             content.title = L("Delete Face")
             setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.deleteFaceInstruction(hasBody: vm.deleteFaceBodyID != nil)
             content.cancelID = "DeleteFaceCancel"
             content.applyID = "DeleteFaceApply"
         case .axis:
-            content.glyph = .reference(.axisConstruction(vm.axisConstruction))
             content.title = L("Axis")
             // Automatic names what its picks make; the prompt says what to tap.
             if vm.axisConstruction == .automatic, !vm.axisPicks.isEmpty {
@@ -197,7 +251,6 @@ struct ToolPillContent {
                                                 action: { vm.clearAxisPicks() })]
             }
         case .plane:
-            content.glyph = .reference(.planeConstruction(vm.planeConstruction))
             content.title = L("Plane")
             content.description = vm.planeToolPrompt
             content.descriptionID = "PlaneToolPrompt"
@@ -208,7 +261,6 @@ struct ToolPillContent {
                                                 action: { vm.clearPlanePicks() })]
             }
         case .scale:
-            content.glyph = .modify(.scale)
             content.title = ScaleToolText.title
             if let state = vm.scaleTool {
                 setStatus(ScaleToolText.status(state: state))
@@ -220,7 +272,6 @@ struct ToolPillContent {
             content.applyID = "ScaleApply"
         case .rotate:
             let hasAxis = vm.rotateAxisState?.hasAxis == true
-            content.glyph = .modify(.rotate)
             content.title = L("Rotate")
             content.description = BodyToolText.rotateInstruction(hasAxis: hasAxis)
             content.cancelID = "RotateAxisCancel"
@@ -234,7 +285,6 @@ struct ToolPillContent {
             }
         case .pattern:
             if vm.linearPattern != nil {
-                content.glyph = .modify(.patternLinear)
                 content.title = LinearPatternText.title
                 setStatus(vm.linearPatternStatus)
                 content.description = LinearPatternText.instruction
@@ -243,7 +293,6 @@ struct ToolPillContent {
                     content.noteID = "BooleanMeshHint"
                 }
             } else if let circular = vm.circularPattern {
-                content.glyph = .modify(.patternCircular)
                 content.title = CircularPatternText.title
                 setStatus(vm.circularPatternStatus)
                 content.description = circular.pickingCenter
@@ -254,7 +303,6 @@ struct ToolPillContent {
                     content.noteID = "BooleanMeshHint"
                 }
             } else if let path = vm.pathPattern {
-                content.glyph = .modify(.patternAlongPath)
                 content.title = PathPatternText.title
                 setStatus(vm.pathPatternStatus)
                 switch path.pickMode {
@@ -276,11 +324,6 @@ struct ToolPillContent {
                     content.noteID = "BooleanMeshHint"
                 }
             } else {
-                switch vm.patternState?.kind {
-                case .circular: content.glyph = .modify(.patternCircular)
-                case .alongPath: content.glyph = .modify(.patternAlongPath)
-                case .linear, nil: content.glyph = .modify(.patternLinear)
-                }
                 content.title = vm.patternState?.kind == .circular ? L("Pattern – Circular") : L("Pattern")
                 content.description = L("Set the pattern in the options, then Apply")
             }
@@ -289,17 +332,11 @@ struct ToolPillContent {
         case .move:
             // Named and drawn as `ToolGlyphs.glyph(for: .transform)` is.
             let title = BodyToolText.moveStepTitle(vm.moveStep?.delta ?? .identity)
-            switch title {
-            case .move: content.glyph = .modify(.translate)
-            case .rotate: content.glyph = .modify(.rotate)
-            case .scale: content.glyph = .modify(.scale)
-            }
             content.title = BodyToolText.moveStepName(title)
             content.description = BodyToolText.moveStepInstruction
             content.cancelID = "MoveStepCancel"
             content.applyID = "MoveStepApply"
         case .mirror:
-            content.glyph = .modify(.mirror)
             content.title = MirrorToolText.title
             if let state = vm.armedMirrorTool {
                 setStatus(MirrorToolText.status(state: state))
@@ -312,7 +349,6 @@ struct ToolPillContent {
                 content.applyID = "MirrorStepApply"
             }
         case .primitive:
-            content.glyph = .system("cube")
             content.title = vm.editingPrimitiveBody?.primitive?.displayName ?? ""
             // Done is the only button; Escape still ends the edit.
             content.showsCancel = false
@@ -321,7 +357,6 @@ struct ToolPillContent {
             content.applyID = "PrimitiveDone"
         case .union, .subtract, .intersect:
             let kind = tool.booleanKind ?? .union
-            content.glyph = .modify(ModifyToolIconKind(kind))
             content.title = BooleanToolText.title(kind)
             setStatus(bodyStatus(tool, vm))
             content.description = BooleanToolText.instruction(kind)
@@ -332,7 +367,6 @@ struct ToolPillContent {
             content.cancelID = "BooleanCancel"
             content.applyID = "BooleanApply"
         case .translate:
-            content.glyph = .modify(.translate)
             content.title = TranslateToolText.title
             if let state = vm.translateTool {
                 setStatus(TranslateToolText.status(state: state))
@@ -506,20 +540,40 @@ enum ToolPillState {
     }
 
     static func glyph(_ vm: EditorViewModel) -> ToolPillContent.Glyph {
-        if vm.faceMoveActive { return .modify(.translate) }
-        if vm.faceScaleActive { return .modify(.scale) }
-        if vm.faceRotateActive { return .modify(.rotate) }
-        guard let outline = vm.toolOutline else { return .modify(.offsetFace) }
-        switch vm.mode {
+        glyph(
+            mode: vm.mode,
+            outlineKind: vm.toolOutline?.kind,
+            offsetFace: vm.toolOutline?.offsetFace ?? false,
+            cylinderRadius: vm.toolOutline?.cylinderRadius,
+            faceMoveActive: vm.faceMoveActive,
+            faceScaleActive: vm.faceScaleActive,
+            faceRotateActive: vm.faceRotateActive
+        )
+    }
+
+    static func glyph(
+        mode: EditorMode,
+        outlineKind: EditorViewModel.ToolOutline.Kind?,
+        offsetFace: Bool = false,
+        cylinderRadius: Double? = nil,
+        faceMoveActive: Bool = false,
+        faceScaleActive: Bool = false,
+        faceRotateActive: Bool = false
+    ) -> ToolPillContent.Glyph {
+        if faceMoveActive { return .modify(.translate) }
+        if faceScaleActive { return .modify(.scale) }
+        if faceRotateActive { return .modify(.rotate) }
+        guard let outlineKind else { return .modify(.offsetFace) }
+        switch mode {
         case .pickingRevolveAxis: return .modify(.revolve)
         case .pickingSweepPath: return .modify(.sweep)
         case .pickingLoftProfiles: return .modify(.loft)
         default: break
         }
-        switch outline.kind {
+        switch outlineKind {
         case .extrude:
-            if outline.offsetFace { return .modify(.offsetFace) }
-            return outline.cylinderRadius != nil ? .system(ToolGlyphs.diameter) : .modify(.extrude)
+            if offsetFace { return .modify(.offsetFace) }
+            return cylinderRadius != nil ? .system(ToolGlyphs.diameter) : .modify(.extrude)
         case .revolve: return .modify(.revolve)
         case .sweep: return .modify(.sweep)
         case .loft: return .modify(.loft)
