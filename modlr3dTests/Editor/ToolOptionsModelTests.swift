@@ -1,4 +1,5 @@
 import XCTest
+import simd
 @testable import modlr3d
 
 /// The pure decisions behind the Extrude-family tool options: where the
@@ -376,7 +377,7 @@ final class BodyToolModelTests: XCTestCase {
 
     func testToolPillFailureStatusSeparatesFromInlineStatus() {
         let info = ToolPillContent(
-            glyph: .system("square.grid.3x3"),
+            glyph: .modify(.patternLinear),
             title: "Pattern",
             status: "2 edges selected",
             statusIsFailure: false,
@@ -390,7 +391,7 @@ final class BodyToolModelTests: XCTestCase {
         XCTAssertNil(info.failureStatus)
 
         let failure = ToolPillContent(
-            glyph: .system("square.grid.3x3"),
+            glyph: .modify(.patternLinear),
             title: "Pattern",
             status: "Set a quantity of 2 or more",
             statusIsFailure: true,
@@ -431,5 +432,87 @@ final class BodyToolModelTests: XCTestCase {
                                      editingPrimitive: false, faceMoveActive: false))
         XCTAssertEqual(BodyTool.active(mode: .faceSelected(bodyID), scaleEntryActive: false,
                                        editingPrimitive: false, faceMoveActive: true), .translate)
+    }
+
+    func testModifyToolIconKindFromCreateTool() {
+        let expected: [CreateTool: ModifyToolIconKind] = [
+            .extrude: .extrude,
+            .revolve: .revolve,
+            .sweep: .sweep,
+            .loft: .loft,
+        ]
+        for tool in CreateTool.allCases {
+            XCTAssertEqual(ModifyToolIconKind(tool), expected[tool])
+        }
+    }
+
+    func testToolPillGlyphMatchesPaletteForBodyTools() {
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.chamfer), .modify(.chamfer))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.fillet), .modify(.fillet))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.shell), .modify(.shell))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.replaceFace), .modify(.replaceFace))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.deleteFace), .modify(.deleteFace))
+
+        for construction in AxisConstruction.allCases {
+            XCTAssertEqual(ToolPillContent.bodyGlyph(.axis, axisConstruction: construction),
+                           .reference(.axisConstruction(construction)))
+        }
+
+        for construction in PlaneConstruction.allCases {
+            XCTAssertEqual(ToolPillContent.bodyGlyph(.plane, planeConstruction: construction),
+                           .reference(.planeConstruction(construction)))
+        }
+
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.scale), .modify(.scale))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.rotate), .modify(.rotate))
+
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, linearPatternActive: true), .modify(.patternLinear))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, circularPatternActive: true), .modify(.patternCircular))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, pathPatternActive: true), .modify(.patternAlongPath))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, patternKind: .linear), .modify(.patternLinear))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, patternKind: .circular), .modify(.patternCircular))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, patternKind: .alongPath), .modify(.patternAlongPath))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.pattern, patternKind: nil), .modify(.patternLinear))
+
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.move, moveStepDelta: .identity), .modify(.translate))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.move, moveStepDelta: Transform3D(translation: SIMD3(5, 0, 0))),
+                       .modify(.translate))
+        XCTAssertEqual(
+            ToolPillContent.bodyGlyph(.move, moveStepDelta: Transform3D(
+                rotation: simd_quatd(angle: .pi / 4, axis: SIMD3(0, 1, 0)))),
+            .modify(.rotate))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.move, moveStepDelta: Transform3D(scale: 2)), .modify(.scale))
+
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.mirror), .modify(.mirror))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.primitive), .system("cube"))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.union), .modify(.union))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.subtract), .modify(.subtract))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.intersect), .modify(.intersect))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.translate), .modify(.translate))
+        XCTAssertEqual(ToolPillContent.bodyGlyph(.imprint), .system("cube"))
+    }
+
+    func testToolPillGlyphMatchesPaletteForExtrudeFamily() {
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: nil), .modify(.offsetFace))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .extrude), .modify(.extrude))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .extrude, offsetFace: true),
+                       .modify(.offsetFace))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .extrude, cylinderRadius: 5),
+                       .system(ToolGlyphs.diameter))
+
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .revolve), .modify(.revolve))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .sweep), .modify(.sweep))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .loft), .modify(.loft))
+
+        XCTAssertEqual(ToolPillState.glyph(mode: .pickingRevolveAxis, outlineKind: .extrude), .modify(.revolve))
+        XCTAssertEqual(ToolPillState.glyph(mode: .pickingSweepPath, outlineKind: .extrude), .modify(.sweep))
+        XCTAssertEqual(ToolPillState.glyph(mode: .pickingLoftProfiles, outlineKind: .extrude), .modify(.loft))
+
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .extrude, faceMoveActive: true),
+                       .modify(.translate))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .extrude, faceScaleActive: true),
+                       .modify(.scale))
+        XCTAssertEqual(ToolPillState.glyph(mode: .extruding, outlineKind: .extrude, faceRotateActive: true),
+                       .modify(.rotate))
     }
 }

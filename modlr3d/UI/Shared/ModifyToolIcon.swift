@@ -16,6 +16,15 @@ enum ModifyToolIconKind: CaseIterable, Hashable {
         case .intersect: self = .intersect
         }
     }
+
+    init(_ create: CreateTool) {
+        switch create {
+        case .extrude: self = .extrude
+        case .revolve: self = .revolve
+        case .sweep: self = .sweep
+        case .loft: self = .loft
+        }
+    }
 }
 
 /// A Modify or Transform tool drawn in the look of `ReferenceToolIcon`: gray shaded

@@ -299,12 +299,12 @@ extension EditorView {
                 HStack(spacing: 12) {
                     if let icon {
                         SketchToolIcon(kind: icon, selected: true, color: SelectedToolStyle.amber)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 28, height: 28)
                     } else if let symbol = SketchHint.systemImage(tool: tool) {
                         Image(systemName: symbol)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(SelectedToolStyle.amber)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 28, height: 28)
                     }
                     if let title {
                         Text(title).font(.subheadline.weight(.semibold))
@@ -360,11 +360,13 @@ extension EditorView {
         }
     }
 
-    func statusPill(
-        icon: String, text: String, @ViewBuilder trailing: () -> some View
+    func statusPill<Icon: View>(
+        text: String,
+        @ViewBuilder icon: () -> Icon,
+        @ViewBuilder trailing: () -> some View
     ) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
+            icon()
             Text(text)
                 .font(.subheadline)
             trailing()
@@ -374,6 +376,20 @@ extension EditorView {
         .background(.regularMaterial, in: Capsule())
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
         .padding(.top, 8)
+    }
+
+    func statusPill(
+        icon: String, text: String, @ViewBuilder trailing: () -> some View
+    ) -> some View {
+        statusPill(
+            text: text,
+            icon: {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 28, height: 28)
+            },
+            trailing: trailing
+        )
     }
 
     /// Offset Edge bar (spec §1.9): Single/Chain type, the signed distance,
@@ -1378,8 +1394,8 @@ extension EditorView {
                     if let tool = viewModel.pendingCreateTool {
                     // Modify group armed (pick the operation, then the region).
                     statusPill(
-                        icon: "cube",
-                        text: L("Tap a sketch region to \(LKey(tool.rawValue.capitalized))")
+                        text: L("Tap a sketch region to \(LKey(tool.rawValue.capitalized))"),
+                        icon: { ModifyToolIcon(kind: ModifyToolIconKind(tool)).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") { viewModel.cancelCreate(); viewModel.finishToolCancel() }
                             .buttonStyle(.borderedProminent)
@@ -1408,10 +1424,28 @@ extension EditorView {
                     } else {
                         sketchHint(viewModel)
                     }
-                } else if case .pickingSketchPlane = viewModel.mode {
+                } else if case .pickingSketchPlane(let tool) = viewModel.mode {
                     statusPill(
-                        icon: "square.3.layers.3d",
-                        text: L("Choose a sketch plane")
+                        text: L("Choose a sketch plane"),
+                        icon: {
+                            if let icon = SketchHint.iconKind(
+                                tool: tool,
+                                lineArcMode: viewModel.lineArcMode,
+                                splineType: viewModel.splineType,
+                                rectangleType: viewModel.rectangleType
+                            ) {
+                                SketchToolIcon(kind: icon, selected: true, color: SelectedToolStyle.amber)
+                                    .frame(width: 28, height: 28)
+                            } else if let symbol = SketchHint.systemImage(tool: tool) {
+                                Image(systemName: symbol)
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(SelectedToolStyle.amber)
+                                    .frame(width: 28, height: 28)
+                            } else {
+                                SketchToolIcon(kind: .railSketch, selected: true, color: SelectedToolStyle.amber)
+                                    .frame(width: 28, height: 28)
+                            }
+                        }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelPlanePicking()
@@ -1478,8 +1512,8 @@ extension EditorView {
                     }
                 } else if viewModel.toolOutline == nil, case .pickingRevolveAxis = viewModel.mode {
                     statusPill(
-                        icon: "arrow.triangle.2.circlepath",
-                        text: L("Tap a line, edge or axis to revolve around")
+                        text: L("Tap a line, edge or axis to revolve around"),
+                        icon: { ModifyToolIcon(kind: .revolve).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelRevolveAxisPick()
@@ -1491,10 +1525,10 @@ extension EditorView {
                     // Pill mirrors the sweep bar's segment count (plan §B1).
                     let count = viewModel.toolOutline?.sweepPathCount ?? 0
                     statusPill(
-                        icon: "point.topleft.down.to.point.bottomright.curvepath",
                         text: count == 0
                             ? L("Tap sketch lines to build the sweep path")
-                            : LCount(count, one: "Sweep path: \(count) segment chained", other: "Sweep path: \(count) segments chained")
+                            : LCount(count, one: "Sweep path: \(count) segment chained", other: "Sweep path: \(count) segments chained"),
+                        icon: { ModifyToolIcon(kind: .sweep).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelSweepPathPick()
@@ -1506,10 +1540,10 @@ extension EditorView {
                     // Pill mirrors the loft bar's section count (plan §B2).
                     let count = viewModel.toolOutline?.loftProfileCount ?? 0
                     statusPill(
-                        icon: "square.stack.3d.up",
                         text: count < 2
                             ? L("Tap profiles or flat faces to add loft sections")
-                            : L("Loft: \(count) sections in tap order")
+                            : L("Loft: \(count) sections in tap order"),
+                        icon: { ModifyToolIcon(kind: .loft).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelLoftProfilePick()
@@ -1519,8 +1553,8 @@ extension EditorView {
                     }
                 } else if case .pickingImprintSketch = viewModel.mode {
                     statusPill(
-                        icon: "square.dashed.inset.filled",
-                        text: L("Tap a sketch on the body to imprint its edges")
+                        text: L("Tap a sketch on the body to imprint its edges"),
+                        icon: { ModifyToolIcon(kind: .imprintEdge).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelImprint()
@@ -1530,8 +1564,8 @@ extension EditorView {
                     }
                 } else if case .pickingSplitCutter = viewModel.mode {
                     statusPill(
-                        icon: "square.split.1x2",
-                        text: L("Tap a plane or profile to split")
+                        text: L("Tap a plane or profile to split"),
+                        icon: { ModifyToolIcon(kind: .split).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelSplitCutterPick()
@@ -1542,10 +1576,10 @@ extension EditorView {
                     }
                 } else if case .aligning = viewModel.mode {
                     statusPill(
-                        icon: "point.3.connected.trianglepath.dotted",
                         text: viewModel.transformPickPoints.isEmpty
                             ? L("Tap a point on the body to move")
-                            : L("Tap the destination point")
+                            : L("Tap the destination point"),
+                        icon: { ModifyToolIcon(kind: .align).frame(width: 28, height: 28) }
                     ) {
                         Button("Cancel") {
                             viewModel.cancelAlign()
@@ -1557,9 +1591,6 @@ extension EditorView {
                 } else if case .faceSelected = viewModel.mode, viewModel.toolOutline == nil {
                     // (With a tool armed the top tool pill takes over.)
                     statusPill(
-                        icon: viewModel.notice != nil
-                            ? "exclamationmark.circle.fill"
-                            : "square.3.layers.3d.top.filled",
                         // A refusal (e.g. Move on a curved face) takes over the
                         // pill so the reason lands where the user is looking.
                         text: viewModel.notice ?? (viewModel.faceMoveActive
@@ -1572,7 +1603,25 @@ extension EditorView {
                                         ? L("Offset Face — drag the arrow to move the face")
                                     : viewModel.toolOutline?.curvedRegion == true
                                         ? L("Curved face — no push/pull or transform")
-                                        : L("Face selected — drag it to push or pull"))
+                                        : L("Face selected — drag it to push or pull")),
+                        icon: {
+                            if viewModel.notice != nil {
+                                Image(systemName: "exclamationmark.circle.fill")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .frame(width: 28, height: 28)
+                            } else {
+                                let kind: ModifyToolIconKind = viewModel.faceMoveActive
+                                    ? .translate
+                                    : viewModel.faceScaleActive
+                                        ? .scale
+                                        : viewModel.faceRotateActive
+                                            ? .rotate
+                                            : viewModel.toolOutline?.offsetFace == true
+                                                ? .offsetFace
+                                                : .extrude
+                                ModifyToolIcon(kind: kind).frame(width: 28, height: 28)
+                            }
+                        }
                     ) {
                         Button("Done") {
                             viewModel.commitTool()
