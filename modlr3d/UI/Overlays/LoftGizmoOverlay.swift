@@ -23,8 +23,10 @@ struct LoftGizmoOverlay: View {
 
     private static let badgeFloat: CGFloat = 30
     private static let pillFloat: CGFloat = 46
-    static let badgeSize = CGSize(width: 70, height: 28)
+    static let badgeSize = CGSize(width: 84, height: 28)
     static let pillSize = CGSize(width: 58, height: 26)
+    /// With the options button past its trailing edge (the pill stays centred).
+    static let pillWithOptionsSize = CGSize(width: 58 + 2 * 34, height: 28)
     static let arrowSize = CGSize(width: 52, height: 52)
 
     /// Where an end's arrow is drawn and grabbed on screen.
@@ -40,6 +42,15 @@ struct LoftGizmoOverlay: View {
         var faces: [MoveGizmoOverlay.ProjectedFace]?
         var eye: SIMD3<Float>?
         var pill: CGPoint?
+    }
+
+    /// Two arrows, one options button: beside the end's pill, else the start's.
+    static func optionsSide(_ sides: [LoftEndSide]) -> LoftEndSide? {
+        sides.contains(.end) ? .end : sides.first
+    }
+
+    private var showsOptions: Bool {
+        viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
     }
 
     private func drawn(in size: CGSize) -> [Drawn] {
@@ -86,9 +97,14 @@ struct LoftGizmoOverlay: View {
         for d in out {
             if let arrow = d.arrow { boxes.append(.init(centre: arrow, size: Self.arrowSize, movable: false)) }
         }
+        let options = showsOptions ? Self.optionsSide(shownPills(out)) : nil
         for d in out {
             boxes.append(.init(centre: d.badge, size: Self.badgeSize, movable: true))
-            if let pill = d.pill { boxes.append(.init(centre: pill, size: Self.pillSize, movable: true)) }
+            if let pill = d.pill {
+                boxes.append(.init(centre: pill,
+                                   size: d.handle.side == options ? Self.pillWithOptionsSize : Self.pillSize,
+                                   movable: true))
+            }
         }
         let placed = LoftOverlayLayout.separate(boxes, in: CGRect(origin: .zero, size: size))
         var k = out.compactMap(\.arrow).count
@@ -103,23 +119,32 @@ struct LoftGizmoOverlay: View {
         return out
     }
 
+    /// The ends whose value pill is up (not open as a field).
+    private func shownPills(_ items: [Drawn]) -> [LoftEndSide] {
+        items.filter { $0.pill != nil && $0.handle.side != viewModel.editingLoftMagnitude }.map(\.handle.side)
+    }
+
     var body: some View {
         let _ = viewModel.cameraEpoch
         GeometryReader { geo in
             let items = drawn(in: geo.size)
+            let optionsSide = Self.optionsSide(shownPills(items))
             ZStack {
                 ForEach(items, id: \.handle.side) { d in
                     let color = d.handle.isValid ? RevolveGizmoOverlay.validColor : RevolveGizmoOverlay.invalidColor
                     guide(d, color: color)
                     if viewModel.editingLoftMagnitude != d.handle.side { arrow(d) }
-                    badge(d.handle, color: color).position(d.badge)
+                    badge(d.handle).position(d.badge)
                     if let pill = d.pill {
                         let editing = viewModel.editingLoftMagnitude == d.handle.side
-                        valuePill(d.handle, color: color)
+                        valuePill(d.handle, withOptions: d.handle.side == optionsSide)
                             .position(editing ? MoveDistanceOverlay.clearOfKeyboard(pill, in: geo.size) : pill)
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .reportsOptionsPlace(viewModel, drawn: optionsSide != nil,
+                                 owns: viewModel.toolOutline != nil && viewModel.mode == .pickingLoftProfiles)
         }
         // Full-screen: `worldToScreenPoint` is in the Metal view's space.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -168,7 +193,7 @@ struct LoftGizmoOverlay: View {
         }
     }
 
-    private func badge(_ handle: LoftEndHandle, color: Color) -> some View {
+    private func badge(_ handle: LoftEndHandle) -> some View {
         Menu {
             ForEach(LoftContinuity.allCases, id: \.self) { continuity in
                 Button {
@@ -183,13 +208,7 @@ struct LoftGizmoOverlay: View {
                 .accessibilityIdentifier("Loft\(Self.name(handle.side))Badge-\(continuity.rawValue)")
             }
         } label: {
-            Text(handle.continuity.badge)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().stroke(color, lineWidth: 1.5))
-                .foregroundStyle(color)
+            GizmoPillLabel(text: handle.continuity.badge, tone: handle.isValid ? .neutral : .failed, menu: true)
         }
         .disabled(viewModel.isComputingLoftCommit)
         .accessibilityLabel(handle.side == .start ? L("Start continuity") : L("End continuity"))
@@ -198,7 +217,7 @@ struct LoftGizmoOverlay: View {
     }
 
     @ViewBuilder
-    private func valuePill(_ handle: LoftEndHandle, color: Color) -> some View {
+    private func valuePill(_ handle: LoftEndHandle, withOptions: Bool) -> some View {
         let text = EditorViewModel.loftMagnitudeText(handle.magnitude)
         if viewModel.editingLoftMagnitude == handle.side {
             ArrowValueField(
@@ -208,20 +227,20 @@ struct LoftGizmoOverlay: View {
             Button {
                 viewModel.beginLoftMagnitudeEdit(handle.side)
             } label: {
-                Text(text)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(color, lineWidth: 1.5))
-                    .foregroundStyle(color)
+                GizmoPillLabel(text: text, tone: handle.isValid ? .active : .failed)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isComputingLoftCommit)
             .accessibilityLabel(handle.side == .start ? L("Start magnitude") : L("End magnitude"))
             .accessibilityValue(text)
             .accessibilityIdentifier("Loft\(Self.name(handle.side))Value")
+            .overlay(alignment: .trailing) {
+                if withOptions, showsOptions {
+                    ToolOptionsButton(viewModel: viewModel)
+                        .fixedSize()
+                        .offset(x: 28 + 6)
+                }
+            }
         }
     }
 }

@@ -12,13 +12,13 @@ import CoreGraphics
 import Foundation
 
 /// Where the small sliders button that opens the tool options window sits
-/// (Settings ▸ Interface ▸ Modify Tool Settings Location).
+/// (Settings ▸ Interface ▸ Tool Settings Location), for every tool that has options.
 nonisolated enum ModifyToolOptionsLocation: String, CaseIterable, Sendable {
     /// Beside the value pill riding the arrow.
     case valuePill
     /// After the active tool's label on the rail.
     case railLabel
-    /// In the top tool pill, before Cancel.
+    /// In the top tool pill, before the tool's name.
     case topPill
 
     static let `default`: ModifyToolOptionsLocation = .valuePill
@@ -32,9 +32,10 @@ nonisolated enum ModifyToolOptionsLocation: String, CaseIterable, Sendable {
     }
 
     /// Where the button really goes. The value pill is not always on screen
-    /// (no arrow before a sweep's first path piece, while loft profiles are
-    /// picked, on a curved region, or during a face move / scale / rotate), and the rail has no
-    /// lit row for Offset Plane; the top pill is always there.
+    /// (no arrow before a sweep's first path piece or a loft's second
+    /// section, on a curved region, or during a face move / scale / rotate),
+    /// nor is a lit row on the rail (a primitive edit, a reopened Move step);
+    /// the top pill is always there.
     func effective(hasValuePill: Bool, hasActiveRailRow: Bool = true) -> ModifyToolOptionsLocation {
         switch self {
         case .valuePill: hasValuePill ? .valuePill : .topPill
@@ -44,8 +45,8 @@ nonisolated enum ModifyToolOptionsLocation: String, CaseIterable, Sendable {
     }
 }
 
-/// How the top tool pill's three segments (head: glyph, name, pick count;
-/// actions: options, Cancel, Apply; description) share the free width.
+/// How the top tool pill's three segments (head: options, glyph, name, pick
+/// count; actions: Cancel, Apply; description) share the free width.
 nonisolated enum ToolPillLayout {
     enum Arrangement: Equatable, Sendable {
         /// Head and actions on one line, with no description to show.
@@ -296,19 +297,29 @@ nonisolated enum BodyTool: Equatable, Sendable {
         }
     }
 
-    /// The tool's arrow carries a value pill (Shell's thickness, once a face
-    /// is open; Offset Plane's distance, once its reference is picked;
-    /// Pattern's on-arrow badges once drawn).
-    var hasValuePill: Bool { self == .shell || self == .plane || self == .pattern }
+    /// The tool has a draggable arrow with pills beside it, where the options
+    /// button goes while they are drawn. The rest are picks, or (Rotate) a
+    /// drag anywhere, with no arrow.
+    var hasValuePill: Bool {
+        switch self {
+        case .chamfer, .fillet, .shell, .plane, .scale, .pattern, .move, .primitive: true
+        case .replaceFace, .deleteFace, .imprint, .axis, .rotate, .mirror,
+             .union, .subtract, .intersect: false
+        }
+    }
+
+    /// The rail has a row for it. A primitive edit and a reopened Move step
+    /// have none: Move/Rotate may be lit then, which is not theirs.
+    var hasRailRow: Bool { self != .primitive && self != .move }
 
     /// Where the options button goes for these tools: beside the value pill
-    /// only while it is drawn, and the rail label needs a lit rail row
-    /// (Modify-group tools).
+    /// only while it is drawn, and beside the rail label only while the tool's
+    /// row is lit there.
     func optionsLocation(_ setting: ModifyToolOptionsLocation,
-                         pillOnScreen: Bool) -> ModifyToolOptionsLocation {
+                         pillOnScreen: Bool, railRowLit: Bool) -> ModifyToolOptionsLocation {
         setting.effective(
             hasValuePill: ToolRailRules.valuePillUsable(toolHasValuePill: hasValuePill, onScreen: pillOnScreen),
-            hasActiveRailRow: isModifyGroup)
+            hasActiveRailRow: hasRailRow && railRowLit)
     }
 }
 

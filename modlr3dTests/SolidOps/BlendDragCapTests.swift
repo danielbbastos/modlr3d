@@ -239,6 +239,53 @@ final class BlendBackgroundTests: XCTestCase {
         if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
     }
 
+    /// The size rides the arrow as a pill, and typing in it applies the blend.
+    func testTypedSizeInTheArrowPillAppliesTheBlend() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        vm.selection = [body.id]
+        vm.beginBlend(.chamfer)
+        XCTAssertNil(vm.extrudeArrowLabel, "no edge, no arrow, no pill")
+        try pickTopFrontEdge(vm, body: body, kind: .chamfer)
+        vm.blendValue = 2
+        XCTAssertEqual(vm.extrudeArrowLabel?.text, AppSettings.shared.unit.compactLengthString(fromMM: 2))
+        vm.beginExtrudeArrowEdit()
+        vm.commitExtrudeArrowEdit("nonsense")
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        XCTAssertEqual(vm.blendValue, 2, "text that is no size changes nothing")
+        vm.beginExtrudeArrowEdit()
+        vm.commitExtrudeArrowEdit("\(AppSettings.shared.unit.display(fromMM: 3))")
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        if case .pickingBlendEdges = vm.mode { XCTFail("the typed size must apply the blend") }
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
+    /// Left on, the next edge's arrow would open already being edited.
+    func testTheArrowFieldGoesWithTheLastEdge() throws {
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body)
+        vm.beginExtrudeArrowEdit()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 14.9), direction: SIMD3(0, -1, 0))))
+        XCTAssertTrue(vm.blendSelectedEdges.isEmpty, "the same edge again takes it out")
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        vm.cancelBlend()
+    }
+
+    func testZeroInTheArrowPillRemovesAReopenedBlendOnly() throws {
+        let (vm, _) = try editor(featureOwned: true)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        try pickTopFrontEdge(vm, body: body)
+        vm.blendValue = 2
+        vm.commitExtrudeArrowEdit("0")
+        XCTAssertEqual(vm.blendValue, 2, "a new blend has no zero size")
+        vm.commitBlend()
+        let fillet = try XCTUnwrap(vm.session.document.features.nodes.last).id
+        XCTAssertTrue(vm.beginBlendEdit(fillet))
+        vm.commitExtrudeArrowEdit("0")
+        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+        XCTAssertNil(vm.session.document.features.node(fillet))
+    }
+
     /// The tap on empty space that applies a sized blend may land just off the
     /// body beside the edge being rounded: it still applies, and does not take
     /// the edge out of the pick.

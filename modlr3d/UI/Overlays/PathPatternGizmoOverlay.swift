@@ -14,7 +14,6 @@ import simd
 
 struct PathPatternGizmoOverlay: View {
     @Bindable var viewModel: EditorViewModel
-    @State private var reportedValuePill = false
 
     struct ScreenArrow {
         var arrow: EditorViewModel.PathPatternArrow
@@ -136,36 +135,7 @@ struct PathPatternGizmoOverlay: View {
                 .ignoresSafeArea()
             }
         }
-        .onChange(of: pillDrawn, initial: true) { _, isDrawn in
-            syncValuePill(isDrawn, owns: owns)
-        }
-        .onChange(of: owns) { _, nowOwns in
-            syncValuePill(pillDrawn, owns: nowOwns)
-        }
-        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
-            if owns, !onScreen, pillDrawn { syncValuePill(true, owns: true) }
-        }
-        .onDisappear {
-            if reportedValuePill {
-                reportedValuePill = false
-                if viewModel.toolOutline == nil, viewModel.activeBodyTool != .pattern,
-                   viewModel.valuePillOnScreen {
-                    viewModel.valuePillOnScreen = false
-                }
-            }
-        }
-    }
-
-    private func syncValuePill(_ isDrawn: Bool, owns: Bool) {
-        let otherToolOpen = viewModel.toolOutline != nil
-            || (viewModel.activeBodyTool != nil && viewModel.activeBodyTool != .pattern)
-        guard RingHandleOverlay.reportsPill(
-            isDrawn: isDrawn, owns: owns, reported: reportedValuePill, toolOpen: otherToolOpen) else {
-            if !owns, !isDrawn { reportedValuePill = false }
-            return
-        }
-        reportedValuePill = isDrawn
-        if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
+        .reportsOptionsPlace(viewModel, drawn: pillDrawn, owns: owns)
     }
 
     // MARK: Guide & Arrow
@@ -226,7 +196,6 @@ struct PathPatternGizmoOverlay: View {
 
     // MARK: Badges
 
-    private static let badgeGap: CGFloat = 30
     private static let fieldGap: CGFloat = 92
 
     @ViewBuilder
@@ -243,26 +212,16 @@ struct PathPatternGizmoOverlay: View {
                 commit: { viewModel.commitPathPatternField($0) })
                 .position(MoveDistanceOverlay.clearOfKeyboard(spot, in: size))
         } else {
-            let angle = PatternGizmoOverlay.uprightAngle(direction)
-            let along = cos(angle) * Double(direction.dx) + sin(angle) * Double(direction.dy)
-            let outward = along > 0
-            let gap: CGFloat = state.distanceType == .spacing ? Self.badgeGap : 10
-            badgeRow(state, outward: outward, angle: angle)
-                .fixedSize()
-                .frame(width: 0, alignment: outward ? .leading : .trailing)
-                .offset(x: outward ? gap : -gap)
-                .rotationEffect(.radians(angle))
-                .position(anchor)
+            GizmoPillPlacement(anchor: anchor, direction: direction,
+                               gap: state.distanceType == .spacing ? GizmoPillPlacement.arrowGap : 10) {
+                badgeRow(state)
+            }
         }
     }
 
-    private func badgeRow(_ state: PathPatternState, outward: Bool, angle: Double) -> some View {
+    private func badgeRow(_ state: PathPatternState) -> some View {
         let showOptions = viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
-        return HStack(spacing: 6) {
-            if showOptions, !outward {
-                ToolOptionsButton(viewModel: viewModel)
-                    .rotationEffect(.radians(-angle))
-            }
+        return HStack(spacing: 4) {
             Menu {
                 Picker(L("Distance Type"), selection: Binding(
                     get: { state.distanceType },
@@ -272,27 +231,26 @@ struct PathPatternGizmoOverlay: View {
                     }
                 }
             } label: {
-                badge(BodyToolOptionsForm.distanceTypeName(state.distanceType), menu: true)
+                GizmoPillLabel(text: BodyToolOptionsForm.distanceTypeName(state.distanceType), menu: true)
             }
             .accessibilityIdentifier("PathPatternDistanceTypeBadge")
 
             if state.distanceType == .spacing {
                 Button { viewModel.beginPathPatternFieldEdit(.spacing) } label: {
-                    badge(AppSettings.shared.unit.compactLengthString(fromMM: state.spacing))
+                    GizmoPillLabel(text: AppSettings.shared.unit.compactLengthString(fromMM: state.spacing), tone: .active)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("PathPatternDistanceBadge")
             }
 
             Button { viewModel.beginPathPatternFieldEdit(.quantity) } label: {
-                badge("\(state.count)×")
+                GizmoPillLabel(text: "\(state.count)×", tone: .active)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PathPatternQuantityBadge")
 
-            if showOptions, outward {
+            if showOptions {
                 ToolOptionsButton(viewModel: viewModel)
-                    .rotationEffect(.radians(-angle))
             }
         }
     }
@@ -304,21 +262,5 @@ struct PathPatternGizmoOverlay: View {
             let unit = AppSettings.shared.unit
             return String(format: "%.\(unit.lengthDecimals)f", unit.display(fromMM: state.spacing))
         }
-    }
-
-    private func badge(_ text: String, menu: Bool = false) -> some View {
-        let style = PatternGizmoOverlay.badgeStyle(active: true)
-        return HStack(spacing: 3) {
-            Text(text)
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-            if menu { Image(systemName: "chevron.down").font(.system(size: 8)) }
-        }
-        .padding(.horizontal, 9)
-        .frame(minWidth: 44, minHeight: 32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.border, lineWidth: style.borderWidth))
-        .foregroundStyle(style.foreground)
-        .contentShape(Rectangle())
     }
 }

@@ -181,21 +181,6 @@ final class LinearPatternStateTests: XCTestCase {
         XCTAssertEqual(parts.plain, [b])
     }
 
-    func testBadgesNeverReadUpsideDown() {
-        for degrees in stride(from: -180.0, through: 180, by: 15) {
-            let r = degrees * .pi / 180
-            let angle = PatternGizmoOverlay.uprightAngle(CGVector(dx: cos(r), dy: sin(r)))
-            XCTAssertTrue(angle > -100 * Double.pi / 180 && angle <= 80 * Double.pi / 180 + 1e-9, "\(degrees)")
-        }
-        // Either side of vertical reads the same way up, so it never flips
-        // as the camera moves.
-        for degrees in [-95.0, -90, -85, 85, 90, 95] {
-            let r = degrees * .pi / 180
-            let angle = PatternGizmoOverlay.uprightAngle(CGVector(dx: cos(r), dy: sin(r)))
-            XCTAssertEqual(angle, -.pi / 2, accuracy: 6 * .pi / 180, "\(degrees)")
-        }
-    }
-
     // MARK: Result
 
     func testLeavingNewBodyPrefillsTargetsAndFillsThem() {
@@ -312,14 +297,7 @@ final class LinearPatternStateTests: XCTestCase {
         XCTAssertEqual(LinearPatternState.from(spec: s.spec, sources: [a]).op, .newBody)
     }
 
-    func testGizmoBadgeStyleAndGuideColor() {
-        let active = PatternGizmoOverlay.badgeStyle(active: true)
-        let inactive = PatternGizmoOverlay.badgeStyle(active: false)
-        XCTAssertEqual(active.foreground, .blue)
-        XCTAssertEqual(active.border, .blue)
-        XCTAssertGreaterThan(active.borderWidth, inactive.borderWidth)
-        XCTAssertEqual(inactive.foreground, .primary)
-        XCTAssertNotEqual(inactive.border, .blue)
+    func testGuideColorFollowsCanvas() {
         XCTAssertNotEqual(PatternGizmoOverlay.guideLineColor(darkCanvas: true),
                           PatternGizmoOverlay.guideLineColor(darkCanvas: false))
     }

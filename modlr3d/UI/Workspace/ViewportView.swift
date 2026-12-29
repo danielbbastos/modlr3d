@@ -243,6 +243,11 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     var gesturePrefersImmediatePointerClick: Bool { viewModel.prefersImmediatePointerClick }
 
+    func gestureTapIsOnControl(at point: CGPoint) -> Bool {
+        guard let button = viewModel.toolOptionsButton else { return false }
+        return button.frame.insetBy(dx: -ToolOptionsButton.reach, dy: -ToolOptionsButton.reach).contains(point)
+    }
+
     func gestureTapped(at point: CGPoint, shift: Bool, input: TapInputKind) {
         viewModel.tapShiftHeld = shift
         viewModel.tapInput = input
@@ -713,14 +718,17 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         // Scale tool: drag the pivot dot to move it, or drag an arrow to scale;
         // anywhere else orbits.
         if viewModel.scaleTool != nil {
+            // The nearer of the two: a scaled-down arrow sits close to the dot.
+            let arrows = ScaleGizmoOverlay.arrowScreenPoints(viewModel, control: self)
+            let arrowDistance = arrows.map { hypot(point.x - $0.point.x, point.y - $0.point.y) }.min() ?? .infinity
             if let pivotPoint = ScaleGizmoOverlay.pivotScreenPoint(viewModel, control: self),
-               hypot(point.x - pivotPoint.x, point.y - pivotPoint.y) <= Self.pullHandleTouchRadius,
+               case let pivotDistance = hypot(point.x - pivotPoint.x, point.y - pivotPoint.y),
+               pivotDistance <= Self.pullHandleTouchRadius, pivotDistance <= arrowDistance,
                viewModel.beginScalePivotDrag(ray: ray) {
                 scalePivotDragActive = true
                 sceneDidChange()
                 return true
             }
-            let arrows = ScaleGizmoOverlay.arrowScreenPoints(viewModel, control: self)
             if let best = arrows.min(by: {
                 hypot(point.x - $0.point.x, point.y - $0.point.y)
                     < hypot(point.x - $1.point.x, point.y - $1.point.y)

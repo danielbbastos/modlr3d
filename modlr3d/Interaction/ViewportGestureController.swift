@@ -54,9 +54,13 @@ protocol ViewportGestureDelegate: AnyObject {
     /// waiting out the double-tap window (used outside sketch mode and
     /// Pattern – Linear).
     var gesturePrefersImmediatePointerClick: Bool { get }
+    /// Whether a tap at `point`, in the window, is on a control drawn over the
+    /// viewport: SwiftUI can hand the canvas a touch its button takes too.
+    func gestureTapIsOnControl(at point: CGPoint) -> Bool
 }
 
 extension ViewportGestureDelegate {
+    func gestureTapIsOnControl(at point: CGPoint) -> Bool { false }
     var gesturePrefersImmediatePointerClick: Bool { false }
 }
 
@@ -418,7 +422,7 @@ final class ViewportGestureController: NSObject {
     }
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
-        guard let view else { return }
+        guard let view, delegate?.gestureTapIsOnControl(at: gesture.location(in: nil)) != true else { return }
         // Shift-click (Selection Extension, spec §8.1) — a hardware keyboard
         // or the Mac; a bare finger tap never carries it.
         let tap = TapSequencer.Tap(

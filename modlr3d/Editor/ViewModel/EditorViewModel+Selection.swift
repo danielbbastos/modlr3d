@@ -383,34 +383,33 @@ extension EditorViewModel {
 
     /// Pure selection snapshot driving the contextual left tool rail.
     var selectionToolContext: SelectionToolContext {
-        if mode.isSketching || toolOutline != nil || modifyBodyToolArmed {
-            return SelectionToolContext()
+        if mode.isSketching || toolOutline != nil { return SelectionToolContext() }
+        // A tool started from this menu: the menu stays as it was, with that
+        // tool lit, even when the tool takes the selection over for its picks.
+        if let hold = selectionRailHold, let armed = armedSelectionTool {
+            var context = hold.context
+            context.activeTool = armed
+            return context
         }
+        if modifyBodyToolArmed { return SelectionToolContext() }
         switch mode {
         case .idle, .selected, .editingPrimitive, .translating, .rotatingAroundAxis,
              .patterning, .aligning, .pickingSplitCutter:
             break
+        case .pickingMirrorPlane, .pickingMirrorSource:
+            // With nothing to mirror yet there is no selection to list tools for.
+            guard let armedMirrorTool, !selection.isEmpty || armedMirrorTool.planeTargetID != nil else {
+                return SelectionToolContext()
+            }
         default:
             return SelectionToolContext()
         }
 
         let activeTool: SelectionToolKind? = {
             if scaleEntryActive { return .scale }
-            switch mode {
-            case .translating: return .move
-            case .rotatingAroundAxis: return .rotate
-            case .aligning: return .align
-            case .pickingSplitCutter: return .split
-            case .patterning:
-                switch openPatternKind {
-                case .linear: return .patternLinear
-                case .circular: return .patternCircular
-                case .alongPath: return .patternAlongPath
-                case nil: return nil
-                }
-            default:
-                return gizmoOrigin != nil ? .moveRotate : nil
-            }
+            if let armed = armedSelectionTool { return armed }
+            if case .patterning = mode { return nil }
+            return gizmoOrigin != nil ? .moveRotate : nil
         }()
 
         let sketchSelections: [(sketch: Sketch, ids: Set<UUID>)] = {
@@ -448,6 +447,7 @@ extension EditorViewModel {
 
         let pick = livePick
         let hasActivePlane = selectedPlane != nil || translatePlaneID != nil || rotateAxisState?.planeBaseline != nil
+            || armedMirrorTool?.planeTargetID != nil
         return SelectionToolContext(
             bodyCount: selection.count,
             totalBodyCount: session.document.bodies.count,
@@ -461,7 +461,7 @@ extension EditorViewModel {
             pickedEdgeCount: pick.edgeCount,
             pickedFaceCount: pick.faceCount,
             canLoftPickedFaces: canStartLoftFromPickedFaces,
-            canMirror: canMirrorFromModelView,
+            canMirror: canMirrorFromModelView || armedMirrorTool != nil,
             canPatternLinear: canBeginPattern(.linear),
             canPatternCircular: canBeginPattern(.circular),
             canPatternAlongPath: canBeginPattern(.alongPath),
@@ -477,6 +477,16 @@ extension EditorViewModel {
     /// Cancels any active transform tool on the selection rail without
     /// dropping the current selection, so another tool can start on it.
     func cancelActiveTransformToolWithoutDeselecting() {
+        let held = selectionRailHold
+        switch armedSelectionTool {
+        case .mirror, .fillet, .chamfer, .shell, .replaceFace, .deleteFace, .imprintEdge,
+             .union, .subtract, .intersect,
+             .axisPerpToFace, .axisTwoPlanes, .axisAlongEdge,
+             .planeOffset, .planeParallelToFace, .planeMidplane,
+             .planePerpToEdge, .planeThroughEdgeAtAngle, .planeOnCurve:
+            cancelBodyTool()
+        default: break
+        }
         if scaleEntryActive { cancelScaleEntry() }
         if case .patterning = mode { cancelPattern() }
         if case .translating = mode { cancelTranslate() }
@@ -484,8 +494,123 @@ extension EditorViewModel {
         if case .aligning = mode { cancelAlign() }
         if case .pickingSplitCutter = mode { cancelSplitCutterPick() }
         modelSketchMoveToolArmed = false
-        if !selection.isEmpty, mode == .idle {
+        if let held {
+            restoreSelection(held)
+        } else if !selection.isEmpty, mode == .idle {
             updateModeForSelection()
         }
     }
+
+    // MARK: - Tools started from the selection rail
+
+    /// The rail tool whose mode is on. Scale has no mode of its own, and
+    /// Move/Rotate is what shows with none armed.
+    var armedSelectionTool: SelectionToolKind? {
+        switch mode {
+        case .translating: return .move
+        case .rotatingAroundAxis: return .rotate
+        case .aligning: return .align
+        case .pickingSplitCutter: return .split
+        case .pickingMirrorPlane, .pickingMirrorSource: return armedMirrorTool != nil ? .mirror : nil
+        case .patterning:
+            switch openPatternKind {
+            case .linear: return .patternLinear
+            case .circular: return .patternCircular
+            case .alongPath: return .patternAlongPath
+            case nil: return nil
+            }
+        case .pickingBlendEdges(let kind): return kind == .fillet ? .fillet : .chamfer
+        case .pickingShellFaces: return .shell
+        case .pickingReplaceFace: return .replaceFace
+        case .pickingDeleteFaces: return .deleteFace
+        case .pickingImprintSketch: return .imprintEdge
+        case .pickingBooleanTool(let kind):
+            switch kind {
+            case .union: return .union
+            case .subtract: return .subtract
+            case .intersect: return .intersect
+            }
+        case .pickingAxisReferences:
+            switch axisConstruction {
+            case .perpendicularToFaceAtPoint: return .axisPerpToFace
+            case .twoPlanes: return .axisTwoPlanes
+            case .alongEdge: return .axisAlongEdge
+            case .automatic, .twoPoints, .cylinder: return nil
+            }
+        case .pickingPlaneReferences:
+            switch planeConstruction {
+            case .offset: return .planeOffset
+            case .parallelToFaceAtPoint: return .planeParallelToFace
+            case .midplane: return .planeMidplane
+            case .perpendicularToEdgeAtPoint: return .planePerpToEdge
+            case .throughEdgeAtAngle: return .planeThroughEdgeAtAngle
+            case .onCurveAtPoint: return .planeOnCurve
+            case .threePoints: return nil
+            }
+        default: return nil
+        }
+    }
+
+    /// A tap on a rail tool that is not lit: leave the armed one, put its
+    /// selection back, and start this one with the menu held open on it.
+    func startSelectionTool(_ kind: SelectionToolKind, begin: () -> Void) {
+        let hold = selectionRailHold ?? SelectionRailHold(
+            context: selectionToolContext, subtitle: selectionRailSubtitle,
+            bodies: selectionOrder, pick: livePick,
+            sketchEntityIDs: selectedSketchEntityIDs, planeID: heldPlaneID)
+        // One boolean to another keeps the picks (`armBoolean` reads them).
+        let booleans: Set<SelectionToolKind> = [.union, .subtract, .intersect]
+        if !(booleans.contains(kind) && mode.booleanToolKind != nil) {
+            cancelActiveTransformToolWithoutDeselecting()
+        }
+        begin()
+        selectionRailHold = armedSelectionTool != nil ? hold : nil
+    }
+
+    /// A tap on the lit rail tool: put it away and keep the selection.
+    /// Extrude, Revolve, Sweep and Loft are lit while waiting for a shape.
+    func putAwaySelectionTool(_ kind: SelectionToolKind) {
+        switch kind {
+        case .extrude, .revolve, .sweep, .loft: cancelCreate()
+        default: cancelActiveTransformToolWithoutDeselecting()
+        }
+    }
+
+    /// The selected construction plane, also while a transform tool has it.
+    private var heldPlaneID: ConstructionPlaneID? {
+        selectedPlane?.id ?? translatePlaneID ?? rotateAxisState?.planeBaseline?.id
+            ?? armedMirrorTool?.planeTargetID
+    }
+
+    /// Select again what a rail tool was started on. Bodies picked into the
+    /// tool since then stay selected.
+    private func restoreSelection(_ held: SelectionRailHold) {
+        let alive = held.bodies.filter { session.document.body(with: $0) != nil }
+        mixedPickWriting = true
+        defer { mixedPickWriting = false }
+        if selection.isEmpty {
+            selection = Set(alive)
+            selectionOrder = alive
+        }
+        updateModeForSelection()
+        selectedSketchEntityIDs = held.sketchEntityIDs
+        if let planeID = held.planeID, session.document.planes.contains(where: { $0.id == planeID }) {
+            selectedPlaneID = planeID
+        }
+        if selection == Set(alive) {
+            mixedPick = held.pick
+            pruneMixedPick()
+        }
+    }
+}
+
+/// What was selected, and the menu it had, when a rail tool was started.
+struct SelectionRailHold {
+    var context: SelectionToolContext
+    /// The line under Cancel selection.
+    var subtitle: String?
+    var bodies: [BodyID]
+    var pick: MixedPick
+    var sketchEntityIDs: Set<UUID>
+    var planeID: ConstructionPlaneID?
 }

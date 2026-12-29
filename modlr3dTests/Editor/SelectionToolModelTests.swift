@@ -412,6 +412,98 @@ final class SelectionToolModelTests: XCTestCase {
         XCTAssertTrue(vm.selection.isEmpty)
     }
 
+    func testMirrorKeepsTheSelectionMenuOpen() throws {
+        let vm = try makeViewModel()
+        let body = addBox(vm, name: "Block", at: .zero)
+        vm.selection = [body.id]
+        vm.updateModeForSelection()
+        let before = SelectionToolRules.tools(for: vm.selectionToolContext)
+
+        // However it is started (rail, shortcut), the same menu stays, Mirror lit.
+        vm.beginMirror()
+        XCTAssertEqual(vm.mode, .pickingMirrorPlane)
+        XCTAssertEqual(SelectionToolRules.tools(for: vm.selectionToolContext), before)
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .mirror)
+        vm.cancelMirrorTool()
+
+        // Nothing selected: no selection menu.
+        vm.selection = []
+        vm.updateModeForSelection()
+        vm.beginMirror()
+        XCTAssertFalse(vm.showsSelectionToolRail)
+    }
+
+    func testEveryRailToolKeepsTheMenuAndTheSelection() throws {
+        let vm = try makeViewModel()
+        let body = addBox(vm, name: "Block", at: .zero)
+        _ = addBox(vm, name: "Other", at: SIMD3(60, 0, 0))
+        vm.selection = [body.id]
+        vm.updateModeForSelection()
+        let before = SelectionToolRules.tools(for: vm.selectionToolContext)
+
+        let tools: [(SelectionToolKind, () -> Void)] = [
+            (.mirror, { vm.beginMirror() }),
+            (.fillet, { vm.beginBlend(.fillet) }),
+            (.align, { vm.beginAlignPick() }),
+            (.chamfer, { vm.beginBlend(.chamfer) }),
+            (.shell, { vm.beginShell() }),
+            (.union, { vm.armBoolean(.union) }),
+            (.subtract, { vm.armBoolean(.subtract) }),
+            (.scale, { vm.beginScaleTool() }),
+            (.patternLinear, { vm.beginPattern(.linear) }),
+            (.split, { vm.beginSplitCutterPick() }),
+            (.imprintEdge, { vm.beginImprint() }),
+            (.replaceFace, { vm.beginReplaceFace() }),
+            (.deleteFace, { vm.beginDeleteFace() }),
+            (.rotate, { vm.beginRotateTool() }),
+            (.move, { vm.beginMoveTool() }),
+        ]
+        for (kind, begin) in tools {
+            vm.startSelectionTool(kind, begin: begin)
+            XCTAssertEqual(vm.selectionToolContext.activeTool, kind, "\(kind)")
+            XCTAssertEqual(SelectionToolRules.tools(for: vm.selectionToolContext), before, "\(kind)")
+        }
+
+        // Tapping the lit tool off goes back to Move/Rotate on the same body.
+        vm.startSelectionTool(.fillet) { vm.beginBlend(.fillet) }
+        XCTAssertTrue(vm.selection.isEmpty)
+        vm.cancelActiveTransformToolWithoutDeselecting()
+        XCTAssertEqual(vm.selection, [body.id])
+        XCTAssertNil(vm.selectionRailHold)
+        XCTAssertEqual(vm.selectionToolContext.activeTool, .moveRotate)
+
+        // Cancel selection still clears everything.
+        vm.startSelectionTool(.fillet) { vm.beginBlend(.fillet) }
+        vm.cancelToolSelection()
+        XCTAssertTrue(vm.selection.isEmpty)
+        XCTAssertNil(vm.selectionRailHold)
+        XCTAssertFalse(vm.showsSelectionToolRail)
+    }
+
+    func testTheLitRowPutsAWaitingCreateToolAway() throws {
+        let vm = try makeViewModel()
+        vm.beginCreate(.revolve)
+        XCTAssertEqual(vm.pendingCreateTool, .revolve)
+        vm.putAwaySelectionTool(.revolve)
+        XCTAssertNil(vm.pendingCreateTool)
+    }
+
+    func testPlaneToolsKeepThePlaneMenu() throws {
+        let vm = try makeViewModel()
+        let plane = ConstructionPlane(plane: .ground, size: 40)
+        vm.session.perform(AddConstructionPlaneCommand(plane: plane))
+        vm.selectedPlaneID = plane.id
+        let before = SelectionToolRules.tools(for: vm.selectionToolContext)
+        for (kind, begin) in [(SelectionToolKind.planeOffset, { vm.beginPlaneTool(.offset) }),
+                              (.mirror, { vm.beginMirror() })] {
+            vm.startSelectionTool(kind, begin: begin)
+            XCTAssertEqual(vm.selectionToolContext.activeTool, kind)
+            XCTAssertEqual(SelectionToolRules.tools(for: vm.selectionToolContext), before, "\(kind)")
+        }
+        vm.cancelActiveTransformToolWithoutDeselecting()
+        XCTAssertEqual(vm.selectedPlaneID, plane.id)
+    }
+
     func testSketchRotateKeepsShapeToolsAndTransformSwitchRestoresSelectedMode() throws {
         let vm = try makeViewModel()
         let lineID = UUID()

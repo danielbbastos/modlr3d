@@ -78,6 +78,17 @@ struct ScaleGizmoOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
+        let drawn = viewModel.cameraControl.map { cam in
+            Self.pivotScreenPoint(viewModel, control: cam) != nil
+                && Self.screenArrows(viewModel, control: cam, withFaces: false).contains { $0.arrow.isActive }
+        } ?? false
+        ZStack { gizmo }
+            .reportsOptionsPlace(viewModel, drawn: drawn,
+                                 owns: viewModel.toolOutline == nil && viewModel.activeBodyTool == .scale)
+    }
+
+    @ViewBuilder
+    private var gizmo: some View {
         if viewModel.scaleEntryActive,
            let state = viewModel.scaleTool,
            let cam = viewModel.cameraControl,
@@ -94,23 +105,25 @@ struct ScaleGizmoOverlay: View {
                     Button {
                         viewModel.resetScaleToolPivot()
                     } label: {
-                        Text(L("Reset"))
-                            .font(.caption2.weight(.semibold))
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.primary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.regularMaterial, in: Capsule())
+                            .frame(width: 24, height: 24)
+                            .background(.regularMaterial, in: Circle())
                             .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
-                            .frame(minHeight: 36)
-                            .contentShape(Capsule())
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .position(x: origin.x, y: origin.y + 24)
+                    .accessibilityLabel(L("Reset"))
                     .accessibilityIdentifier("ScalePivotResetPill")
                 }
                 ForEach(arrows, id: \.arrow.index) { item in
                     if item.arrow.isActive || state.mode == .nonUniform {
-                        badges(item, state: state)
+                        GizmoPillPlacement(anchor: item.point, direction: item.direction) {
+                            badges(item, state: state)
+                        }
                     }
                 }
             }
@@ -148,11 +161,6 @@ struct ScaleGizmoOverlay: View {
     }
 
     private func badges(_ item: ScreenArrow, state: ScaleToolState) -> some View {
-        let offsetDist: CGFloat = item.arrow.isActive ? 42 : 28
-        let pos = CGPoint(
-            x: item.point.x + item.direction.dx * offsetDist,
-            y: item.point.y + item.direction.dy * offsetDist
-        )
         let isEditing = state.editingAxis == item.arrow.index
         return HStack(spacing: 4) {
             if isEditing {
@@ -173,7 +181,7 @@ struct ScaleGizmoOverlay: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(.regularMaterial, in: Capsule())
+                .gizmoPillBackground()
             } else {
                 Button {
                     var next = state
@@ -183,17 +191,10 @@ struct ScaleGizmoOverlay: View {
                     factorText = String(format: "%.2f", item.arrow.factor)
                     fieldFocused = true
                 } label: {
-                    Text(ScaleToolText.arrowBadgeLabel(
-                        axisName: item.arrow.axisName,
-                        factor: item.arrow.factor,
-                        mode: state.mode
-                    ))
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(item.arrow.isActive ? .white : .primary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(item.arrow.isActive ? AnyShapeStyle(Color.blue) : AnyShapeStyle(.regularMaterial),
-                                    in: Capsule())
+                    GizmoPillLabel(
+                        text: ScaleToolText.arrowBadgeLabel(
+                            axisName: item.arrow.axisName, factor: item.arrow.factor, mode: state.mode),
+                        tone: item.arrow.isActive ? .active : .neutral)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ScaleFactorPill-\(item.arrow.axisName)")
@@ -213,16 +214,7 @@ struct ScaleGizmoOverlay: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 3) {
-                            Text(state.mode.title)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(.regularMaterial, in: Capsule())
+                        GizmoPillLabel(text: state.mode.title, menu: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("ScaleArrowModePill")
@@ -230,20 +222,15 @@ struct ScaleGizmoOverlay: View {
                 Button {
                     viewModel.toggleScaleToolCopy()
                 } label: {
-                    Text(L("Copy"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(state.copy ? .white : .primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(state.copy ? AnyShapeStyle(Color.blue) : AnyShapeStyle(.regularMaterial),
-                                    in: Capsule())
+                    GizmoPillLabel(text: L("Copy"), tone: state.copy ? .active : .neutral)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ScaleArrowCopyPill")
+                if viewModel.toolOptionsLocation == .valuePill, viewModel.toolHasOptions {
+                    ToolOptionsButton(viewModel: viewModel)
+                }
             }
         }
-        .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
-        .position(pos)
     }
 
     private func commitInlineFactor(axis: Int) {

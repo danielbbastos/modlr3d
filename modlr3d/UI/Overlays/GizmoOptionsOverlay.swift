@@ -27,28 +27,50 @@ struct GizmoOptionsOverlay: View {
     static let handleReach: CGFloat = 1.3
     /// Half the widest pill row, for keeping it on screen.
     static let halfRowWidth: CGFloat = 70
+    /// The same with the options button at its end.
+    static let halfOptionsRowWidth: CGFloat = 90
     /// Half the repositioning hint's width: one long line, wider than the pills.
     static let halfHintWidth: CGFloat = 160
 
     var body: some View {
         // Reproject whenever the camera moves.
         let _ = viewModel.cameraEpoch
-        if showsPills, let world = viewModel.gizmoOptionsAnchor,
-           let control = viewModel.cameraControl,
-           let gizmo = control.worldToScreenPoint(world) {
-            GeometryReader { geo in
-                if let centre = Self.pillCenter(
-                    gizmo: gizmo, viewSize: geo.size,
-                    halfWidth: viewModel.gizmoRepositionArmed ? Self.halfHintWidth : Self.halfRowWidth) {
+        GeometryReader { geo in
+            let centre = pillCentre(in: geo.size)
+            ZStack {
+                if showsPills, let centre {
                     pills
                         .fixedSize()
                         .position(centre)
                 }
             }
-            // `worldToScreenPoint` is in full-screen (MTKView) coordinates.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
+            // Still theirs while a drag hides the pills: the button would
+            // otherwise jump to the top pill and back. Not while a value is
+            // typed, which can take a while.
+            .reportsOptionsPlace(viewModel, drawn: centre != nil && !viewModel.gizmoRepositionArmed
+                                     && viewModel.axisEntryPart == nil && viewModel.angleEntryPart == nil,
+                                 owns: ownsOptions)
         }
+        // `worldToScreenPoint` is in full-screen (MTKView) coordinates.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+    }
+
+    private func pillCentre(in size: CGSize) -> CGPoint? {
+        guard viewModel.gizmoOrigin != nil || viewModel.isRotatingModelSketches,
+              let world = viewModel.gizmoOptionsAnchor,
+              let gizmo = viewModel.cameraControl?.worldToScreenPoint(world) else { return nil }
+        let halfWidth = viewModel.gizmoRepositionArmed ? Self.halfHintWidth
+            : ownsOptions ? Self.halfOptionsRowWidth : Self.halfRowWidth
+        return Self.pillCenter(gizmo: gizmo, viewSize: size, halfWidth: halfWidth)
+    }
+
+    /// The tools with options whose arrows are the gizmo's: a reopened Move
+    /// step and the primitive edit.
+    private var ownsOptions: Bool {
+        viewModel.toolOutline == nil && viewModel.gizmoOrigin != nil
+            && [.move, .primitive].contains(viewModel.activeBodyTool)
     }
 
     private var showsPills: Bool {
@@ -69,23 +91,26 @@ struct GizmoOptionsOverlay: View {
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("GizmoRepositionHint")
                 if viewModel.gizmoPivotIsOffset {
-                    pill("Recenter", on: false) { viewModel.recenterGizmoPivot() }
+                    pill(L("Recenter"), on: false) { viewModel.recenterGizmoPivot() }
                         .accessibilityIdentifier("RecenterBadge")
                 }
             }
         } else {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 if !isFaceSelected, !viewModel.isEditingMoveStep {
-                    pill("Copy", on: viewModel.copyOnDrag) { viewModel.copyOnDrag.toggle() }
+                    pill(L("Copy"), on: viewModel.copyOnDrag) { viewModel.copyOnDrag.toggle() }
                         .accessibilityIdentifier("CopyBadge")
                         .accessibilityValue(viewModel.copyOnDrag ? "on" : "off")
                         .accessibilityAddTraits(viewModel.copyOnDrag ? .isSelected : [])
                 }
                 if viewModel.gizmoOrigin != nil,
                    viewModel.gizmoCanAutoOrient || viewModel.gizmoAutoOrient {
-                    pill("Orient", on: viewModel.gizmoAutoOrient) { viewModel.toggleGizmoAutoOrient() }
+                    pill(L("Orient"), on: viewModel.gizmoAutoOrient) { viewModel.toggleGizmoAutoOrient() }
                         .accessibilityIdentifier("OrientBadge")
                         .accessibilityValue(viewModel.gizmoAutoOrient ? "on" : "off")
+                }
+                if ownsOptions, viewModel.toolOptionsLocation == .valuePill, viewModel.toolHasOptions {
+                    ToolOptionsButton(viewModel: viewModel)
                 }
             }
         }
@@ -96,22 +121,10 @@ struct GizmoOptionsOverlay: View {
         return false
     }
 
-    /// A small capsule with a 44pt-high hit area. Off: material, primary
-    /// text; on: blue fill, white text.
-    private func pill(_ title: LocalizedStringKey, on: Bool, action: @escaping () -> Void) -> some View {
+    /// A gizmo pill with a 44pt-high hit area, blue while on.
+    private func pill(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(on ? Color.white : Color.primary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background {
-                    if on {
-                        Capsule().fill(Color.blue)
-                    } else {
-                        Capsule().fill(.regularMaterial)
-                    }
-                }
+            GizmoPillLabel(text: title, tone: on ? .active : .neutral)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

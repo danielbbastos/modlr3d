@@ -33,15 +33,7 @@ struct MoveDistanceOverlay: View {
                     MoveDistanceField(viewModel: viewModel, part: label.part)
                         .position(Self.clearOfKeyboard(anchor, in: geo.size))
                 } else {
-                    Text(label.text)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7)
-                            .stroke(Color.blue, lineWidth: 1.5))
-                        .foregroundStyle(Color.blue)
+                    GizmoPillLabel(text: label.text, tone: .active)
                         .position(anchor)
                         .allowsHitTesting(false)
                         .accessibilityIdentifier("MoveDistanceValue")
@@ -160,8 +152,7 @@ private struct MoveDistanceField: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.blue, lineWidth: 1.5))
+        .gizmoPillBackground()
         .contentShape(Rectangle())
         .onTapGesture { if !usingSystemKeyboard { padOpen = true } }
         .onAppear {

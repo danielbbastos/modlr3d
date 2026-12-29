@@ -994,6 +994,10 @@ extension EditorViewModel {
             commitShellArrowEdit(text)
             return
         }
+        if case .pickingBlendEdges = mode {
+            commitBlendArrowEdit(text)
+            return
+        }
         guard let typed = ExpressionEvaluator.evaluate(text),
               let context = toolContext, case .extrude = context.kind
         else { return }

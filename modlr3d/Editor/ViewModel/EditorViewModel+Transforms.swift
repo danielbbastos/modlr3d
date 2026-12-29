@@ -949,6 +949,7 @@ extension EditorViewModel {
     /// sketching, import. Notably reverts the rotate preview, which mutates
     /// transforms outside the undo stack until committed.
     func cancelTransientPicks(keepingBooleanTool: Bool = false) {
+        selectionRailHold = nil
         cancelSymmetryAxisPick()
         // A step open from History ends with whatever starts next: its faces
         // and bodies are those from before the step, not the ones on screen.

@@ -51,15 +51,7 @@ struct RotationOrbitOverlay: View {
                         RotationAngleField(viewModel: viewModel, part: label.part)
                             .position(anchor)
                     } else {
-                        Text(label.text)
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                .stroke(Self.sweepColor, lineWidth: 1.5))
-                            .foregroundStyle(Self.sweepColor)
+                        GizmoPillLabel(text: label.text, tone: .active)
                             .position(anchor)
                             .allowsHitTesting(false)
                             .accessibilityIdentifier("RotationAngleValue")
@@ -227,9 +219,7 @@ private struct RotationAngleField: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 4)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7)
-            .stroke(Color(red: 0.20, green: 0.52, blue: 1.0), lineWidth: 1.5))
+        .gizmoPillBackground()
         .contentShape(Rectangle())
         .onTapGesture { if !usingSystemKeyboard { padOpen = true } }
         .onAppear {
