@@ -612,5 +612,59 @@ final class ApproximateShellDragTests: XCTestCase {
         let backBase = try XCTUnwrap(vm.shellArrowState?.base)
         XCTAssertLessThan(simd_distance(backBase, closedBase), 1e-4)
     }
+
+    func testShellOpenedFromFacePaletteShowsLivePreviewAndArrow() throws {
+        let vm = try makeViewModel()
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Box", revision: 1))
+        vm.session.perform(AddBodyCommand(body: body))
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 20, 0), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.mode, .faceSelected(body.id))
+
+        let palette = ToolPaletteView(viewModel: vm)
+        XCTAssertTrue(palette.runFaceSubmenuShell())
+
+        XCTAssertEqual(vm.shellBodyID, body.id)
+        XCTAssertEqual(vm.shellSelectedFaces.count, 1)
+        waitUntil("preview lands for preselected face") {
+            vm.shellPreview != nil && !vm.isSettlingShellPreview
+        }
+        XCTAssertGreaterThan(vm.shellThickness, 0)
+        XCTAssertNotNil(vm.shellArrowState)
+    }
+
+    func testReopeningShellStepKeepsSavedOpenFaces() async throws {
+        let vm = try makeViewModel()
+        var document = vm.session.document
+        let body = Body(name: "Box", transform: .identity,
+                        euclidMesh: .primitive(.box(width: 10, depth: 10, height: 10)),
+                        revision: document.nextRevision())
+        let node = FeatureNode(name: "Box",
+                               kind: .primitive(spec: .box(width: 10, depth: 10, height: 10), placement: .identity),
+                               outputBodyIDs: [body.id])
+        vm.session.perform(CompositeCommand(title: "Box", commands: [
+            AddBodyCommand(body: body), AppendFeatureCommand(node: node),
+        ]))
+        await vm.session.rebuildsSettled()
+        vm.toggleSelection(of: body.id)
+        vm.beginShell()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 20, 0), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.shellSelectedFaces.count, 1)
+        vm.shellThickness = 1.5
+        vm.commitShell()
+        await vm.session.rebuildsSettled()
+        for _ in 0..<500 where vm.mode != .idle { try await Task.sleep(for: .milliseconds(20)) }
+        await vm.session.rebuildsSettled()
+        let shellNode = try XCTUnwrap(vm.session.document.features.nodes.last(where: {
+            if case .shell = $0.kind { return true }
+            return false
+        }))
+        XCTAssertTrue(vm.beginShellEdit(shellNode.id))
+        XCTAssertEqual(vm.shellBodyID, body.id)
+        XCTAssertEqual(vm.shellSelectedFaces.count, 1)
+        XCTAssertEqual(vm.shellThickness, 1.5, accuracy: 1e-6)
+        vm.cancelShell()
+    }
     #endif
 }

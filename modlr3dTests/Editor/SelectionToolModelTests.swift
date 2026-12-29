@@ -696,4 +696,18 @@ final class SelectionToolModelTests: XCTestCase {
             .offsetEdge, .project, .text,
         ])
     }
+
+    func testPickedFacesOnOneBodyExposeShellOnRail() {
+        let oneFace = SelectionToolContext(pickedFaceCount: 1, canShellPickedFaces: true)
+        XCTAssertTrue(SelectionToolRules.tools(for: oneFace).contains(.shell))
+
+        let twoFaces = SelectionToolContext(
+            pickedFaceCount: 2,
+            canLoftPickedFaces: true,
+            canShellPickedFaces: true
+        )
+        let twoFaceTools = SelectionToolRules.tools(for: twoFaces)
+        XCTAssertTrue(twoFaceTools.contains(.shell))
+        XCTAssertTrue(twoFaceTools.contains(.loft))
+    }
 }

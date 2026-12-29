@@ -606,7 +606,7 @@ struct ToolPaletteView: View {
                         clearFaceTransforms()
                         if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { back() }
                     }, modifyIcon: .extrude)
-            case .shell: afterCancelTool(shellItem)
+            case .shell: shellItem
             case .axisPerpToFace: axisConstructionItem(.perpendicularToFaceAtPoint, qualified: true)
             case .planeOffset: planeConstructionItem(.offset, qualified: true)
             case .visualize:
@@ -1242,6 +1242,19 @@ struct ToolPaletteView: View {
                         active: isArming,
                         run: { isArming ? viewModel.cancelBooleanPicking() : viewModel.armBoolean(kind) },
                         modifyIcon: ModifyToolIconKind(kind))
+    }
+
+    /// Invokes the real face-submenu Shell row (used by unit tests to cover
+    /// the palette's `run` closure rather than calling `beginShell()` alone).
+    @discardableResult
+    func runFaceSubmenuShell() -> Bool {
+        for entry in submenuEntries {
+            if case .item(let item) = entry, item.accessibilityID == "ShellButton" {
+                item.run()
+                return true
+            }
+        }
+        return false
     }
 
     private func toggleItem(_ label: String, _ icon: String, _ axid: String, glyph: ModifyToolIconKind? = nil,

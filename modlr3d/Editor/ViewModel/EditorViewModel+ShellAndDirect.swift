@@ -17,10 +17,74 @@ extension EditorViewModel {
     /// Arm Shell from the Modify palette: the next taps toggle planar faces
     /// open; the shell bar drives the wall thickness.
     func beginShell() {
+        // Capture picked faces before cancelling the armed tool or passive
+        // picks. Do not rely on `currentMixedState()`, which returns nil when
+        // the face tool has a pending distance (that distance is discarded).
+        var picked: [(bodyID: BodyID, triangles: [Int])] = []
+        switch mode {
+        case .faceSelected, .extruding:
+            if let context = toolContext,
+               let sourceBody = context.sourceBody,
+               context.sketchID == nil,
+               context.loftDesign == nil,
+               context.stepEdit == nil {
+                let sets = context.offsetTargets.isEmpty
+                    ? [context.faceTriangles]
+                    : context.offsetTargets.map(\.triangles)
+                for triangles in sets where !triangles.isEmpty {
+                    picked.append((bodyID: sourceBody, triangles: triangles))
+                }
+            }
+        default:
+            break
+        }
+        for item in livePick.faces where !item.triangles.isEmpty {
+            guard let body = session.document.body(with: item.bodyID),
+                  body.meshRevision == item.meshRevision else { continue }
+            picked.append((bodyID: item.bodyID, triangles: item.triangles))
+        }
+
+        // Resolve captured faces against live bodies before cancelling state.
+        let pickedBodyIDs = Set(picked.map(\.bodyID))
+        var resolvedBodyID: BodyID?
+        var resolvedFaces: [PlanarFace] = []
+        var sawCurvedFace = false
+        if pickedBodyIDs.count == 1,
+           let targetID = pickedBodyIDs.first,
+           let body = session.document.body(with: targetID) {
+            resolvedBodyID = targetID
+            var seenKeys = Set<Set<Int>>()
+            for entry in picked {
+                guard let seed = entry.triangles.first else { continue }
+                guard let face = FaceTopology.planarFace(in: body.render, seedTriangle: seed),
+                      entry.triangles.count <= face.triangles.count else {
+                    sawCurvedFace = true
+                    continue
+                }
+                let key = Set(face.triangles)
+                if seenKeys.insert(key).inserted {
+                    resolvedFaces.append(face)
+                }
+            }
+        }
+
         cancelTransientPicks()
         cancelTool()
-        shellSelectedFaces = []
-        shellBodyID = selection.count == 1 ? selection.first : nil
+
+        if pickedBodyIDs.count > 1 {
+            shellSelectedFaces = []
+            shellBodyID = nil
+        } else if let targetID = resolvedBodyID {
+            shellBodyID = targetID
+            shellSelectedFaces = resolvedFaces
+            if sawCurvedFace {
+                errorMessage = L("Only flat faces can be opened — tap a planar face.")
+            }
+        } else {
+            shellSelectedFaces = []
+            shellBodyID = selection.count == 1 ? selection.first : nil
+        }
+
         suppressShellPreviewUpdate = true
         shellThickness = shellBodyID
             .flatMap { session.document.body(with: $0) }

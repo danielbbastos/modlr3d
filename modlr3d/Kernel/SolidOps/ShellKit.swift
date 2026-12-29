@@ -65,6 +65,12 @@ nonisolated extension KernelOps {
         let offset = openFaces.isEmpty
             ? closed : offsetInward(mesh: mesh, by: thickness, openFaces: openFaces)
 
+        // If a moved vertex passes through an open face's plane inside that
+        // open face's outline, refuse rather than producing a lip above it.
+        if !openFaces.isEmpty && crossesOpenPlane(mesh: mesh, offset: offset, openFaces: openFaces) {
+            return Euclid.Mesh([])
+        }
+
         var polygons = [Euclid.Polygon]()
         polygons.reserveCapacity(mesh.polygons.count * 2)
         // Edges of open polygons, keyed by welded endpoints: an edge seen from
@@ -220,6 +226,36 @@ nonisolated extension KernelOps {
             result.polygons.append(Euclid.Polygon(vertices))
         }
         return result
+    }
+
+    /// True when any welded vertex crosses an open face's plane (rising from
+    /// behind it to in front of it) inside that open face's outline.
+    private static func crossesOpenPlane(
+        mesh: Euclid.Mesh, offset: OffsetResult, openFaces: [PlanarFace]
+    ) -> Bool {
+        var seen = Set<OffsetKey>()
+        for polygon in mesh.polygons {
+            for vertex in polygon.vertices {
+                let key = OffsetKey(vertex.position)
+                guard seen.insert(key).inserted,
+                      let d = offset.displacement[key] else { continue }
+                let p = SIMD3(vertex.position.x, vertex.position.y, vertex.position.z)
+                for face in openFaces {
+                    let fn = SIMD3(Double(face.normal.x), Double(face.normal.y), Double(face.normal.z))
+                    let rise = simd_dot(d, fn)
+                    guard rise > 1e-9 else { continue }
+                    let depth = simd_dot(face.origin - p, fn)
+                    guard depth > 1e-5, depth < rise else { continue }
+                    let crossing = p + d * (depth / rise)
+                    let local = crossing - face.origin
+                    let uv = SIMD2(simd_dot(local, face.basisX), simd_dot(local, face.basisY))
+                    guard pointInLoopInclusive(uv, face.outline) else { continue }
+                    if face.holes.contains(where: { pointStrictlyInLoop(uv, $0) }) { continue }
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// Whether `polygon` lies on one of the open faces: same plane, and its

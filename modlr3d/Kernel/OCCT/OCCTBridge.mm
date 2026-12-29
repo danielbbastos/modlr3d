@@ -6053,6 +6053,347 @@ static bool M3DShellCutHollow(const TopoDS_Shape &input,
     return true;
 }
 
+struct M3DOpenPlane {
+    gp_Pnt origin;
+    gp_Dir normal;
+};
+
+static std::vector<M3DOpenPlane> M3DCollectOpenPlanes(const TopTools_ListOfShape &openFaces) {
+    std::vector<M3DOpenPlane> planes;
+    for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
+        const TopoDS_Face face = TopoDS::Face(it.Value());
+        BRepAdaptor_Surface surf(face, Standard_False);
+        if (surf.GetType() != GeomAbs_Plane) continue;
+        const gp_Pln pln = surf.Plane();
+        gp_Dir n = pln.Axis().Direction();
+        if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
+        planes.push_back({pln.Location(), n});
+    }
+    return planes;
+}
+
+static bool M3DIsFaceInOpenPlane(const TopoDS_Face &face,
+                                 const std::vector<M3DOpenPlane> &openPlanes) {
+    BRepAdaptor_Surface surf(face, Standard_False);
+    if (surf.GetType() != GeomAbs_Plane) return false;
+    const gp_Pln pln = surf.Plane();
+    const gp_Dir fn = pln.Axis().Direction();
+    const gp_Pnt fp = pln.Location();
+    for (const M3DOpenPlane &op : openPlanes) {
+        if (fabs(fn.Dot(op.normal)) > 1.0 - 1.0e-4 &&
+            fabs(gp_Vec(op.origin, fp).Dot(gp_Vec(op.normal))) < 1.0e-3) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static TopTools_ListOfShape M3DCollectOffsetFaces(const TopoDS_Shape &built,
+                                                  const TopoDS_Shape &offsetInput,
+                                                  const std::vector<M3DOpenPlane> &openPlanes) {
+    TopTools_MapOfShape inputFaces;
+    for (TopExp_Explorer ex(offsetInput, TopAbs_FACE); ex.More(); ex.Next()) {
+        inputFaces.Add(ex.Current());
+    }
+    TopTools_ListOfShape offsetFaces;
+    TopTools_MapOfShape seen;
+    for (TopExp_Explorer ex(built, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face face = TopoDS::Face(ex.Current());
+        if (inputFaces.Contains(face) || seen.Contains(face)) continue;
+        if (M3DIsFaceInOpenPlane(face, openPlanes)) continue;
+        seen.Add(face);
+        offsetFaces.Append(face);
+    }
+    return offsetFaces;
+}
+
+static bool M3DShellHasLip(const TopoDS_Shape &input,
+                           const TopTools_ListOfShape &offsetFaces,
+                           const std::vector<M3DOpenPlane> &openPlanes) {
+    if (openPlanes.empty() || offsetFaces.IsEmpty()) return false;
+    BRepClass3d_SolidClassifier classifier(input);
+    for (TopTools_ListIteratorOfListOfShape it(offsetFaces); it.More(); it.Next()) {
+        const TopoDS_Face face = TopoDS::Face(it.Value());
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(face, box, Standard_True, Standard_False);
+        if (box.IsVoid()) continue;
+        Standard_Real xmin, ymin, zmin, xmax, ymax, zmax;
+        box.Get(xmin, ymin, zmin, xmax, ymax, zmax);
+        const gp_Pnt corners[8] = {
+            gp_Pnt(xmin, ymin, zmin), gp_Pnt(xmax, ymin, zmin),
+            gp_Pnt(xmin, ymax, zmin), gp_Pnt(xmax, ymax, zmin),
+            gp_Pnt(xmin, ymin, zmax), gp_Pnt(xmax, ymin, zmax),
+            gp_Pnt(xmin, ymax, zmax), gp_Pnt(xmax, ymax, zmax),
+        };
+        std::vector<M3DOpenPlane> candidatePlanes;
+        for (const M3DOpenPlane &op : openPlanes) {
+            double maxHeight = -std::numeric_limits<double>::infinity();
+            for (const gp_Pnt &c : corners) {
+                const double h = gp_Vec(op.origin, c).Dot(gp_Vec(op.normal));
+                if (h > maxHeight) maxHeight = h;
+            }
+            if (maxHeight > 1.0e-3) candidatePlanes.push_back(op);
+        }
+        if (candidatePlanes.empty()) continue;
+
+        auto isOutsideLip = [&](const gp_Pnt &p) -> bool {
+            bool above = false;
+            for (const M3DOpenPlane &op : candidatePlanes) {
+                if (gp_Vec(op.origin, p).Dot(gp_Vec(op.normal)) > 1.0e-3) {
+                    above = true;
+                    break;
+                }
+            }
+            if (!above) return false;
+            try {
+                classifier.Perform(p, 1.0e-4);
+                return classifier.State() == TopAbs_OUT;
+            } catch (...) {
+                return false;
+            }
+        };
+
+        // Check triangulation nodes first when available.
+        TopLoc_Location loc;
+        const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+        if (!tri.IsNull()) {
+            const gp_Trsf trsf = loc.Transformation();
+            for (Standard_Integer i = 1; i <= tri->NbNodes(); ++i) {
+                const gp_Pnt p = tri->Node(i).Transformed(trsf);
+                if (isOutsideLip(p)) return true;
+            }
+        }
+
+        // Sample a bounded UV grid filtered by face classification.
+        BRepAdaptor_Surface surf(face, Standard_False);
+        const double u0 = surf.FirstUParameter(), u1 = surf.LastUParameter();
+        const double v0 = surf.FirstVParameter(), v1 = surf.LastVParameter();
+        if (std::isfinite(u0) && std::isfinite(u1) && std::isfinite(v0) && std::isfinite(v1)) {
+            constexpr int kGrid = 10;
+            BRepClass_FaceClassifier fclass;
+            for (int iu = 0; iu <= kGrid; ++iu) {
+                const double u = u0 + (u1 - u0) * (double(iu) / double(kGrid));
+                for (int iv = 0; iv <= kGrid; ++iv) {
+                    const double v = v0 + (v1 - v0) * (double(iv) / double(kGrid));
+                    fclass.Perform(face, gp_Pnt2d(u, v), 1.0e-6);
+                    if (fclass.State() != TopAbs_IN && fclass.State() != TopAbs_ON) continue;
+                    const gp_Pnt p = surf.Value(u, v);
+                    if (isOutsideLip(p)) return true;
+                }
+            }
+        }
+
+        // Sample along edges in case a narrow lip sits near a boundary.
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            BRepAdaptor_Curve curve(TopoDS::Edge(ex.Current()));
+            const double t0 = curve.FirstParameter(), t1 = curve.LastParameter();
+            if (!std::isfinite(t0) || !std::isfinite(t1)) continue;
+            constexpr int kSamples = 16;
+            for (int i = 0; i <= kSamples; ++i) {
+                const double t = t0 + (t1 - t0) * (double(i) / double(kSamples));
+                if (isOutsideLip(curve.Value(t))) return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool M3DShellTrimLip(const TopoDS_Shape &input,
+                            const TopoDS_Shape &offsetInput,
+                            const TopTools_ListOfShape &offsetOpenFaces,
+                            const TopTools_ListOfShape &offsetFaces,
+                            const std::vector<M3DOpenPlane> &openPlanes,
+                            BRepOffsetAPI_MakeThickSolid &made,
+                            const Handle(BRepTools_History) &splitHistory,
+                            bool wantHistory,
+                            OCCTOpStatus *status,
+                            TopoDS_Shape &built,
+                            std::vector<M3DHistEdge> &histEdges) {
+    if (M3DIsThreadCancelled()) {
+        M3DSetStatus(status, OCCTOpCodeTimedOut,
+                     @"the operation exceeded the kernel deadline");
+        return false;
+    }
+
+    // 3a. Split the offset body with the offset-created faces.
+    TopTools_ListOfShape splitArgs;
+    splitArgs.Append(offsetInput);
+    BRepAlgoAPI_Splitter splitter;
+    splitter.SetArguments(splitArgs);
+    splitter.SetTools(offsetFaces);
+    splitter.SetNonDestructive(Standard_True);
+    splitter.SetRunParallel(Standard_False);
+    M3DDeadlineProgress *splitDeadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
+    Handle(Message_ProgressIndicator) splitProgress(splitDeadline);
+    splitter.Build(splitProgress->Start());
+    if (splitDeadline->Fired()) {
+        M3DSetStatus(status, OCCTOpCodeTimedOut,
+                     @"the operation exceeded the kernel deadline");
+        return false;
+    }
+    if (!splitter.IsDone() || splitter.HasErrors()) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                     @"the wall thickness is out of range for this shape");
+        return false;
+    }
+
+    // 3b. Partition wall vs cavity solids.
+    TopTools_MapOfShape openFaceSet;
+    for (TopTools_ListIteratorOfListOfShape it(offsetOpenFaces); it.More(); it.Next()) {
+        openFaceSet.Add(it.Value());
+    }
+    TopTools_MapOfShape nonOpenWallFaces;
+    for (TopExp_Explorer ex(offsetInput, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Shape &f = ex.Current();
+        if (openFaceSet.Contains(f)) continue;
+        nonOpenWallFaces.Add(f);
+        try {
+            const TopTools_ListOfShape &mods = splitter.Modified(f);
+            for (TopTools_ListIteratorOfListOfShape it(mods); it.More(); it.Next()) {
+                nonOpenWallFaces.Add(it.Value());
+            }
+        } catch (...) {}
+    }
+
+    struct CavityPiece {
+        TopoDS_Shape solid;
+        double volume;
+    };
+    std::vector<CavityPiece> candidates;
+    double maxVol = 0.0;
+    for (TopExp_Explorer ex(splitter.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
+        const TopoDS_Shape &solid = ex.Current();
+        bool isWall = false;
+        for (TopExp_Explorer fex(solid, TopAbs_FACE); fex.More(); fex.Next()) {
+            if (nonOpenWallFaces.Contains(fex.Current())) {
+                isWall = true;
+                break;
+            }
+        }
+        if (isWall) continue;
+        const double vol = M3DVolume(solid);
+        if (vol <= 0.0) continue;
+        if (vol > maxVol) maxVol = vol;
+        candidates.push_back({solid, vol});
+    }
+
+    // 3c. Drop cavity slivers smaller than 1e-3 of the largest cavity piece.
+    TopTools_ListOfShape cavityTools;
+    for (const CavityPiece &piece : candidates) {
+        if (piece.volume >= 1.0e-3 * maxVol) {
+            cavityTools.Append(piece.solid);
+        }
+    }
+    if (cavityTools.IsEmpty()) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                     @"the wall thickness is out of range for this shape");
+        return false;
+    }
+
+    // 3d. Cut the cavity out of the ORIGINAL input (never the C0-split copy).
+    TopTools_ListOfShape cutArgs;
+    cutArgs.Append(input);
+    BRepAlgoAPI_Cut cut;
+    cut.SetArguments(cutArgs);
+    cut.SetTools(cavityTools);
+    cut.SetNonDestructive(Standard_True);
+    M3DConfigureBoolean(cut);
+    M3DDeadlineProgress *cutDeadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
+    Handle(Message_ProgressIndicator) cutProgress(cutDeadline);
+    cut.Build(cutProgress->Start());
+    if (cutDeadline->Fired()) {
+        M3DSetStatus(status, OCCTOpCodeTimedOut,
+                     @"the operation exceeded the kernel deadline");
+        return false;
+    }
+    if (!cut.IsDone() || cut.HasErrors()) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                     @"the wall thickness is out of range for this shape");
+        return false;
+    }
+
+    // 3e. Accept only a single valid solid with 0 < volume < input volume and no lip.
+    int solidCount = 0;
+    const TopoDS_Shape single = M3DExtractSingleSolid(cut.Shape(), solidCount);
+    if (solidCount != 1 || single.IsNull()) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                     @"the wall thickness is out of range for this shape");
+        return false;
+    }
+    if (!BRepCheck_Analyzer(single, Standard_True).IsValid()) {
+        M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                     @"the shelled solid failed validity checking");
+        return false;
+    }
+    const double inputVol = M3DVolume(input);
+    const double outVol = M3DVolume(single);
+    if (!(outVol > 0.0 && outVol < inputVol)) {
+        M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                     @"the shell removed no material");
+        return false;
+    }
+    const TopTools_ListOfShape finalNewFaces = M3DCollectOffsetFaces(single, input, openPlanes);
+    if (M3DShellHasLip(input, finalNewFaces, openPlanes)) {
+        M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                     @"the wall thickness is out of range for this shape");
+        return false;
+    }
+
+    built = single;
+    if (wantHistory) {
+        histEdges.clear();
+        // Outer faces/edges from the Cut's history against the original input.
+        M3DCollectMakerHistory(cut, {input}, histEdges);
+
+        // Chain inner faces/edges: input -> split piece -> offset Modified/Generated
+        // -> splitter Modified -> cut Modified.
+        TopTools_MapOfShape offsetFaceSet;
+        for (TopTools_ListIteratorOfListOfShape it(offsetFaces); it.More(); it.Next()) {
+            offsetFaceSet.Add(it.Value());
+        }
+        auto chainThrough = [](BRepBuilderAPI_MakeShape &op,
+                               const TopoDS_Shape &shape) -> std::vector<TopoDS_Shape> {
+            std::vector<TopoDS_Shape> out;
+            try {
+                const TopTools_ListOfShape &mods = op.Modified(shape);
+                for (TopTools_ListIteratorOfListOfShape it(mods); it.More(); it.Next()) {
+                    out.push_back(it.Value());
+                }
+            } catch (...) {}
+            if (out.empty()) out.push_back(shape);
+            return out;
+        };
+
+        const struct { TopAbs_ShapeEnum type; int32_t kind; } kinds[] = {
+            {TopAbs_FACE, 0}, {TopAbs_EDGE, 1}};
+        for (const auto &k : kinds) {
+            TopTools_IndexedMapOfShape map;
+            TopExp::MapShapes(input, k.type, map);
+            for (Standard_Integer i = 1; i <= map.Extent(); ++i) {
+                for (const TopoDS_Shape &piece : M3DImagesThrough(splitHistory, map(i))) {
+                    for (int32_t relation : {1, 2}) {
+                        try {
+                            const TopTools_ListOfShape &madeList = relation == 1
+                                ? made.Modified(piece) : made.Generated(piece);
+                            for (TopTools_ListIteratorOfListOfShape it(madeList);
+                                 it.More(); it.Next()) {
+                                const TopoDS_Shape &offShape = it.Value();
+                                if (k.kind == 0 && !offsetFaceSet.Contains(offShape)) continue;
+                                for (const TopoDS_Shape &splitShape : chainThrough(splitter, offShape)) {
+                                    for (const TopoDS_Shape &cutShape : chainThrough(cut, splitShape)) {
+                                        histEdges.push_back({cutShape, 0, k.kind, (int32_t)i, relation});
+                                    }
+                                }
+                            }
+                        } catch (...) {}
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
 /// Round corners: arc joins (OCCT's default), with the C0-split and
 /// intersection-join retries. Fills `built` (and `histEdges` when
 /// `wantHistory`), or sets `status` and returns false.
@@ -6185,6 +6526,26 @@ static bool M3DShellBuildRound(const TopoDS_Shape &input,
     }
     built = made->Shape();
     if (made == &mkSplit) M3DSetSameRangeOnNewEdges(built, input);
+    if (!outward && !openFaces.IsEmpty()) {
+        const std::vector<M3DOpenPlane> openPlanes = M3DCollectOpenPlanes(openFaces);
+        const TopoDS_Shape &offsetInput = (made == &mkSplit) ? split : input;
+        const TopTools_ListOfShape offsetFaces = M3DCollectOffsetFaces(built, offsetInput, openPlanes);
+        if (M3DShellHasLip(input, offsetFaces, openPlanes)) {
+            TopTools_ListOfShape offsetOpenFaces;
+            if (made == &mkSplit) {
+                for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
+                    for (const TopoDS_Shape &piece : M3DImagesThrough(splitHistory, it.Value())) {
+                        offsetOpenFaces.Append(piece);
+                    }
+                }
+            } else {
+                offsetOpenFaces = openFaces;
+            }
+            return M3DShellTrimLip(input, offsetInput, offsetOpenFaces, offsetFaces,
+                                   openPlanes, *made, splitHistory, wantHistory,
+                                   status, built, histEdges);
+        }
+    }
     // Harvest before the maker dies with this scope.
     if (wantHistory) {
         if (made == &mkSplit) {
@@ -6234,6 +6595,15 @@ static bool M3DShellBuildSharp(const TopoDS_Shape &input,
         return false;
     }
     built = mk.Shape();
+    if (!outward && !openFaces.IsEmpty()) {
+        const std::vector<M3DOpenPlane> openPlanes = M3DCollectOpenPlanes(openFaces);
+        const TopTools_ListOfShape offsetFaces = M3DCollectOffsetFaces(built, input, openPlanes);
+        if (M3DShellHasLip(input, offsetFaces, openPlanes)) {
+            return M3DShellTrimLip(input, input, openFaces, offsetFaces,
+                                   openPlanes, mk, Handle(BRepTools_History)(),
+                                   wantHistory, status, built, histEdges);
+        }
+    }
     // Harvest before the maker dies with this scope.
     if (wantHistory) M3DCollectMakerHistory(mk, {input}, histEdges);
     return true;

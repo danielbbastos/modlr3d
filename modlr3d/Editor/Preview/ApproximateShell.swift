@@ -17,6 +17,15 @@ import simd
 
 nonisolated enum ApproximateShell {
 
+    /// Open-plane clamp for a moved inward vertex or edge endpoint: once
+    /// `t > tCross`, project back onto the plane `dot(p, normal) = c`.
+    struct Stop: Sendable {
+        var tCross: Float
+        var normal: SIMD3<Float>
+        var c: Float
+        static let none = Stop(tCross: .infinity, normal: .zero, c: 0)
+    }
+
     /// One sign's output: vertices `base + t * off`, constant normals and
     /// triangles, and feature-edge endpoints that move the same way.
     struct Layout: Sendable {
@@ -26,6 +35,8 @@ nonisolated enum ApproximateShell {
         var indices: [UInt32] = []
         var edgeBase: [SIMD3<Float>] = []
         var edgeOff: [SIMD3<Float>] = []
+        var vertexStops: [Stop] = []
+        var edgeStops: [Stop] = []
     }
 
     /// The thickness-independent part of a shell preview, built once.
@@ -101,6 +112,7 @@ nonisolated enum ApproximateShell {
         var edgeMap: [UInt64: Int32] = [:]
         var manifold = true
         var displacement: [SIMD3<Double>] = []
+        var vertexStops: [Stop] = []
         var segments: [Segment] = []
 
         var triCount: Int { tw.count }
@@ -413,6 +425,85 @@ nonisolated enum ApproximateShell {
             if len > maxShift { d *= maxShift / len }
             topo.displacement[w] = d
         }
+
+        // Inward open-plane stops: where a moved vertex rises through an open
+        // face's own triangles, clamp it onto that plane from tCross onward.
+        topo.vertexStops = [Stop](repeating: .none, count: wCount)
+        if !openFaces.isEmpty {
+            struct OpenPlane2D {
+                var n: SIMD3<Double>
+                var c: Double
+                var u: SIMD3<Double>
+                var v: SIMD3<Double>
+                var minUV: SIMD2<Double>
+                var maxUV: SIMD2<Double>
+                var tris: [(SIMD2<Double>, SIMD2<Double>, SIMD2<Double>)]
+            }
+            var planes: [OpenPlane2D] = []
+            planes.reserveCapacity(openFaces.count)
+            for (fi, face) in openFaces.enumerated() where !face.triangles.isEmpty {
+                let n = topo.openN[fi]
+                let ref = abs(n.x) < 0.9 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
+                let u = simd_normalize(simd_cross(n, ref))
+                let v = simd_cross(n, u)
+                let firstTri = face.triangles[0]
+                let p0 = SIMD3<Double>(topo.wpos[Int(topo.tw[firstTri][0])])
+                let c = simd_dot(p0, n)
+                var minUV = SIMD2<Double>(repeating: .infinity)
+                var maxUV = SIMD2<Double>(repeating: -.infinity)
+                var tris: [(SIMD2<Double>, SIMD2<Double>, SIMD2<Double>)] = []
+                tris.reserveCapacity(face.triangles.count)
+                for t in face.triangles where topo.alive[t] {
+                    let wv = topo.tw[t]
+                    let a = SIMD3<Double>(topo.wpos[Int(wv[0])])
+                    let b = SIMD3<Double>(topo.wpos[Int(wv[1])])
+                    let d = SIMD3<Double>(topo.wpos[Int(wv[2])])
+                    let a2 = SIMD2(simd_dot(a, u), simd_dot(a, v))
+                    let b2 = SIMD2(simd_dot(b, u), simd_dot(b, v))
+                    let d2 = SIMD2(simd_dot(d, u), simd_dot(d, v))
+                    minUV = simd_min(minUV, simd_min(a2, simd_min(b2, d2)))
+                    maxUV = simd_max(maxUV, simd_max(a2, simd_max(b2, d2)))
+                    tris.append((a2, b2, d2))
+                }
+                if !tris.isEmpty {
+                    planes.append(OpenPlane2D(n: n, c: c, u: u, v: v, minUV: minUV, maxUV: maxUV, tris: tris))
+                }
+            }
+            @inline(__always)
+            func inTriangle(_ p: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> Bool {
+                let s1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+                let s2 = (c.x - b.x) * (p.y - b.y) - (c.y - b.y) * (p.x - b.x)
+                let s3 = (a.x - c.x) * (p.y - c.y) - (a.y - c.y) * (p.x - c.x)
+                let eps = 1e-6
+                let hasNeg = (s1 < -eps) || (s2 < -eps) || (s3 < -eps)
+                let hasPos = (s1 > eps) || (s2 > eps) || (s3 > eps)
+                return !(hasNeg && hasPos)
+            }
+            if !planes.isEmpty {
+                for w in 0..<wCount {
+                    let off = topo.displacement[w]
+                    let base = SIMD3<Double>(topo.wpos[w])
+                    var best = Stop.none
+                    for plane in planes {
+                        let rise = simd_dot(off, plane.n)
+                        guard rise > 1e-9 else { continue }
+                        let depth = plane.c - simd_dot(base, plane.n)
+                        guard depth > 1e-5 else { continue }
+                        let tCross = depth / rise
+                        guard tCross < Double(best.tCross) else { continue }
+                        let crossing = base + off * tCross
+                        let uv = SIMD2(simd_dot(crossing, plane.u), simd_dot(crossing, plane.v))
+                        let pad = 1e-5
+                        guard uv.x >= plane.minUV.x - pad, uv.x <= plane.maxUV.x + pad,
+                              uv.y >= plane.minUV.y - pad, uv.y <= plane.maxUV.y + pad else { continue }
+                        if plane.tris.contains(where: { inTriangle(uv, $0.0, $0.1, $0.2) }) {
+                            best = Stop(tCross: Float(tCross), normal: SIMD3<Float>(plane.n), c: Float(plane.c))
+                        }
+                    }
+                    topo.vertexStops[w] = best
+                }
+            }
+        }
         return topo
     }
 
@@ -468,12 +559,15 @@ nonisolated enum ApproximateShell {
         var base: [SIMD3<Float>] = [], off: [SIMD3<Float>] = []
         var nIn: [SIMD3<Float>] = [], nOut: [SIMD3<Float>] = []
         var iIn: [UInt32] = [], iOut: [UInt32] = []
+        var vStops: [Stop] = []
+        var hasVertexStop = false
         base.reserveCapacity(triCount * 2)
         off.reserveCapacity(triCount * 2)
         nIn.reserveCapacity(triCount * 2)
         nOut.reserveCapacity(triCount * 2)
         iIn.reserveCapacity(triCount * 6)
         iOut.reserveCapacity(triCount * 6)
+        vStops.reserveCapacity(triCount * 2)
         let wCount = topo.wpos.count
         let dispF = topo.displacement.map { SIMD3<Float>($0) }
 
@@ -489,6 +583,9 @@ nonisolated enum ApproximateShell {
             off.append(moved ? dispF[w] : .zero)
             nIn.append(moved ? -n : n)
             nOut.append(moved ? n : -n)
+            let stop = moved ? topo.vertexStops[w] : .none
+            if stop.tCross.isFinite { hasVertexStop = true }
+            vStops.append(stop)
             if moved { movedOut[c] = idx } else { origOut[c] = idx }
             return UInt32(idx)
         }
@@ -520,6 +617,7 @@ nonisolated enum ApproximateShell {
                 off.append(contentsOf: [.zero, .zero, dispF[a], dispF[b]])
                 nIn.append(contentsOf: [nf, nf, nf, nf])
                 nOut.append(contentsOf: [nf, nf, nf, nf])
+                vStops.append(contentsOf: [.none, .none, .none, .none])
                 let (A, B, A2, B2) = (i0, i0 + 1, i0 + 2, i0 + 3)
                 let left: [UInt32] = [A, B, B2, A, B2, A2]
                 let right: [UInt32] = [A, B2, B, A, A2, B2]
@@ -530,12 +628,15 @@ nonisolated enum ApproximateShell {
         }
 
         // Edges: the originals, plus each one's moved copy (none between two open faces).
-        var eb: [SIMD3<Float>] = [], eo: [SIMD3<Float>] = []
+        var eb: [SIMD3<Float>] = [], eo: [SIMD3<Float>] = [], eStops: [Stop] = []
+        var hasEdgeStop = false
         eb.reserveCapacity(topo.segments.count * 4)
         eo.reserveCapacity(topo.segments.count * 4)
+        eStops.reserveCapacity(topo.segments.count * 4)
         for s in topo.segments {
             eb.append(contentsOf: [s.p, s.q])
             eo.append(contentsOf: [.zero, .zero])
+            eStops.append(contentsOf: [.none, .none])
         }
         for s in topo.segments where s.a >= 0 && s.b >= 0 && s.a < wCount && s.b < wCount {
             let t1 = topo.tri(s.a, s.b), t2 = topo.tri(s.b, s.a)
@@ -544,10 +645,17 @@ nonisolated enum ApproximateShell {
             if open1 && open2 { continue }
             eb.append(contentsOf: [s.p, s.q])
             eo.append(contentsOf: [dispF[Int(s.a)], dispF[Int(s.b)]])
+            let sa = topo.vertexStops[Int(s.a)]
+            let sb = topo.vertexStops[Int(s.b)]
+            if sa.tCross.isFinite || sb.tCross.isFinite { hasEdgeStop = true }
+            eStops.append(contentsOf: [sa, sb])
         }
 
         guard base.allSatisfy(finite), off.allSatisfy(finite) else { return nil }
-        let inward = Layout(base: base, off: off, normals: nIn, indices: iIn, edgeBase: eb, edgeOff: eo)
+        let inward = Layout(
+            base: base, off: off, normals: nIn, indices: iIn, edgeBase: eb, edgeOff: eo,
+            vertexStops: hasVertexStop ? vStops : [],
+            edgeStops: hasEdgeStop ? eStops : [])
         let outward = Layout(base: base, off: off, normals: nOut, indices: iOut, edgeBase: eb, edgeOff: eo)
         return (inward, outward)
     }
@@ -884,9 +992,33 @@ nonisolated enum ApproximateShell {
         Debug.recordBuild()
         #endif
         let layout = t > 0 ? plan.inward : plan.outward
-        let positions = affine(layout.base, layout.off, t)
-        let edgePoints = affine(layout.edgeBase, layout.edgeOff, t)
-        let mesh = RenderMesh(positions: positions, normals: layout.normals, indices: layout.indices)
+        var positions = affine(layout.base, layout.off, t)
+        var normals = layout.normals
+        var edgePoints = affine(layout.edgeBase, layout.edgeOff, t)
+        if t > 0 {
+            if !layout.vertexStops.isEmpty {
+                for i in 0..<positions.count {
+                    let stop = layout.vertexStops[i]
+                    if t > stop.tCross {
+                        var p = positions[i]
+                        p -= stop.normal * (simd_dot(p, stop.normal) - stop.c)
+                        positions[i] = p
+                        normals[i] = stop.normal
+                    }
+                }
+            }
+            if !layout.edgeStops.isEmpty {
+                for i in 0..<edgePoints.count {
+                    let stop = layout.edgeStops[i]
+                    if t > stop.tCross {
+                        var p = edgePoints[i]
+                        p -= stop.normal * (simd_dot(p, stop.normal) - stop.c)
+                        edgePoints[i] = p
+                    }
+                }
+            }
+        }
+        let mesh = RenderMesh(positions: positions, normals: normals, indices: layout.indices)
         return (mesh, FeatureEdgeSet(segments: edgePoints))
     }
 

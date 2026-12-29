@@ -461,6 +461,9 @@ extension EditorViewModel {
             pickedEdgeCount: pick.edgeCount,
             pickedFaceCount: pick.faceCount,
             canLoftPickedFaces: canStartLoftFromPickedFaces,
+            canShellPickedFaces: mode.holdsMixedPick && selection.isEmpty
+                && pick.edges.isEmpty && !pick.faces.isEmpty
+                && Set(pick.faces.map(\.bodyID)).count == 1,
             canMirror: canMirrorFromModelView || armedMirrorTool != nil,
             canPatternLinear: canBeginPattern(.linear),
             canPatternCircular: canBeginPattern(.circular),
