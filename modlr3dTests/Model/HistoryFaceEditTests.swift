@@ -539,7 +539,10 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.shellThickness, 2, accuracy: 1e-9)
         XCTAssertEqual(vm.shellCorner, .sharp)
         waitUntil("preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
-        XCTAssertNil(vm.pullArrowState, "no open face, no arrow")
+        let closedArrow = try XCTUnwrap(vm.pullArrowState, "closed shell shows top-center arrow")
+        let closedBase = try XCTUnwrap(closedArrow.base)
+        XCTAssertEqual(simd_distance(closedBase, SIMD3(0, 10, 0)), 0, accuracy: 1e-4)
+        XCTAssertEqual(simd_dot(closedArrow.direction, SIMD3(0, -1, 0)), 1, accuracy: 1e-5)
         vm.shellThickness = 0
         XCTAssertNil(vm.shellPreview, "zero: the original body shows")
         XCTAssertFalse(vm.canCommitShell)
@@ -637,14 +640,18 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.shellCorner, .sharp, "a new shell starts sharp")
     }
 
-    func testShellClearFacesDropsEveryOpenFaceAndTheArrow() throws {
+    func testShellClearFacesDropsEveryOpenFaceAndMovesTheArrowToTheClosedAnchor() throws {
         let vm = try makeViewModel()
         let box = try analyticBox(vm)
         openTopShell(vm, box)
-        XCTAssertNotNil(vm.pullArrowState)
+        let openBase = try XCTUnwrap(vm.pullArrowState?.base)
         vm.clearShellFaces()
         XCTAssertTrue(vm.shellSelectedFaces.isEmpty)
-        XCTAssertNil(vm.pullArrowState)
+        let closedArrow = try XCTUnwrap(vm.pullArrowState)
+        let closedBase = try XCTUnwrap(closedArrow.base)
+        XCTAssertEqual(simd_distance(closedBase, SIMD3(0, 10, 0)), 0, accuracy: 1e-4)
+        XCTAssertGreaterThan(simd_distance(closedBase, openBase), 1.0)
+        XCTAssertEqual(simd_dot(closedArrow.direction, SIMD3(0, -1, 0)), 1, accuracy: 1e-5)
         waitUntil("closed preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
     }
 

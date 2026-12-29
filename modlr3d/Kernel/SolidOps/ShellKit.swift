@@ -205,7 +205,7 @@ nonisolated extension KernelOps {
                 a += simd_double3x3(columns: (n * n.x, n * n.y, n * n.z))
                 b += n * c.target
             }
-            var d = a.inverse * b
+            var d = SymmetricSolve.solve(a, b)
             let len = simd_length(d)
             if len > maxShift { d *= maxShift / len }
             displacement[key] = d

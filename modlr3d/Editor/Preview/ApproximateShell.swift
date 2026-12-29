@@ -407,7 +407,7 @@ nonisolated enum ApproximateShell {
                 b += n * target
             }
             guard hasWall else { continue }
-            var d = a.inverse * b
+            var d = SymmetricSolve.solve(a, b)
             let len = simd_length(d)
             guard len.isFinite else { return nil }
             if len > maxShift { d *= maxShift / len }
@@ -634,7 +634,7 @@ nonisolated enum ApproximateShell {
                     let m = topo.clusterNormal[o]
                     a += simd_double3x3(columns: (m * m.x, m * m.y, m * m.z))
                 }
-                let d = a.inverse * b
+                let d = SymmetricSolve.solve(a, b)
                 let len = simd_length(d)
                 guard len.isFinite, len <= maxShift else { return nil }
                 pDir[g] = d

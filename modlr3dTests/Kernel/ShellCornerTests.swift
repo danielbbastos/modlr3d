@@ -223,4 +223,52 @@ final class ShellCornerTests: XCTestCase {
         XCTAssertEqual(a.inward.y, -1, accuracy: 0.01)
         XCTAssertEqual(simd_length(a.inward), 1, accuracy: 1e-9)
     }
+
+    // MARK: Closed anchor
+
+    private func renderMesh(_ handle: BRepHandle) -> RenderMesh {
+        let raw = OCCTKernel.renderMesh(from: handle)
+        return RenderMesh(positions: raw.positions, normals: raw.normals, indices: raw.indices)
+    }
+
+    func testClosedAnchorOnABox() throws {
+        let mesh = renderMesh(try cube20())
+        let a = try XCTUnwrap(ShellArrowAnchor.closedAnchor(mesh: mesh, up: SIMD3(0, 1, 0)))
+        assertClose(a.point, SIMD3(0, 20, 0), 1e-4)
+        assertClose(a.inward, SIMD3(0, -1, 0), 1e-4)
+
+        let b = try XCTUnwrap(ShellArrowAnchor.closedAnchor(mesh: mesh, up: SIMD3(0, -1, 0)))
+        assertClose(b.point, SIMD3(0, 0, 0), 1e-4)
+        assertClose(b.inward, SIMD3(0, 1, 0), 1e-4)
+    }
+
+    func testClosedAnchorOnASphere() throws {
+        let sphere = try XCTUnwrap(OCCTKernel.primitiveShape(.sphere(radius: 10), placement: .identity))
+        let mesh = renderMesh(sphere)
+        let bounds = mesh.localAABB
+        let a = try XCTUnwrap(ShellArrowAnchor.closedAnchor(mesh: mesh, up: SIMD3(0, 1, 0)))
+        XCTAssertEqual(a.point.y, Double(bounds.max.y), accuracy: 0.2)
+        XCTAssertLessThan(a.inward.y, -0.95)
+        XCTAssertEqual(simd_length(a.inward), 1, accuracy: 1e-9)
+    }
+
+    func testClosedAnchorOnARingWithOpenCentre() throws {
+        let outer = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 10, height: 10), placement: .identity))
+        let inner = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 5, height: 20), placement: Transform3D(translation: [0, -5, 0])))
+        let ring = try XCTUnwrap(OCCTKernel.boolean(outer, inner, op: OCCTKernel.booleanOp(.subtract)))
+        let mesh = renderMesh(ring)
+        let bounds = mesh.localAABB
+        let a = try XCTUnwrap(ShellArrowAnchor.closedAnchor(mesh: mesh, up: SIMD3(0, 1, 0)))
+        let r = hypot(a.point.x, a.point.z)
+        XCTAssertEqual(a.point.y, Double(bounds.max.y), accuracy: 1e-3)
+        XCTAssertGreaterThanOrEqual(r, 5 - 1e-3)
+        XCTAssertLessThanOrEqual(r, 10 + 1e-3)
+        assertClose(a.inward, SIMD3(0, -1, 0), 1e-4)
+    }
+
+    func testClosedAnchorOnEmptyMeshIsNil() {
+        let empty = RenderMesh(positions: [], normals: [], indices: [])
+        XCTAssertNil(ShellArrowAnchor.closedAnchor(mesh: empty, up: SIMD3(0, 1, 0)))
+    }
 }
