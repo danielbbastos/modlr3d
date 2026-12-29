@@ -381,7 +381,15 @@ extension EditorView {
     func statusPill(
         icon: String, text: String, @ViewBuilder trailing: () -> some View
     ) -> some View {
-        statusPill(text: text, icon: { Image(systemName: icon) }, trailing: trailing)
+        statusPill(
+            text: text,
+            icon: {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 28, height: 28)
+            },
+            trailing: trailing
+        )
     }
 
     /// Offset Edge bar (spec §1.9): Single/Chain type, the signed distance,
@@ -1599,6 +1607,8 @@ extension EditorView {
                         icon: {
                             if viewModel.notice != nil {
                                 Image(systemName: "exclamationmark.circle.fill")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .frame(width: 28, height: 28)
                             } else {
                                 let kind: ModifyToolIconKind = viewModel.faceMoveActive
                                     ? .translate
