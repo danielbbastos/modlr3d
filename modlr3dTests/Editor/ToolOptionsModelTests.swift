@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import modlr3d
 
@@ -376,7 +377,7 @@ final class BodyToolModelTests: XCTestCase {
 
     func testToolPillFailureStatusSeparatesFromInlineStatus() {
         let info = ToolPillContent(
-            glyph: .system("square.grid.3x3"),
+            glyph: .modify(.patternLinear),
             title: "Pattern",
             status: "2 edges selected",
             statusIsFailure: false,
@@ -390,7 +391,7 @@ final class BodyToolModelTests: XCTestCase {
         XCTAssertNil(info.failureStatus)
 
         let failure = ToolPillContent(
-            glyph: .system("square.grid.3x3"),
+            glyph: .modify(.patternLinear),
             title: "Pattern",
             status: "Set a quantity of 2 or more",
             statusIsFailure: true,
@@ -431,5 +432,115 @@ final class BodyToolModelTests: XCTestCase {
                                      editingPrimitive: false, faceMoveActive: false))
         XCTAssertEqual(BodyTool.active(mode: .faceSelected(bodyID), scaleEntryActive: false,
                                        editingPrimitive: false, faceMoveActive: true), .translate)
+    }
+
+    func testModifyToolIconKindFromCreateTool() {
+        let expected: [CreateTool: ModifyToolIconKind] = [
+            .extrude: .extrude,
+            .revolve: .revolve,
+            .sweep: .sweep,
+            .loft: .loft,
+        ]
+        for tool in CreateTool.allCases {
+            XCTAssertEqual(ModifyToolIconKind(tool), expected[tool])
+        }
+    }
+
+    private static var retainedViewModels: [EditorViewModel] = []
+
+    @MainActor
+    private func makeViewModel() throws -> EditorViewModel {
+        let schema = Schema([Project.self, PersistedBody.self, PersistedSketch.self,
+                             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self])
+        let container = try ModelContainer(
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Tool Pill Icons")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retainedViewModels.append(vm)
+        return vm
+    }
+
+    @MainActor
+    func testToolPillGlyphMatchesPaletteForBodyTools() throws {
+        let vm = try makeViewModel()
+
+        vm.mode = .pickingBlendEdges(.chamfer)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.chamfer))
+
+        vm.mode = .pickingBlendEdges(.fillet)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.fillet))
+
+        vm.mode = .pickingShellFaces
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.shell))
+
+        vm.mode = .pickingReplaceFace
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.replaceFace))
+
+        vm.mode = .pickingDeleteFaces
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.deleteFace))
+
+        vm.mode = .pickingAxisReferences
+        for construction in AxisConstruction.allCases {
+            vm.axisConstruction = construction
+            XCTAssertEqual(ToolPillContent.make(vm).glyph, .reference(.axisConstruction(construction)))
+        }
+
+        vm.mode = .pickingPlaneReferences
+        for construction in PlaneConstruction.allCases {
+            vm.planeConstruction = construction
+            XCTAssertEqual(ToolPillContent.make(vm).glyph, .reference(.planeConstruction(construction)))
+        }
+
+        vm.mode = .idle
+        vm.scaleEntryActive = true
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.scale))
+        vm.scaleEntryActive = false
+
+        vm.mode = .rotatingAroundAxis
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.rotate))
+
+        vm.mode = .patterning
+        vm.patternState = .init(kind: .linear)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.patternLinear))
+        vm.patternState = .init(kind: .circular)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.patternCircular))
+        vm.patternState = .init(kind: .alongPath)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.patternAlongPath))
+        vm.patternState = nil
+
+        vm.mode = .pickingMirrorPlane
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.mirror))
+
+        vm.mode = .pickingBooleanTool(.union)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.union))
+        vm.mode = .pickingBooleanTool(.subtract)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.subtract))
+        vm.mode = .pickingBooleanTool(.intersect)
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.intersect))
+
+        vm.mode = .translating
+        XCTAssertEqual(ToolPillContent.make(vm).glyph, .modify(.translate))
+    }
+
+    @MainActor
+    func testToolPillGlyphMatchesPaletteForExtrudeFamily() throws {
+        let vm = try makeViewModel()
+
+        vm.mode = .extruding
+        XCTAssertEqual(ToolPillState.glyph(vm), .modify(.offsetFace))
+
+        vm.faceMoveActive = true
+        XCTAssertEqual(ToolPillState.glyph(vm), .modify(.translate))
+        vm.faceMoveActive = false
+
+        vm.faceScaleActive = true
+        XCTAssertEqual(ToolPillState.glyph(vm), .modify(.scale))
+        vm.faceScaleActive = false
+
+        vm.faceRotateActive = true
+        XCTAssertEqual(ToolPillState.glyph(vm), .modify(.rotate))
+        vm.faceRotateActive = false
     }
 }
