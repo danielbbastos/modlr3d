@@ -464,6 +464,8 @@ extension EditorViewModel {
             }
         case .translating:
             return translatePointMarkers
+        case .faceSelected where isFaceTranslateActive:
+            return translatePointMarkers
         case .aligning:
             return transformPickPoints.map { PointMarker(position: $0) }
         case .pickingPlaneReferences:

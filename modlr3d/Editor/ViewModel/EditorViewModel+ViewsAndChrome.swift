@@ -500,6 +500,8 @@ extension EditorViewModel {
             mode = .idle
         case .translating:
             pruneTranslateTool(live: liveIDs)
+        case .faceSelected where isFaceTranslateActive:
+            pruneTranslateTool(live: liveIDs)
         case .aligning:
             cancelAlign()
         default:

@@ -22,7 +22,7 @@ struct TranslateGizmoOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
-        let owns = viewModel.mode == .translating
+        let owns = viewModel.mode == .translating || viewModel.isFaceTranslateActive
         let state = owns ? viewModel.translateTool : nil
         let cam = owns ? viewModel.cameraControl : nil
         // Project BEFORE `GeometryReader` so the closure captures fresh
@@ -53,14 +53,17 @@ struct TranslateGizmoOverlay: View {
             if owns {
                 GeometryReader { _ in
                     if let state, let projected, pillDrawn {
+                        let showsOptions = viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
                         ZStack {
                             PatternGizmoOverlay.dashedArrowGuide(
                                 from: projected.start,
                                 to: projected.end,
                                 darkCanvas: viewModel.darkCanvas
                             )
-                            GizmoPillPlacement(anchor: projected.midpoint, direction: projected.perp, gap: 10) {
-                                pillRow(state)
+                            if state.canCopy || showsOptions {
+                                GizmoPillPlacement(anchor: projected.midpoint, direction: projected.perp, gap: 10) {
+                                    pillRow(state, showsOptions: showsOptions)
+                                }
                             }
                         }
                     }
@@ -73,14 +76,16 @@ struct TranslateGizmoOverlay: View {
         .reportsOptionsPlace(viewModel, drawn: pillDrawn, owns: owns)
     }
 
-    private func pillRow(_ state: TranslateToolState) -> some View {
+    private func pillRow(_ state: TranslateToolState, showsOptions: Bool) -> some View {
         HStack(spacing: 4) {
-            Button { viewModel.toggleTranslateCopy() } label: {
-                GizmoPillLabel(text: L("Copy"), tone: state.copy ? .active : .neutral)
+            if state.canCopy {
+                Button { viewModel.toggleTranslateCopy() } label: {
+                    GizmoPillLabel(text: L("Copy"), tone: state.copy ? .active : .neutral)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("TranslateCopyPill")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("TranslateCopyPill")
-            if viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions {
+            if showsOptions {
                 ToolOptionsButton(viewModel: viewModel)
             }
         }

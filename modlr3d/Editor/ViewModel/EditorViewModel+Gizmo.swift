@@ -206,13 +206,75 @@ extension EditorViewModel {
         return true
     }
 
+    enum FaceMoveCommitOutcome: Equatable {
+        case exact
+        case meshFallback
+        case negligible
+        case failed
+    }
+
+    /// Apply the fast vertex-shift preview for the active face move session.
+    func applyFaceMovePreview(delta: SIMD3<Float>) {
+        guard let s = faceMoveSession else { return }
+        faceMoveLastDelta = delta
+        var positions = s.previewRender.positions
+        let d = SIMD3<Float>(delta)
+        for i in s.previewMovedVertices { positions[i] += d }
+        faceMovePreviewRevision &+= 1
+        let revision = (UInt64(1) << 60) | faceMovePreviewRevision
+        var transform = Transform3D.identity
+        transform.translation = s.pivot
+        let render = RenderMesh(positions: positions,
+                                normals: s.previewRender.normals,
+                                indices: s.previewRender.indices)
+        session.preview { document in
+            guard let index = document.bodyIndex(of: s.bodyID) else { return }
+            var preview = Body(
+                id: s.bodyID,
+                name: document.bodies[index].name,
+                transform: transform,
+                render: render,
+                edges: s.previewEdges,
+                revision: revision
+            )
+            // The fresh body has no material: carry the source's, or a
+            // painted part turns the default grey for the whole drag.
+            preview.material = document.bodies[index].material
+            preview.faceMaterials = document.bodies[index].faceMaterials
+            document.bodies[index] = preview
+        }
+    }
+
+    /// Cancel an active face move preview and restore its source body.
+    func restoreFaceMovePreview() {
+        guard let s = faceMoveSession else { return }
+        faceMoveSession = nil
+        faceMoveLastDelta = .zero
+        let before = s.source
+        session.preview { document in
+            if let index = document.bodyIndex(of: s.bodyID) {
+                document.bodies[index] = before.keepingAppearance(of: document.bodies[index])
+            }
+        }
+    }
+
     /// Commit a face move as one undoable step. A negligible drag reverts the
     /// live preview and pushes nothing. The reshaped body replaces the source
     /// (mesh baked, pivot preserved) exactly like `commitFaceOperation`; a
     /// `.moveFace` feature node is recorded when the body is feature-produced so
     /// the move replays after upstream edits (parametric, like push/pull).
     func commitFaceMove(worldDelta: SIMD3<Float>) {
-        guard let s = faceMoveSession else { return }
+        commitFaceMove(worldDelta: SIMD3<Double>(Double(worldDelta.x), Double(worldDelta.y), Double(worldDelta.z)))
+    }
+
+    @discardableResult
+    func commitFaceMove(
+        worldDelta: SIMD3<Double>,
+        warnOnMeshFallback: Bool = false,
+        keepToolOpen: Bool = true,
+        minDistance: Double = 1e-4
+    ) -> FaceMoveCommitOutcome {
+        guard let s = faceMoveSession else { return .failed }
         faceMoveSession = nil
         faceMoveLastDelta = .zero
 
@@ -225,20 +287,36 @@ extension EditorViewModel {
         // Negligible drag (a tap, or a wobble): restore the source and do
         // nothing undoable. An analytic body stays analytic; the mesh deform
         // is the fallback (and the only path for brep-less bodies).
-        let world = SIMD3<Double>(Double(worldDelta.x), Double(worldDelta.y), Double(worldDelta.z))
-        guard simd_length(worldDelta) > 1e-4,
-              let after = analyticFaceDeform(
-                  s.source, context: s.context, deform: .move(bodyLocalVector(world, of: s.source)))
-                  ?? faceMovedLocalMesh(s, worldDelta: worldDelta).map({
-                      Body(id: s.bodyID, name: before.name, transform: beforeTransform,
-                           primitive: nil, euclidMesh: $0, revision: 0)
-                  }) else {
+        guard simd_length(worldDelta) > minDistance else {
             session.preview { document in
                 if let index = document.bodyIndex(of: s.bodyID) {
                     document.bodies[index] = before.keepingAppearance(of: document.bodies[index])
                 }
             }
-            return
+            return .negligible
+        }
+
+        let hadBRep = before.brep != nil
+        var usedMeshFallback = false
+        let exact = analyticFaceDeform(
+            s.source, context: s.context, deform: .move(bodyLocalVector(worldDelta, of: s.source)))
+        let after: Body?
+        if let exact {
+            after = exact
+        } else if let mesh = faceMovedLocalMesh(s, worldDelta: worldDelta) {
+            usedMeshFallback = true
+            after = Body(id: s.bodyID, name: before.name, transform: beforeTransform,
+                         primitive: nil, euclidMesh: mesh, revision: 0)
+        } else {
+            after = nil
+        }
+        guard let after else {
+            session.preview { document in
+                if let index = document.bodyIndex(of: s.bodyID) {
+                    document.bodies[index] = before.keepingAppearance(of: document.bodies[index])
+                }
+            }
+            return .failed
         }
 
         let replace = ReplaceBodyCommand(title: L("Move Face"), before: before, after: after)
@@ -252,18 +330,31 @@ extension EditorViewModel {
         // Keep the Move tool live on the SAME face (it stays active for
         // repeated shears): re-resolve the face — shifted by the drag — against
         // the reshaped mesh. If it can't be found, fall back to the whole body.
-        let oldCentroid = s.context.plane.toWorld(s.context.profile.centroid)
-        let newCentroid = oldCentroid + SIMD3<Double>(worldDelta)
-        if reselectDeformedFace(bodyID: s.bodyID,
-                                worldNormal: s.context.plane.normal,
-                                worldCentroid: newCentroid) {
-            faceMoveActive = true
+        if keepToolOpen {
+            let oldCentroid = s.context.plane.toWorld(s.context.profile.centroid)
+            let newCentroid = oldCentroid + worldDelta
+            if reselectDeformedFace(bodyID: s.bodyID,
+                                    worldNormal: s.context.plane.normal,
+                                    worldCentroid: newCentroid) {
+                faceMoveActive = true
+                beginFaceTranslate(bodyID: s.bodyID)
+            } else {
+                toolContext = nil
+                faceMoveActive = false
+                deselectAfterModification()
+            }
         } else {
-            toolContext = nil
             faceMoveActive = false
-            deselectAfterModification()
+            toolContext = nil
+            selection = [s.bodyID]
+            mode = .selected(s.bodyID)
         }
         session.save()
+        if usedMeshFallback && hadBRep {
+            if warnOnMeshFallback { showNotice(BooleanToolText.meshWarning) }
+            return .meshFallback
+        }
+        return .exact
     }
 
     /// A `.moveFace` feature node for a face move on a feature-produced body, or
@@ -275,19 +366,18 @@ extension EditorViewModel {
     /// same intrinsic move against the re-resolved face after an upstream edit —
     /// exactly how `pushPull` pins its distance to the face normal.
     func moveFaceFeatureNode(
-        session s: FaceMoveSession, worldDelta: SIMD3<Float>
+        session s: FaceMoveSession, worldDelta: SIMD3<Double>
     ) -> FeatureNode? {
         guard let owner = featureNode(owning: s.bodyID),
               let faceRef = pushPullFaceRef(
                   context: s.context, source: s.source, creator: owner.id)
         else { return nil }
-        let world = SIMD3<Double>(Double(worldDelta.x), Double(worldDelta.y), Double(worldDelta.z))
         let scale = max(s.source.transform.scale, 1e-9)
         let n = simd_normalize(s.context.plane.normal)
         let components = SIMD3<Double>(
-            simd_dot(world, s.context.plane.xAxis) / scale,
-            simd_dot(world, s.context.plane.yAxis) / scale,
-            simd_dot(world, n) / scale
+            simd_dot(worldDelta, s.context.plane.xAxis) / scale,
+            simd_dot(worldDelta, s.context.plane.yAxis) / scale,
+            simd_dot(worldDelta, n) / scale
         )
         return FeatureNode(
             name: L("Move Face"),
@@ -300,9 +390,8 @@ extension EditorViewModel {
     /// the session explicitly so `commitFaceMove` can call it AFTER it has
     /// cleared `faceMoveSession` (else the commit would recompute against a nil
     /// session, fall into the "negligible drag" branch, and revert the shear).
-    func faceMovedLocalMesh(_ s: FaceMoveSession, worldDelta: SIMD3<Float>) -> Euclid.Mesh? {
-        let delta = SIMD3<Double>(Double(worldDelta.x), Double(worldDelta.y), Double(worldDelta.z))
-        let movedWorld = KernelOps.moveFace(mesh: s.worldMesh, mask: s.faceMask, delta: delta)
+    func faceMovedLocalMesh(_ s: FaceMoveSession, worldDelta: SIMD3<Double>) -> Euclid.Mesh? {
+        let movedWorld = KernelOps.moveFace(mesh: s.worldMesh, mask: s.faceMask, delta: worldDelta)
         guard !movedWorld.polygons.isEmpty else { return nil }
         return movedWorld.translated(by: Vector(-s.pivot.x, -s.pivot.y, -s.pivot.z))
     }
@@ -708,43 +797,8 @@ extension EditorViewModel {
         // when meshRevision differs (GPUResourceCache), so a constant revision
         // would freeze the preview on the first frame. A high tag bit keeps these
         // transient revisions from colliding with real ones (like blend/shell).
-        if let s = faceMoveSession {
-            faceMoveLastDelta = delta
-            // The preview only has to LOOK right, so it translates the picked
-            // vertices of the source's render buffers — 0.5 ms — instead of
-            // deforming through Euclid, which rebuilds every polygon, welds the
-            // result watertight and copies it again to re-pivot: ~370 ms/frame
-            // on a body with a fillet on it (≈3 fps, the reported jank). The
-            // commit below still runs the real Euclid deform, so the geometry
-            // that lands in the document is unchanged. Vertex NORMALS are
-            // carried over untouched, which is exactly what `KernelOps.moveFace`
-            // does with them, so the shading matches too.
-            var positions = s.previewRender.positions
-            let d = SIMD3<Float>(delta)
-            for i in s.previewMovedVertices { positions[i] += d }
-            faceMovePreviewRevision &+= 1
-            let revision = (UInt64(1) << 60) | faceMovePreviewRevision
-            var transform = Transform3D.identity
-            transform.translation = s.pivot
-            let render = RenderMesh(positions: positions,
-                                    normals: s.previewRender.normals,
-                                    indices: s.previewRender.indices)
-            session.preview { document in
-                guard let index = document.bodyIndex(of: s.bodyID) else { return }
-                var preview = Body(
-                    id: s.bodyID,
-                    name: document.bodies[index].name,
-                    transform: transform,
-                    render: render,
-                    edges: s.previewEdges,
-                    revision: revision
-                )
-                // The fresh body has no material: carry the source's, or a
-                // painted part turns the default grey for the whole drag.
-                preview.material = document.bodies[index].material
-                preview.faceMaterials = document.bodies[index].faceMaterials
-                document.bodies[index] = preview
-            }
+        if faceMoveSession != nil {
+            applyFaceMovePreview(delta: delta)
             return
         }
         if let move = modelSketchMove {
@@ -1098,9 +1152,7 @@ extension EditorViewModel {
         if case .faceSelected = mode {
             copyOnDrag = false // Copy is a whole-body affordance (as for drags).
             guard beginFaceMove() else { return }
-            let delta = SIMD3<Float>(
-                Float(axis.x * distance), Float(axis.y * distance), Float(axis.z * distance))
-            commitFaceMove(worldDelta: delta)
+            commitFaceMove(worldDelta: axis * distance)
             return
         }
         // Selected construction plane: exact move along the arrow's axis.

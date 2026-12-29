@@ -978,6 +978,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             }
             // A reopened offset step never starts a sketch.
             if viewModel.isEditingOffsetFaceStep { return false }
+            if viewModel.isFaceTranslateActive { return false }
             // Off the handles a Pencil drag sketches on the plane under it;
             // a finger drag orbits and the face stays put.
             return viewModel.beginSketchFromPencilDrag(ray: ray, isPencil: isPencil)

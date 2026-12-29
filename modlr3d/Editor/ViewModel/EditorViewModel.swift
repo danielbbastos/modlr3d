@@ -130,6 +130,9 @@ final class EditorViewModel {
                 translatePreviewIDs.removeAll()
                 translateBodyDotsCache.removeAll()
             }
+            if case .faceSelected = oldValue, mode != oldValue, faceMoveActive {
+                faceMoveActive = false
+            }
             // A reopened Move, Mirror or Pattern step lives only in its mode.
             if bodyStepEdit != nil, mode != oldValue { bodyStepEditModeChanged() }
             // On opening too: a reopened step's result shows at once.
@@ -231,7 +234,13 @@ final class EditorViewModel {
     /// True while the Move tool is armed on a SELECTED FACE: the move gizmo is
     /// shown and dragging it shears the solid (moves the face). A face selection
     /// on its own shows only the extrude arrow; picking Move flips this on.
-    var faceMoveActive = false
+    var faceMoveActive = false {
+        didSet {
+            if oldValue && !faceMoveActive {
+                endFaceTranslateCleanup()
+            }
+        }
+    }
 
     /// True while the Scale tool is armed on a SELECTED FACE: the gizmo is shown
     /// as scale grips and dragging it scales the face about its centre, tapering
@@ -1792,6 +1801,7 @@ final class EditorViewModel {
         // not something a face selection auto-shows.
         if case .faceSelected = mode, faceMoveActive || faceScaleActive || faceRotateActive,
            let context = toolContext {
+            if faceMoveActive, translateTool?.showsFaceArrows == false { return nil }
             let c = context.plane.toWorld(context.profile.centroid)
             return SIMD3(Float(c.x), Float(c.y), Float(c.z))
         }
@@ -2345,10 +2355,18 @@ final class EditorViewModel {
     var transformPickPoints: [SIMD3<Double>] = []
     /// Interactive Translate tool state, revealed face hints, and dot caches.
     var translateTool: TranslateToolState?
+    var translateFaceHost: ConstructionPointHost?
     var translateRevealedFace: ConstructionPointHost?
     var translatePreviewIDs: [BodyID: BodyID] = [:]
     @ObservationIgnored var translateFlatFaceCenterCache: [BodyID: (revision: UInt64, transform: Transform3D, points: [SIMD3<Double>])] = [:]
     @ObservationIgnored var translateBodyDotsCache: [BodyID: (revision: UInt64, transform: Transform3D, points: [SIMD3<Double>])] = [:]
+    /// True while point-to-point Translate is armed alongside face move arrows.
+    var isFaceTranslateActive: Bool {
+        if case .faceSelected = mode, faceMoveActive, translateTool?.isFaceTarget == true {
+            return true
+        }
+        return false
+    }
     /// Construction plane currently being moved/rotated with the gizmo.
     var planeMoveBefore: ConstructionPlane?
     /// Construction plane being translated by point-to-point picks.
@@ -4531,7 +4549,7 @@ final class EditorViewModel {
 
     /// Where the options button is, after the fallbacks.
     var toolOptionsLocation: ModifyToolOptionsLocation {
-        if toolOutline == nil, let tool = activeBodyTool {
+        if (toolOutline == nil || isFaceTranslateActive), let tool = activeBodyTool {
             return tool.optionsLocation(AppSettings.shared.modifyToolOptionsLocation,
                                         pillOnScreen: valuePillOnScreen, railRowLit: railRowLit)
         }

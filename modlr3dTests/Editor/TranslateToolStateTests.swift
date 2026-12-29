@@ -390,4 +390,96 @@ final class TranslateToolStateTests: XCTestCase {
             [o2, o1]
         )
     }
+
+    func testFaceTargetInitCopyAndSlotRestrictions() {
+        let faceBody = BodyID()
+        let otherBody = BodyID()
+        var state = TranslateToolState(bodies: [otherBody], faceBodyID: faceBody, copy: true)
+
+        XCTAssertTrue(state.isFaceTarget)
+        XCTAssertFalse(state.canCopy)
+        XCTAssertFalse(state.copy, "Face target forces copy off even when copy: true is passed")
+        XCTAssertTrue(state.bodies.isEmpty)
+        XCTAssertTrue(state.hasTargets)
+        XCTAssertEqual(state.active, .start)
+        XCTAssertTrue(state.showsFaceArrows)
+
+        state.toggleCopy()
+        XCTAssertFalse(state.copy)
+        state.setCopy(true)
+        XCTAssertFalse(state.copy)
+
+        state.toggleBody(otherBody)
+        XCTAssertTrue(state.bodies.isEmpty)
+        XCTAssertEqual(state.faceBodyID, faceBody)
+
+        state.activate(.bodies)
+        XCTAssertEqual(state.active, .start)
+
+        state.removeBody(faceBody)
+        XCTAssertEqual(state.faceBodyID, faceBody)
+    }
+
+    func testFaceTargetArrowVisibilityAndPointTransitions() {
+        let faceBody = BodyID()
+        let p1 = SIMD3<Double>(0, 0, 0)
+        let p2 = SIMD3<Double>(0, 10, 0)
+
+        var state = TranslateToolState(faceBodyID: faceBody, failureMessage: "Previous failure")
+        XCTAssertTrue(state.showsFaceArrows)
+        XCTAssertEqual(TranslateToolText.status(state: state),
+                       .init(text: "Previous failure", isFailure: true))
+        XCTAssertEqual(TranslateToolText.instruction(state: state),
+                       "Drag an arrow or tap a start point")
+
+        // Setting Start hides arrows, advances to End, and clears any failure message.
+        state.setPoint(p1)
+        XCTAssertNil(state.failureMessage)
+        XCTAssertFalse(state.showsFaceArrows)
+        XCTAssertEqual(state.active, .end)
+        XCTAssertFalse(state.hasPreview)
+        XCTAssertEqual(TranslateToolText.status(state: state),
+                       .init(text: "1 face", isFailure: false))
+        XCTAssertEqual(TranslateToolText.instruction(state: state), "Tap an end point")
+
+        // Setting End enables preview and clears active slot.
+        state.setPoint(p2)
+        XCTAssertNil(state.active)
+        XCTAssertTrue(state.hasPreview)
+        XCTAssertTrue(state.canApply)
+        XCTAssertFalse(state.showsFaceArrows)
+        XCTAssertEqual(TranslateToolText.instruction(state: state),
+                       "Tap a point to change it, or Apply")
+
+        // Equal points disable preview while keeping arrows hidden.
+        state.tapPickedPoint(.end)
+        XCTAssertEqual(state.active, .end)
+        XCTAssertFalse(state.showsFaceArrows)
+        state.setPoint(p1)
+        XCTAssertTrue(state.isSamePoint)
+        XCTAssertFalse(state.hasPreview)
+        XCTAssertFalse(state.canApply)
+
+        // Clearing Start restores face arrows.
+        state.failureMessage = "Couldn't move the face to that point"
+        state.clearPoint(.start)
+        XCTAssertNil(state.failureMessage)
+        XCTAssertTrue(state.showsFaceArrows)
+        XCTAssertEqual(state.active, .start)
+        XCTAssertEqual(state.end, p1)
+    }
+
+    func testFaceTargetPruning() {
+        let faceBody = BodyID()
+        let state = TranslateToolState(faceBodyID: faceBody, active: .end)
+
+        let kept = state.pruned(keeping: [faceBody])
+        XCTAssertEqual(kept.faceBodyID, faceBody)
+        XCTAssertEqual(kept.active, .end)
+
+        let removed = state.pruned(keeping: [])
+        XCTAssertNil(removed.faceBodyID)
+        XCTAssertFalse(removed.hasTargets)
+        XCTAssertEqual(removed.active, .bodies)
+    }
 }
