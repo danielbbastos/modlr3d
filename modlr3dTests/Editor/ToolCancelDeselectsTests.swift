@@ -132,6 +132,7 @@ final class ToolCancelDeselectsTests: XCTestCase {
         return body
     }
 
+    #if DEBUG
     func testShellFromFacePaletteOpensSelectedFace() throws {
         let vm = try makeViewModel()
         let box = try occtBox(vm)
@@ -147,6 +148,7 @@ final class ToolCancelDeselectsTests: XCTestCase {
         XCTAssertEqual(vm.shellSelectedFaces[0].normal.y, 1, accuracy: 1e-4)
         XCTAssertNotNil(vm.shellArrowState)
     }
+    #endif
 
     func testShellCommandOpensSelectedFace() throws {
         let vm = try makeViewModel()

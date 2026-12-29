@@ -1244,6 +1244,7 @@ struct ToolPaletteView: View {
                         modifyIcon: ModifyToolIconKind(kind))
     }
 
+    #if DEBUG
     /// Invokes the real face-submenu Shell row (used by unit tests to cover
     /// the palette's `run` closure rather than calling `beginShell()` alone).
     @discardableResult
@@ -1256,6 +1257,7 @@ struct ToolPaletteView: View {
         }
         return false
     }
+    #endif
 
     private func toggleItem(_ label: String, _ icon: String, _ axid: String, glyph: ModifyToolIconKind? = nil,
                             active: Bool, enabled: Bool,
