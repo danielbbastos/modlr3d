@@ -138,6 +138,31 @@ final class HistoryRowTests: XCTestCase {
                                                                 placement: .identity)))
     }
 
+    func testTranslateRowPresentation() {
+        let gone = BodyRef(producer: FeatureID(), bodyID: BodyID())
+        let singleMove = FeatureKind.translate(design: TranslateDesign(
+            bodies: [body], start: .zero, end: SIMD3(15, 0, 0), copy: false))
+        let singleUnnamed = FeatureKind.translate(design: TranslateDesign(
+            bodies: [gone], start: SIMD3(1, 0, 0), end: SIMD3(1, 20, 0), copy: false))
+        let multiCopy = FeatureKind.translate(design: TranslateDesign(
+            bodies: [body, gone], start: .zero, end: SIMD3(0, 0, 25), copy: true))
+
+        XCTAssertEqual(EditorViewModel.kindLabel(singleMove), "Translate")
+        XCTAssertEqual(EditorViewModel.kindLabel(multiCopy), "Translate Copy")
+        XCTAssertEqual(ToolGlyphs.glyph(for: singleMove), .system(ToolGlyphs.move))
+        XCTAssertEqual(ToolGlyphs.glyph(for: multiCopy), .system(ToolGlyphs.move))
+
+        XCTAssertEqual(detail(singleMove), "Bracket")
+        XCTAssertEqual(detail(singleUnnamed), "1 body")
+        XCTAssertEqual(detail(multiCopy), "2 bodies")
+
+        XCTAssertEqual(EditorViewModel.historyValueText(singleMove, unit: .millimeters), "15 mm")
+        XCTAssertEqual(EditorViewModel.historyValueText(singleUnnamed, unit: .centimeters), "2 cm")
+
+        XCTAssertFalse(EditorViewModel.reopensInTool(singleMove))
+        XCTAssertFalse(EditorViewModel.reopensInTool(multiCopy))
+    }
+
     // MARK: In the editor
 
     private func makeViewModel() throws -> EditorViewModel {

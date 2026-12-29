@@ -183,6 +183,39 @@ final class ProjectMergeTests: XCTestCase {
         XCTAssertEqual(result.bodies.count, 4)
     }
 
+    func testTranslateStepShiftsStartAndEndByMergeTranslationAndEvaluates() throws {
+        var guest = DesignDocument()
+        let fa = FeatureID(), a = BodyID(), copyID = BodyID()
+        let start = SIMD3<Double>(1, 2, 3), end = SIMD3<Double>(11, 2, 3)
+        guest.features.nodes = [
+            FeatureNode(id: fa, name: "Box",
+                        kind: .primitive(spec: .box(width: 4, depth: 4, height: 4), placement: .identity),
+                        outputBodyIDs: [a]),
+            FeatureNode(id: FeatureID(), name: "Translate Copy",
+                        kind: .translate(design: TranslateDesign(
+                            bodies: [BodyRef(producer: fa, bodyID: a)],
+                            start: start, end: end, copy: true)),
+                        outputBodyIDs: [copyID]),
+        ]
+        let mergeTranslation = SIMD3<Double>(50, -10, 20)
+        let merged = ProjectMergeKit.insert(guest, into: DesignDocument(), translation: mergeTranslation).document
+        guard case let .translate(design)? = merged.features.nodes.last?.kind else {
+            return XCTFail("expected .translate step in merged graph")
+        }
+        let remappedBox = merged.features.nodes[0]
+        XCTAssertEqual(design.bodies.first?.producer, remappedBox.id)
+        XCTAssertEqual(design.bodies.first?.bodyID, remappedBox.outputBodyIDs.first)
+        XCTAssertEqual(design.start, start + mergeTranslation)
+        XCTAssertEqual(design.end, end + mergeTranslation)
+        XCTAssertEqual(design.delta, end - start)
+
+        let result = evaluate(merged)
+        XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+        XCTAssertEqual(result.bodies.count, 2)
+        let copy = try XCTUnwrap(result.bodies.last)
+        XCTAssertEqual(copy.transform.translation, end - start)
+    }
+
     func testHostHistoryIsUntouched() {
         let host = boxProject(size: 10, name: "Host box")
         let merged = ProjectMergeKit.insert(drilledProject(), into: host).document

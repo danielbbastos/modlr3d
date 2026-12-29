@@ -291,6 +291,12 @@ nonisolated enum ProjectMergeKit {
                                 design: design?.mapped(remap))
             case let .transform(body, delta):
                 return .transform(body: remap(body), delta: delta)
+            case let .translate(design):
+                return .translate(design: TranslateDesign(
+                    bodies: design.bodies.map(remap),
+                    start: design.start + t,
+                    end: design.end + t,
+                    copy: design.copy))
             case let .scale(body, factors, pivot):
                 return .scale(body: remap(body), factors: factors, pivot: PointWrapper(pivot.point + t))
             case let .mirror(body, plane, keepOriginal):
