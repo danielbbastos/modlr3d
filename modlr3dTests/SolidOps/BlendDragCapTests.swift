@@ -239,6 +239,27 @@ final class BlendBackgroundTests: XCTestCase {
         if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
     }
 
+    /// The size rides the arrow as a pill, and typing in it applies the blend.
+    func testTypedSizeInTheArrowPillAppliesTheBlend() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        vm.selection = [body.id]
+        vm.beginBlend(.chamfer)
+        XCTAssertNil(vm.extrudeArrowLabel, "no edge, no arrow, no pill")
+        try pickTopFrontEdge(vm, body: body, kind: .chamfer)
+        vm.blendValue = 2
+        XCTAssertEqual(vm.extrudeArrowLabel?.text, AppSettings.shared.unit.compactLengthString(fromMM: 2))
+        vm.beginExtrudeArrowEdit()
+        vm.commitExtrudeArrowEdit("nonsense")
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        XCTAssertEqual(vm.blendValue, 2, "text that is no size changes nothing")
+        vm.beginExtrudeArrowEdit()
+        vm.commitExtrudeArrowEdit("\(AppSettings.shared.unit.display(fromMM: 3))")
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        if case .pickingBlendEdges = vm.mode { XCTFail("the typed size must apply the blend") }
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
     /// The tap on empty space that applies a sized blend may land just off the
     /// body beside the edge being rounded: it still applies, and does not take
     /// the edge out of the pick.

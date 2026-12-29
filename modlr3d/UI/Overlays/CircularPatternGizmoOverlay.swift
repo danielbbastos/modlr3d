@@ -15,7 +15,6 @@ import simd
 
 struct CircularPatternGizmoOverlay: View {
     @Bindable var viewModel: EditorViewModel
-    @State private var reportedValuePill = false
 
     struct ScreenRing {
         var ringIndex: Int?
@@ -112,36 +111,7 @@ struct CircularPatternGizmoOverlay: View {
                 .ignoresSafeArea()
             }
         }
-        .onChange(of: pillDrawn, initial: true) { _, isDrawn in
-            syncValuePill(isDrawn, owns: owns)
-        }
-        .onChange(of: owns) { _, nowOwns in
-            syncValuePill(pillDrawn, owns: nowOwns)
-        }
-        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
-            if owns, !onScreen, pillDrawn { syncValuePill(true, owns: true) }
-        }
-        .onDisappear {
-            if reportedValuePill {
-                reportedValuePill = false
-                if viewModel.toolOutline == nil, viewModel.activeBodyTool != .pattern,
-                   viewModel.valuePillOnScreen {
-                    viewModel.valuePillOnScreen = false
-                }
-            }
-        }
-    }
-
-    private func syncValuePill(_ isDrawn: Bool, owns: Bool) {
-        let otherToolOpen = viewModel.toolOutline != nil
-            || (viewModel.activeBodyTool != nil && viewModel.activeBodyTool != .pattern)
-        guard RingHandleOverlay.reportsPill(
-            isDrawn: isDrawn, owns: owns, reported: reportedValuePill, toolOpen: otherToolOpen) else {
-            if !owns, !isDrawn { reportedValuePill = false }
-            return
-        }
-        reportedValuePill = isDrawn
-        if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
+        .reportsOptionsPlace(viewModel, drawn: pillDrawn, owns: owns)
     }
 
     // MARK: Guides & Handles
@@ -212,7 +182,6 @@ struct CircularPatternGizmoOverlay: View {
 
     // MARK: Radial Badges
 
-    private static let badgeGap: CGFloat = 28
     private static let fieldGap: CGFloat = 92
 
     @ViewBuilder
@@ -233,25 +202,15 @@ struct CircularPatternGizmoOverlay: View {
                 commit: { viewModel.commitCircularPatternField($0) })
                 .position(MoveDistanceOverlay.clearOfKeyboard(spot, in: size))
         } else {
-            let angle = PatternGizmoOverlay.uprightAngle(direction)
-            let along = cos(angle) * Double(direction.dx) + sin(angle) * Double(direction.dy)
-            let outward = along > 0
-            badgeRow(state, outward: outward, angle: angle)
-                .fixedSize()
-                .frame(width: 0, alignment: outward ? .leading : .trailing)
-                .offset(x: outward ? Self.badgeGap : -Self.badgeGap)
-                .rotationEffect(.radians(angle))
-                .position(handle)
+            GizmoPillPlacement(anchor: handle, direction: direction) {
+                badgeRow(state)
+            }
         }
     }
 
-    private func badgeRow(_ state: CircularPatternState, outward: Bool, angle: Double) -> some View {
+    private func badgeRow(_ state: CircularPatternState) -> some View {
         let showOptions = viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
-        return HStack(spacing: 6) {
-            if showOptions, !outward {
-                ToolOptionsButton(viewModel: viewModel)
-                    .rotationEffect(.radians(-angle))
-            }
+        return HStack(spacing: 4) {
             Menu {
                 Picker(L("Angle Type"), selection: Binding(
                     get: { state.angleType },
@@ -261,25 +220,24 @@ struct CircularPatternGizmoOverlay: View {
                     }
                 }
             } label: {
-                badge(BodyToolOptionsForm.distanceTypeName(state.angleType), menu: true)
+                GizmoPillLabel(text: BodyToolOptionsForm.distanceTypeName(state.angleType), menu: true)
             }
             .accessibilityIdentifier("CircularPatternAngleTypeBadge")
 
             Button { viewModel.beginCircularPatternFieldEdit(.angle) } label: {
-                badge(Self.formattedDegrees(state.angleDegrees))
+                GizmoPillLabel(text: Self.formattedDegrees(state.angleDegrees), tone: .active)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("CircularPatternAngleBadge")
 
             Button { viewModel.beginCircularPatternFieldEdit(.quantity) } label: {
-                badge("\(state.count)×")
+                GizmoPillLabel(text: "\(state.count)×", tone: .active)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("CircularPatternQuantityBadge")
 
-            if showOptions, outward {
+            if showOptions {
                 ToolOptionsButton(viewModel: viewModel)
-                    .rotationEffect(.radians(-angle))
             }
         }
     }
@@ -302,21 +260,5 @@ struct CircularPatternGizmoOverlay: View {
             return String(format: "%.0f°", clean)
         }
         return String(format: "%.1f°", clean)
-    }
-
-    private func badge(_ text: String, menu: Bool = false) -> some View {
-        let style = PatternGizmoOverlay.badgeStyle(active: true)
-        return HStack(spacing: 3) {
-            Text(text)
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-            if menu { Image(systemName: "chevron.down").font(.system(size: 8)) }
-        }
-        .padding(.horizontal, 9)
-        .frame(minWidth: 44, minHeight: 32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.border, lineWidth: style.borderWidth))
-        .foregroundStyle(style.foreground)
-        .contentShape(Rectangle())
     }
 }

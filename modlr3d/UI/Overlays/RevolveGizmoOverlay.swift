@@ -60,6 +60,11 @@ struct RevolveGizmoOverlay: View {
         return state.activeHandle == handle ? validColor : idleColor
     }
 
+    static func pillTone(for handle: RevolveHandle, in state: RevolveHandleState) -> GizmoPillTone {
+        if !state.isValid { return .failed }
+        return state.activeHandle == handle ? .active : .neutral
+    }
+
     /// One slab face: lit blue when active, light grey when idle, red when invalid.
     static func faceColor(_ face: GizmoSlab.Face, handle: RevolveHandle,
                           state: RevolveHandleState, eye: SIMD3<Float>) -> Color {
@@ -200,13 +205,13 @@ struct RevolveGizmoOverlay: View {
                     arrow(d)
                     liftArrow(d, color: liftColor)
                     if let label = viewModel.revolveAngleLabel {
-                        pill(label, color: ringColor)
+                        pill(label, tone: Self.pillTone(for: .angle, in: d.state))
                             .position(viewModel.editingRevolveAngle
                                       ? MoveDistanceOverlay.clearOfKeyboard(pillAnchor(d), in: geo.size)
                                       : pillAnchor(d))
                     }
                     if let label = viewModel.revolveElevationLabel, let anchor = liftPillAnchor(d) {
-                        elevationPill(label, color: liftColor)
+                        elevationPill(label, tone: Self.pillTone(for: .elevation, in: d.state))
                             .position(viewModel.editingRevolveElevation
                                       ? MoveDistanceOverlay.clearOfKeyboard(anchor, in: geo.size)
                                       : anchor)
@@ -217,15 +222,7 @@ struct RevolveGizmoOverlay: View {
         // Full-screen: `worldToScreenPoint` is in the Metal view's space.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .onChange(of: pillDrawn, initial: true) { _, isDrawn in syncValuePill(isDrawn) }
-    }
-
-    /// Tells the options button whether this pill is up (only while a
-    /// revolve is armed; `ExtrudeGizmoOverlay` reports for the others).
-    private func syncValuePill(_ isDrawn: Bool) {
-        guard viewModel.toolOutline?.kind == .revolve,
-              viewModel.valuePillOnScreen != isDrawn else { return }
-        viewModel.valuePillOnScreen = isDrawn
+        .reportsOptionsPlace(viewModel, drawn: pillDrawn, owns: viewModel.toolOutline?.kind == .revolve)
     }
 
     private func pillAnchor(_ d: Drawn) -> CGPoint {
@@ -349,7 +346,7 @@ struct RevolveGizmoOverlay: View {
     }
 
     @ViewBuilder
-    private func pill(_ text: String, color: Color) -> some View {
+    private func pill(_ text: String, tone: GizmoPillTone) -> some View {
         if viewModel.editingRevolveAngle {
             ArrowValueField(
                 placeholder: "°", identifier: "RevolveAngleArrowField",
@@ -359,14 +356,7 @@ struct RevolveGizmoOverlay: View {
             Button {
                 viewModel.beginRevolveAngleEdit()
             } label: {
-                Text(text)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(color, lineWidth: 1.5))
-                    .foregroundStyle(color)
+                GizmoPillLabel(text: text, tone: tone)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isComputingRevolveCommit)
@@ -383,7 +373,7 @@ struct RevolveGizmoOverlay: View {
     }
 
     @ViewBuilder
-    private func elevationPill(_ text: String, color: Color) -> some View {
+    private func elevationPill(_ text: String, tone: GizmoPillTone) -> some View {
         if viewModel.editingRevolveElevation {
             let unit = AppSettings.shared.unit
             ArrowValueField(
@@ -395,14 +385,7 @@ struct RevolveGizmoOverlay: View {
             Button {
                 viewModel.beginRevolveElevationEdit()
             } label: {
-                Text(text)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(color, lineWidth: 1.5))
-                    .foregroundStyle(color)
+                GizmoPillLabel(text: text, tone: tone)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isComputingRevolveCommit)
@@ -459,8 +442,7 @@ struct ArrowValueField: View {
             .frame(width: 84)
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(RevolveGizmoOverlay.validColor, lineWidth: 1.5))
+            .gizmoPillBackground()
             .focused($focused)
             .allowsHitTesting(usingSystemKeyboard)
             .submitLabel(.done)

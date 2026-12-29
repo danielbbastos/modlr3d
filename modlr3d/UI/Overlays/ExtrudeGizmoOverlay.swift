@@ -131,7 +131,7 @@ struct ExtrudeGizmoOverlay: View {
                     // keyboard (bug report 8c98bd3b).
                     let below = CGPoint(x: anchor.point.x,
                                         y: anchor.point.y + Self.pillDropBelowArrow)
-                    pill(label)
+                    pill(label, isValid: anchor.isValid)
                         .position(viewModel.editingExtrudeArrow
                                   ? MoveDistanceOverlay.clearOfKeyboard(below, in: geo.size)
                                   : below)
@@ -144,31 +144,15 @@ struct ExtrudeGizmoOverlay: View {
         // shifts every `.position` down and the handle/pill miss the geometry.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        // Tells the options button whether the value pill is really up (it
-        // is not without an arrow, nor while the arrow's field is open).
-        // A Bool, so a drag writes nothing.
-        .onChange(of: valuePillDrawn, initial: true) { _, drawn in
-            syncValuePill(drawn)
-        }
-        // Make Offset Plane goes from the face's pill straight to the plane's:
-        // closing the face tool cleared the flag with a pill still drawn.
-        .onChange(of: viewModel.planeOffsetReference != nil) { _, _ in
-            syncValuePill(valuePillDrawn)
-        }
-        // A ring going away (Plane Through Edge at Angle to Offset Plane)
-        // clears the flag in the same update that draws this pill.
-        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
-            if !onScreen { syncValuePill(valuePillDrawn) }
-        }
-        .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
+        // Not up without an arrow, nor while the arrow's field is open.
+        .reportsOptionsPlace(viewModel, drawn: valuePillDrawn, owns: ownsOptions)
     }
 
-    private func syncValuePill(_ drawn: Bool) {
-        // Revolve's, Sweep's, and Pattern's pills are their own overlays' to report.
+    /// The other tools' pills are their own overlays' to report.
+    private var ownsOptions: Bool {
         let kind = viewModel.toolOutline?.kind
-        guard kind != .revolve, kind != .sweep, viewModel.activeBodyTool != .pattern,
-              viewModel.valuePillOnScreen != drawn else { return }
-        viewModel.valuePillOnScreen = drawn
+        return kind != .revolve && kind != .sweep && viewModel.mode != .pickingLoftProfiles
+            && ![.pattern, .scale, .move, .primitive].contains(viewModel.activeBodyTool)
     }
 
     /// The faint dotted line along the drag's axis, from the face or edge
@@ -253,12 +237,12 @@ struct ExtrudeGizmoOverlay: View {
     }
 
     @ViewBuilder
-    private func pill(_ label: EditorViewModel.ExtrudeArrowLabel) -> some View {
+    private func pill(_ label: EditorViewModel.ExtrudeArrowLabel, isValid: Bool) -> some View {
         if viewModel.editingExtrudeArrow {
             ExtrudeArrowField(viewModel: viewModel)
         } else {
             // Extent menu stacked above the value pill, centred on the arrow.
-            VStack(spacing: 5) {
+            VStack(spacing: 0) {
                 if !label.isDiameter && label.hasExtent {
                     Menu {
                         Button { viewModel.setExtrudeSymmetric(false) } label: {
@@ -268,7 +252,7 @@ struct ExtrudeGizmoOverlay: View {
                             Label(L("Symmetric"), systemImage: label.symmetric ? "checkmark" : "")
                         }
                     } label: {
-                        capsuleMenuLabel(label.symmetric ? L("Symmetric") : L("One-sided"))
+                        GizmoPillLabel(text: label.symmetric ? L("Symmetric") : L("One-sided"), menu: true)
                     }
                     .accessibilityIdentifier("ExtrudeExtentMenu")
                 } else if label.offsetTypes.count > 1 {
@@ -280,7 +264,7 @@ struct ExtrudeGizmoOverlay: View {
                             }
                         }
                     } label: {
-                        capsuleMenuLabel(LKey(label.offsetType.rawValue))
+                        GizmoPillLabel(text: LKey(label.offsetType.rawValue), menu: true)
                     }
                     .disabled(viewModel.isComputingFaceCommit)
                     .accessibilityIdentifier("OffsetFaceTypeMenu")
@@ -289,14 +273,7 @@ struct ExtrudeGizmoOverlay: View {
                 Button {
                     viewModel.beginExtrudeArrowEdit()
                 } label: {
-                    Text(label.text)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.blue, lineWidth: 1.5))
-                        .foregroundStyle(Color.blue)
+                    GizmoPillLabel(text: label.text, tone: isValid ? .active : .failed)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ExtrudeArrowValue")
@@ -313,17 +290,6 @@ struct ExtrudeGizmoOverlay: View {
             }
         }
     }
-}
-
-/// The small capsule label of a menu stacked above the value pill.
-private func capsuleMenuLabel(_ title: String) -> some View {
-    HStack(spacing: 2) {
-        Text(title).font(.caption2)
-        Image(systemName: "chevron.down").font(.system(size: 8))
-    }
-    .padding(.horizontal, 7)
-    .padding(.vertical, 3)
-    .background(.regularMaterial, in: Capsule())
 }
 
 private struct ExtrudeArrowField: View {
@@ -370,8 +336,7 @@ private struct ExtrudeArrowField: View {
             .frame(width: 84)
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.blue, lineWidth: 1.5))
+            .gizmoPillBackground()
             .focused($focused)
             .allowsHitTesting(usingSystemKeyboard)
             .submitLabel(.done)

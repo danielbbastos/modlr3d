@@ -23,25 +23,29 @@ struct ToolOptionsButton: View {
     /// In the top tool pill: the window opens under the whole pill, whose
     /// frame this is, not beside the button.
     var pill: (() -> CGRect)?
+    /// How far past its circle it takes a tap.
+    static let reach: CGFloat = 6
 
     /// Kept outside the view's state proper: the button moves with every
     /// frame of a drag and nothing drawn depends on where it is.
-    private final class Place { var frame: CGRect = .zero }
+    final class Place { var frame: CGRect = .zero }
     @State private var place = Place()
 
     var body: some View {
         let open = viewModel.showToolOptions
         Button {
             // The window opens beside the button and then lets go of it.
-            if !open {
+            // Read now, not as last drawn: a tap can come before the redraw.
+            let isOpen = viewModel.showToolOptions
+            if !isOpen {
                 viewModel.toolOptionsAnchor = pill?() ?? place.frame
                 viewModel.toolOptionsOpensUnder = pill != nil
             }
-            viewModel.showToolOptions = !open
+            viewModel.showToolOptions = !isOpen
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(open ? Color.white : Color.accentColor)
+                .foregroundStyle(open ? Color.white : pill == nil ? Color.primary : Color.accentColor)
                 .frame(width: diameter, height: diameter)
                 // Closed: the value pill's material, so it reads on the
                 // canvas as well as inside the pill and beside a label.
@@ -50,16 +54,57 @@ struct ToolOptionsButton: View {
                         Circle().fill(Color.accentColor)
                     } else {
                         Circle().fill(.regularMaterial)
-                            .overlay(Circle().stroke(Color.accentColor.opacity(0.5), lineWidth: 1))
+                            .overlay {
+                                // Beside an arrow it matches the gizmo pills, which have no rim.
+                                if pill != nil { Circle().stroke(Color.accentColor.opacity(0.5), lineWidth: 1) }
+                            }
+                            .shadow(color: .black.opacity(pill == nil ? 0.2 : 0), radius: 3, y: 1)
                     }
                 }
-                .contentShape(Circle())
+                // A larger target than it looks, with something drawn behind it,
+                // however faint: over the canvas its rim takes no taps without.
+                .padding(Self.reach)
+                .background(Color.black.opacity(0.01))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(-Self.reach)
         .accessibilityLabel("Tool Options")
         .accessibilityAddTraits(open ? .isSelected : [])
         .accessibilityIdentifier("ToolOptionsButton")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place.frame = $0 }
+        .onAppear { viewModel.toolOptionsButton = place }
+        .onDisappear { if viewModel.toolOptionsButton === place { viewModel.toolOptionsButton = nil } }
+    }
+}
+
+/// Tells the options button (`EditorViewModel.valuePillOnScreen`) whether the
+/// pills beside an overlay's arrow are up, while that overlay's tool is armed.
+/// Each overlay has a claim of its own, so one tool handing over to the next
+/// never clears what the other said, whichever order they update in.
+private struct OptionsPlaceReport: ViewModifier {
+    let viewModel: EditorViewModel
+    let claims: Bool
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: claims, initial: true) { _, claims in set(claims) }
+            .onDisappear { set(false) }
+    }
+
+    /// Written only on change: a drag writes nothing.
+    private func set(_ claims: Bool) {
+        guard viewModel.valuePillClaims.contains(id) != claims else { return }
+        if claims { viewModel.valuePillClaims.insert(id) } else { viewModel.valuePillClaims.remove(id) }
+    }
+}
+
+extension View {
+    /// `drawn`: the options button has its place beside the arrow. `owns`:
+    /// the armed tool is this overlay's.
+    func reportsOptionsPlace(_ viewModel: EditorViewModel, drawn: Bool, owns: Bool) -> some View {
+        modifier(OptionsPlaceReport(viewModel: viewModel, claims: drawn && owns))
     }
 }
 

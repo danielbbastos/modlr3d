@@ -42,11 +42,15 @@ extension EditorViewModel {
     /// World-space pivot for the active Scale tool.
     var scaleToolPivot: SIMD3<Double>? { scaleTool?.pivot }
 
+    /// An arrow's distance from the pivot at 1×, `unit` world units per gizmo unit.
+    private static func scaleArrowRestOffset(unit: Double) -> Double { max(unit * 0.72, 2.0) }
+
     /// The arrows drawn and grabbed by `ScaleGizmoOverlay`.
     func scaleToolArrows(unit: Double) -> [ScaleArrow] {
         guard let state = scaleTool else { return [] }
         let pivot = state.pivot
-        let offset = max(unit * 0.72, 2.0)
+        let rest = Self.scaleArrowRestOffset(unit: unit)
+        func offset(_ factor: Double) -> Double { ScaleToolState.arrowOffset(factor: factor, restOffset: rest) }
         if state.mode == .uniform || !state.supportsNonUniform {
             let dir = SIMD3<Double>(0, 1, 0)
             return [
@@ -54,7 +58,7 @@ extension EditorViewModel {
                     index: 1,
                     axisName: "Y",
                     direction: dir,
-                    centre: pivot + dir * offset,
+                    centre: pivot + dir * offset(state.uniformFactor),
                     factor: state.uniformFactor,
                     isActive: true
                 ),
@@ -70,7 +74,7 @@ extension EditorViewModel {
                 index: idx,
                 axisName: name,
                 direction: dir,
-                centre: pivot + dir * offset,
+                centre: pivot + dir * offset(state.factors[idx]),
                 factor: state.factors[idx],
                 isActive: state.activeAxis == idx
             )
@@ -93,27 +97,6 @@ extension EditorViewModel {
         }
         if let plane { return plane.plane.origin }
         return .zero
-    }
-
-    func referenceExtentForScale(bodies: [BodyID], plane: ConstructionPlane?) -> Double {
-        if !bodies.isEmpty {
-            var minP = SIMD3<Double>(repeating: .greatestFiniteMagnitude)
-            var maxP = SIMD3<Double>(repeating: -.greatestFiniteMagnitude)
-            var found = false
-            for id in bodies {
-                guard let body = session.document.body(with: id) else { continue }
-                let b = Self.worldBounds(of: body)
-                minP = simd_min(minP, SIMD3(b.min.x, b.min.y, b.min.z))
-                maxP = simd_max(maxP, SIMD3(b.max.x, b.max.y, b.max.z))
-                found = true
-            }
-            if found {
-                let d = maxP - minP
-                return max(d.x, max(d.y, d.z), 5.0)
-            }
-        }
-        if let plane { return max(plane.size, 5.0) }
-        return 10.0
     }
 
     func openScaleTool() {
@@ -196,18 +179,13 @@ extension EditorViewModel {
         state.activeAxis = axisIndex
         state.editingAxis = nil
         scaleTool = state
-        let bodyIDs: [BodyID] = if case .bodies(let ids) = state.target { ids } else { [] }
-        let plane: ConstructionPlane? = if case .plane(let pid) = state.target {
-            session.document.planes.first(where: { $0.id == pid })
-        } else { nil }
-        let refSize = referenceExtentForScale(bodies: bodyIDs, plane: plane)
         let origin = rayClosestPointOnAxis(ray: ray, axisOrigin: state.pivot, axisDir: arrow.direction) ?? arrow.centre
         scaleDragState = ScaleDragState(
             axisIndex: axisIndex,
             axisDir: arrow.direction,
             baseOrigin: origin,
             baseFactor: state.factors[axisIndex],
-            referenceSize: refSize
+            referenceSize: Self.scaleArrowRestOffset(unit: unit)
         )
         return true
     }

@@ -114,8 +114,17 @@ nonisolated struct ScaleToolState: Equatable, Sendable {
         pivot = defaultPivot
     }
 
+    /// How far from the pivot an arrow sits: `restOffset` at 1×, and in
+    /// proportion to its factor from there, so it follows the finger and
+    /// carries its dashed line with it. Stops short of the pivot, where it
+    /// could no longer be told from the pivot dot.
+    static func arrowOffset(factor: Double, restOffset: Double) -> Double {
+        restOffset * max(factor, 0.35)
+    }
+
     /// Maps a signed drag distance along a scale arrow into a smooth, clamped
-    /// scale factor with gentle snap near `1.0`.
+    /// scale factor with gentle snap near `1.0`. `referenceSize` is the drag
+    /// that adds 1× (the arrow's rest offset, see `arrowOffset`).
     static func factor(
         forDragDelta delta: Double,
         referenceSize: Double,

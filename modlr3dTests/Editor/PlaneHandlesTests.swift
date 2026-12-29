@@ -702,18 +702,18 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertEqual(vm.planeSize, step, accuracy: 1e-9)
     }
 
-    /// The options button follows the pill: a ring that closes takes its
-    /// flag back, but never one another tool has raised meanwhile.
-    func testARingOnlyTakesBackItsOwnValuePill() {
-        func reports(_ drawn: Bool, owns: Bool, reported: Bool, open: Bool) -> Bool {
-            RingHandleOverlay.reportsPill(isDrawn: drawn, owns: owns, reported: reported, toolOpen: open)
-        }
-        XCTAssertTrue(reports(true, owns: true, reported: false, open: true))
-        XCTAssertTrue(reports(false, owns: true, reported: true, open: true))
-        XCTAssertTrue(reports(false, owns: false, reported: true, open: false), "the tool closed")
-        XCTAssertFalse(reports(false, owns: false, reported: true, open: true), "Sweep's path cancelled, back to Extrude")
-        XCTAssertFalse(reports(false, owns: false, reported: false, open: false))
-        XCTAssertFalse(reports(true, owns: false, reported: false, open: false))
+    /// Each overlay speaks for its own pills only: one tool letting go in the
+    /// same update as the next takes over leaves the options button beside
+    /// the arrow, whichever comes first.
+    func testAnOverlayLettingGoKeepsTheNextOnesPill() throws {
+        let vm = try makeViewModel()
+        let before = UUID(), after = UUID()
+        vm.valuePillClaims.insert(before)
+        vm.valuePillClaims.insert(after)
+        vm.valuePillClaims.remove(before)
+        XCTAssertTrue(vm.valuePillOnScreen)
+        vm.valuePillClaims.remove(after)
+        XCTAssertFalse(vm.valuePillOnScreen)
     }
 
     // MARK: Dots

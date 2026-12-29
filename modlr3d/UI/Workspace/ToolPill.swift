@@ -3,8 +3,8 @@
 //  modlr3d
 //
 //  The top tool pill for the Extrude-family tools: what is armed and on how
-//  many picks (head), the options button, Cancel and Apply (actions), and
-//  the instruction (description). It hangs from the top edge in the top
+//  many picks, after the options button (head), Cancel and Apply (actions),
+//  and the instruction (description). It hangs from the top edge in the top
 //  bar's row, like the sketch hint, or below the bar where the row has no
 //  room (an iPhone in portrait); `EditorView.topBarToolPill` places it and
 //  `ToolPillLayout` decides how its three segments wrap.
@@ -397,11 +397,28 @@ struct ToolPill: View {
 
     // MARK: Segments
 
-    var head: some View { ToolPillHead(content: content, wraps: wraps) }
+    var head: some View { head(measuring: false) }
+
+    /// The options button leads the line, so the settings sit with the tool
+    /// they belong to and Cancel and Apply keep the far end to themselves.
+    /// `measuring`: the hidden copy that takes the width has no live button
+    /// (UI tests would find two).
+    func head(measuring: Bool) -> some View {
+        let content = content
+        return HStack(spacing: 10) {
+            if content.showsOptions {
+                if measuring {
+                    Color.clear.frame(width: 28, height: 28)
+                } else {
+                    ToolOptionsButton(viewModel: viewModel, pill: { place.frame })
+                }
+            }
+            ToolPillHead(content: content, wraps: wraps)
+        }
+    }
 
     /// `measuring`: the hidden copy that takes the actions' width has no
-    /// live options button (UI tests would find two) and no keyboard
-    /// shortcuts.
+    /// keyboard shortcuts.
     func actions(measuring: Bool) -> some View {
         let content = content
         return ToolPillActionsLayout {
@@ -412,13 +429,6 @@ struct ToolPill: View {
                     .controlSize(.small)
                     .accessibilityAddTraits(extra.isOn ? .isSelected : [])
                     .accessibilityIdentifier(measuring ? "" : extra.id)
-            }
-            if content.showsOptions {
-                if measuring {
-                    Color.clear.frame(width: 28, height: 28)
-                } else {
-                    ToolOptionsButton(viewModel: viewModel, pill: { place.frame })
-                }
             }
             if content.showsCancel {
                 Button(L("Cancel"), action: content.cancel)
@@ -697,7 +707,7 @@ struct ToolPillMeasure: View {
         let pill = ToolPill(viewModel: viewModel)
         let content = ToolPillContent.make(viewModel)
         VStack(alignment: .leading, spacing: 0) {
-            pill.head
+            pill.head(measuring: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.head = $0 }
             pill.actions(measuring: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.actions = $0 }

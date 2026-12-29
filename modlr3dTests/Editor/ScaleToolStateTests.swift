@@ -223,4 +223,16 @@ final class ScaleToolStateTests: XCTestCase {
         XCTAssertEqual(factors.point, SIMD3(2.0, 3.0, 4.0))
         XCTAssertEqual(pivot.point, SIMD3(11.0, 22.0, 33.0))
     }
+
+    func testArrowFollowsTheDragThatScales() {
+        let rest = 20.0
+        XCTAssertEqual(ScaleToolState.arrowOffset(factor: 1, restOffset: rest), rest)
+        // The arrow moves by the very distance dragged.
+        for delta in [-8.0, 5, 30] {
+            let factor = ScaleToolState.factor(forDragDelta: delta, referenceSize: rest, baseFactor: 1)
+            XCTAssertEqual(ScaleToolState.arrowOffset(factor: factor, restOffset: rest), rest + delta, accuracy: 0.11)
+        }
+        // It never reaches the pivot dot.
+        XCTAssertGreaterThan(ScaleToolState.arrowOffset(factor: 0.01, restOffset: rest), 5)
+    }
 }

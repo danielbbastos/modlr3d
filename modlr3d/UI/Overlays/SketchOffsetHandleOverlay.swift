@@ -28,7 +28,6 @@ struct SketchOffsetHandleOverlay: View {
            let cam = viewModel.cameraControl,
            let tip = cam.worldToScreenPoint(handle.tip) {
             let dir = screenDirection(from: handle.tip, along: handle.direction, at: tip, cam: cam)
-            let tint: Color = handle.failed ? .red : .blue
             let outline = GizmoSlab.pullArrowOutline2D(
                 centre: tip, direction: dir, length: Self.halfLength * 2)
             let radius = CGFloat(GizmoSlab.pullArrowCornerRadius / GizmoSlab.pullArrowLength)
@@ -56,14 +55,7 @@ struct SketchOffsetHandleOverlay: View {
                 Button {
                     viewModel.requestSketchOffsetEntry()
                 } label: {
-                    Text(handle.label)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(tint, lineWidth: 1.5))
-                        .foregroundStyle(tint)
+                    GizmoPillLabel(text: handle.label, tone: handle.failed ? .failed : .active)
                 }
                 .buttonStyle(.plain)
                 .position(label)

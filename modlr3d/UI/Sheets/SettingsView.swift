@@ -87,11 +87,11 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Picker("Modify Tool Settings Location", selection: $settings.modifyToolOptionsLocation) {
+                    Picker("Tool Settings Location", selection: $settings.modifyToolOptionsLocation) {
                         ForEach(ModifyToolOptionsLocation.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .accessibilityIdentifier("SettingsModifyToolOptionsLocation")
-                    Text("Where the options button for Extrude, Revolve and the other Modify tools sits.")
+                    Text("Where every tool's options button sits. It goes in the top tool pill when a tool has no arrow or label to sit beside.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 

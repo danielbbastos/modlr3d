@@ -15,7 +15,6 @@ import simd
 
 struct PatternGizmoOverlay: View {
     @Bindable var viewModel: EditorViewModel
-    @State private var reportedValuePill = false
 
     /// One arrow, projected.
     struct ScreenArrow {
@@ -104,36 +103,7 @@ struct PatternGizmoOverlay: View {
                 .ignoresSafeArea()
             }
         }
-        .onChange(of: pillDrawn, initial: true) { _, isDrawn in
-            syncValuePill(isDrawn, owns: owns)
-        }
-        .onChange(of: owns) { _, nowOwns in
-            syncValuePill(pillDrawn, owns: nowOwns)
-        }
-        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
-            if owns, !onScreen, pillDrawn { syncValuePill(true, owns: true) }
-        }
-        .onDisappear {
-            if reportedValuePill {
-                reportedValuePill = false
-                if viewModel.toolOutline == nil, viewModel.activeBodyTool != .pattern,
-                   viewModel.valuePillOnScreen {
-                    viewModel.valuePillOnScreen = false
-                }
-            }
-        }
-    }
-
-    private func syncValuePill(_ isDrawn: Bool, owns: Bool) {
-        let otherToolOpen = viewModel.toolOutline != nil
-            || (viewModel.activeBodyTool != nil && viewModel.activeBodyTool != .pattern)
-        guard RingHandleOverlay.reportsPill(
-            isDrawn: isDrawn, owns: owns, reported: reportedValuePill, toolOpen: otherToolOpen) else {
-            if !owns, !isDrawn { reportedValuePill = false }
-            return
-        }
-        reportedValuePill = isDrawn
-        if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
+        .reportsOptionsPlace(viewModel, drawn: pillDrawn, owns: owns)
     }
 
     // MARK: Arrow
@@ -197,9 +167,6 @@ struct PatternGizmoOverlay: View {
 
     // MARK: Badges
 
-    /// Screen gap from the arrow's middle to the nearest badge, clear of
-    /// the arrow so it can still be grabbed.
-    private static let badgeGap: CGFloat = 30
     /// From the arrow's middle to the typing field's centre.
     private static let fieldGap: CGFloat = 92
 
@@ -216,28 +183,15 @@ struct PatternGizmoOverlay: View {
                 commit: { viewModel.commitLinearPatternField($0) })
                 .position(MoveDistanceOverlay.clearOfKeyboard(spot, in: size))
         } else if let d = viewModel.linearPattern?.directions[i] {
-            let angle: Double = Self.uprightAngle(a.direction)
-            let along: Double = cos(angle) * Double(a.direction.dx) + sin(angle) * Double(a.direction.dy)
-            let outward = along > 0
-            badgeRow(i, d, active: a.arrow.isActive, outward: outward, angle: angle)
-                .fixedSize()
-                // Grown outwards from the arrow whatever the text's width, then
-                // turned about the arrow's middle.
-                .frame(width: 0, alignment: outward ? .leading : .trailing)
-                .offset(x: outward ? Self.badgeGap : -Self.badgeGap)
-                .rotationEffect(.radians(angle))
-                .position(a.point)
+            GizmoPillPlacement(anchor: a.point, direction: a.direction) {
+                badgeRow(i, d, active: a.arrow.isActive)
+            }
         }
     }
 
-    private func badgeRow(_ i: Int, _ d: LinearPatternState.Direction, active: Bool,
-                          outward: Bool, angle: Double) -> some View {
+    private func badgeRow(_ i: Int, _ d: LinearPatternState.Direction, active: Bool) -> some View {
         let showOptions = active && viewModel.toolOptionsLocation == .valuePill && viewModel.toolHasOptions
-        return HStack(spacing: 6) {
-            if showOptions, !outward {
-                ToolOptionsButton(viewModel: viewModel)
-                    .rotationEffect(.radians(-angle))
-            }
+        return HStack(spacing: 4) {
             Menu {
                 Picker(L("Distance Type"), selection: Binding(
                     get: { d.distanceType },
@@ -247,35 +201,23 @@ struct PatternGizmoOverlay: View {
                     }
                 }
             } label: {
-                badge(BodyToolOptionsForm.distanceTypeName(d.distanceType), menu: true, active: active)
+                GizmoPillLabel(text: BodyToolOptionsForm.distanceTypeName(d.distanceType), menu: true)
             }
             .accessibilityIdentifier("PatternDistanceTypeBadge\(i + 1)")
             Button { viewModel.beginLinearPatternFieldEdit(i, quantity: false) } label: {
-                badge(AppSettings.shared.unit.compactLengthString(fromMM: d.distance), active: active)
+                GizmoPillLabel(text: AppSettings.shared.unit.compactLengthString(fromMM: d.distance), tone: active ? .active : .neutral)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PatternDistanceBadge\(i + 1)")
             Button { viewModel.beginLinearPatternFieldEdit(i, quantity: true) } label: {
-                badge("\(d.count)×", active: active)
+                GizmoPillLabel(text: "\(d.count)×", tone: active ? .active : .neutral)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("PatternQuantityBadge\(i + 1)")
-            if showOptions, outward {
+            if showOptions {
                 ToolOptionsButton(viewModel: viewModel)
-                    .rotationEffect(.radians(-angle))
             }
         }
-    }
-
-    /// The arrow's screen angle, folded so text never reads upside down.
-    /// It folds 10° past upright, so an arrow near vertical (Y in most
-    /// views) does not flip its text as the camera moves.
-    nonisolated static func uprightAngle(_ direction: CGVector) -> Double {
-        var angle = atan2(Double(direction.dy), Double(direction.dx))
-        let limit = 80 * Double.pi / 180
-        if angle > limit { angle -= .pi }
-        if angle <= limit - .pi { angle += .pi }
-        return angle
     }
 
     private func initialText(_ i: Int, quantity: Bool) -> String {
@@ -283,37 +225,6 @@ struct PatternGizmoOverlay: View {
         if quantity { return "\(d.count)" }
         let unit = AppSettings.shared.unit
         return String(format: "%.\(unit.lengthDecimals)f", unit.display(fromMM: d.distance))
-    }
-
-    struct BadgeStyle: Equatable {
-        var foreground: Color
-        var border: Color
-        var borderWidth: CGFloat
-    }
-
-    /// Active direction's badges highlight in blue; inactive directions stay
-    /// neutral so the active axis reads at a glance.
-    nonisolated static func badgeStyle(active: Bool) -> BadgeStyle {
-        if active {
-            return BadgeStyle(foreground: .blue, border: .blue, borderWidth: 1.5)
-        }
-        return BadgeStyle(foreground: .primary, border: Color.primary.opacity(0.22), borderWidth: 1)
-    }
-
-    private func badge(_ text: String, menu: Bool = false, active: Bool) -> some View {
-        let style = Self.badgeStyle(active: active)
-        return HStack(spacing: 3) {
-            Text(text)
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-            if menu { Image(systemName: "chevron.down").font(.system(size: 8)) }
-        }
-        .padding(.horizontal, 9)
-        .frame(minWidth: 44, minHeight: 32)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.border, lineWidth: style.borderWidth))
-        .foregroundStyle(style.foreground)
-        .contentShape(Rectangle())
     }
 }
 

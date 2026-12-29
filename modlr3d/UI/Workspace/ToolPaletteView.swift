@@ -181,6 +181,8 @@ struct ToolPaletteView: View {
         .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
         .overlay(alignment: .topLeading) { labelsOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { optionsButtonOverlay }
+        .onChange(of: optionsRow != nil, initial: true) { _, lit in viewModel.railRowLit = lit }
+        .onDisappear { viewModel.railRowLit = false }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { flyoutOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { columnOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { referenceOverlay }
@@ -321,7 +323,8 @@ struct ToolPaletteView: View {
     /// A tool is armed on a face or profile, or a Modify-group tool (Chamfer
     /// … Imprint Edge) is picking: the rail is the Modify submenu.
     private var showsSubmenu: Bool {
-        !viewModel.mode.isSketching && (viewModel.toolOutline != nil || viewModel.modifyBodyToolArmed)
+        !viewModel.mode.isSketching && (viewModel.toolOutline != nil
+            || (viewModel.modifyBodyToolArmed && viewModel.selectionRailHold == nil))
     }
 
     /// Contextual selection rail when bodies, planes, or sketch shapes are
@@ -395,6 +398,7 @@ struct ToolPaletteView: View {
         let count = viewModel.toolOutline.flatMap(pickCountText)
             ?? viewModel.bodyToolPillTool.flatMap(bodyToolCountText)
             ?? viewModel.selectionRailSubtitle
+            ?? viewModel.selectionRailHold?.subtitle
             ?? viewModel.selectionCountText
         let cancel = ToolItem(
             id: "CancelSelection", label: L("Cancel selection"), icon: "xmark",
@@ -408,12 +412,14 @@ struct ToolPaletteView: View {
     private var selectionRailEntries: [PaletteEntry] {
         SelectionToolRules.tools(for: viewModel.selectionToolContext).map { kind in
             var item = selectionRailItem(for: kind)
-            if !item.active && item.menu == nil {
-                let originalRun = item.run
-                item.run = {
-                    viewModel.cancelActiveTransformToolWithoutDeselecting()
-                    originalRun()
-                }
+            // The armed tool may have taken the selection these rows check;
+            // it is put back before another one starts.
+            if viewModel.selectionRailHold != nil { item.enabled = true }
+            if item.active {
+                item.run = { viewModel.cancelActiveTransformToolWithoutDeselecting() }
+            } else if item.menu == nil {
+                let begin = item.run
+                item.run = { viewModel.startSelectionTool(kind, begin: begin) }
             }
             return .item(item)
         }
@@ -715,17 +721,21 @@ struct ToolPaletteView: View {
             + switched.dropFirst().map(PaletteEntry.item)
     }
 
+    /// The lit row the options button sits beside: the tool's own, or its
+    /// group's on the main rail. None while a flyout covers the labels.
+    private var optionsRow: PaletteEntry? {
+        guard AppSettings.shared.modifyToolOptionsLocation == .railLabel,
+              !viewModel.mode.isSketching, viewModel.toolHasOptions,
+              expandedGroupID == nil, !columnIsShowing, !referenceOnRail else { return nil }
+        return entries.first { Self.isActive($0) && rowFrames[$0.id] != nil }
+    }
+
     /// The options button beside the lit row's label (Settings: Beside the
     /// Tool Label). Its own hit-testable overlay: the labels' overlay has
     /// hit testing off.
     @ViewBuilder
     private var optionsButtonOverlay: some View {
-        if showsSubmenu, viewModel.toolHasOptions, viewModel.toolOptionsLocation == .railLabel,
-           let row = entries.first(where: { entry in
-               if case .item(let i) = entry, i.id != "CancelSelection" { return i.active }
-               return false
-           }),
-           let frame = rowFrames[row.id] {
+        if viewModel.toolOptionsLocation == .railLabel, let row = optionsRow, let frame = rowFrames[row.id] {
             let label = rowLabel(row)
             // The label's own size, kept invisible, so the button follows it.
             let ghost = RailLabel(title: label.title, mode: label.mode, trailing: paletteOnRight)

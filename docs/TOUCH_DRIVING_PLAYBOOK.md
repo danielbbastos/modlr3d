@@ -43,6 +43,10 @@ Cancel goes back to those faces. A tap on the fill around a hole just drawn
 takes that fill, with the hole, instead.
 
 Tool options float in a window 380 pt wide, opened with `ToolOptionsButton`.
+The button is in one place at a time, which Settings ▸ Tool Settings Location
+picks for every tool: beside the arrow's pills, beside the lit rail label, or
+first in the top pill, before the tool's name. It falls back to the top pill
+when a tool has no arrow or lit row, so find it by id.
 The Result is a row of icons (`ExtrudeResult-Auto`, `-New Body`, `-Union`,
 `-Subtract`, `-Intersect`); find controls there by id, the window moves.
 
@@ -52,8 +56,12 @@ and the caret at its end, and `*0+` makes any prefix vanish), End
 distance = along the sketch plane's normal (a face sketch's normal points
 OUT of the body; the origin front plane's is +z).
 
-Fillet/Chamfer: the size field (`BlendValueField`), applied live. Cancel and
-Apply are in the pill at the top for every tool.
+Fillet/Chamfer: the size field (`BlendValueField`), applied live, or the pill
+under the arrow (`ExtrudeArrowValue`): a size typed there applies the tool.
+Cancel and Apply are in the pill at the top for every tool.
+
+A tool started from the menu of a selected solid keeps that menu up with the
+tool lit. Tapping the lit row puts the tool away and keeps the selection.
 
 Union, Subtract and Intersect start with any number of bodies selected (two
 must be on screen). A tap on a body, or on its row in Items, adds or removes

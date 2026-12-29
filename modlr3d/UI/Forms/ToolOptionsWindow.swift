@@ -154,7 +154,7 @@ struct ToolOptionsWindow: View {
                     .frame(width: size.width)
                     // Unseen until measured, so it never jumps into place.
                     .opacity(contentHeight > 0 ? 1 : 0)
-                    .offset(x: origin.x, y: origin.y)
+                    .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
                         .updating($drag) { value, state, _ in state = value.translation }
                         .onEnded { value in
@@ -162,6 +162,7 @@ struct ToolOptionsWindow: View {
                                 CGPoint(x: rest.x + value.translation.width, y: rest.y + value.translation.height),
                                 size: size, area: area)
                         })
+                    .offset(x: origin.x, y: origin.y)
                     .transition(.opacity)
             }
         }

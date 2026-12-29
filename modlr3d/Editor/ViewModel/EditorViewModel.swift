@@ -106,6 +106,7 @@ final class EditorViewModel {
             // A construction plane selection lives across mixed-pick modes.
             if !mode.holdsMixedPick { selectedPlaneID = nil }
             if mode != .idle { modelSketchMoveToolArmed = false }
+            if selectionRailHold != nil, armedSelectionTool == nil { selectionRailHold = nil }
             if mode.primitiveBodyID != oldValue.primitiveBodyID { primitiveEditChanged(from: oldValue) }
             // Picked edges and faces live only while nothing else owns the taps.
             if !mixedPickWriting, !mixedPick.isEmpty, !mode.holdsMixedPick { mixedPick = MixedPick() }
@@ -136,6 +137,9 @@ final class EditorViewModel {
             if !oldValue.isEmpty, selection.isEmpty { dropCopyIfNothingCopyable() }
         }
     }
+    /// The selection (and its tool menu) a rail tool was started on, while
+    /// that tool is armed. See `startSelectionTool`.
+    var selectionRailHold: SelectionRailHold?
     /// `selection` in the order it was picked: what stays keeps its place,
     /// what comes in is appended in document order.
     var selectionOrder: [BodyID] = []
@@ -4212,7 +4216,6 @@ final class EditorViewModel {
                 // use the flag with no context of their own).
                 if oldValue != nil { editingExtrudeArrow = false }
                 showToolOptions = false
-                valuePillOnScreen = false
                 resetExtrudeEntryClaim()
                 offsetFaceRefusal = nil
                 isDraggingFace = false
@@ -4439,6 +4442,8 @@ final class EditorViewModel {
     /// pill's when the button is in it: the window then opens under that.
     var toolOptionsAnchor: CGRect?
     var toolOptionsOpensUnder = false
+    /// The options button on screen: the canvas leaves taps on it alone.
+    @ObservationIgnored weak var toolOptionsButton: ToolOptionsButton.Place?
     /// Where the person dragged the window (its top left corner).
     var toolOptionsPlace: CGPoint?
     /// The height they dragged its content to. Nil: as `ToolOptionsWindowLayout` caps it.
@@ -4479,14 +4484,17 @@ final class EditorViewModel {
         ToolRailRules.valuePillUsable(toolHasValuePill: toolWantsValuePill, onScreen: valuePillOnScreen)
     }
 
-    /// Set by `ExtrudeGizmoOverlay` when the pill is drawn (arrow on screen,
-    /// not being edited); written only on change.
-    var valuePillOnScreen = false
+    /// The overlays whose pills are up beside the armed tool's arrow (arrow
+    /// on screen, not being edited). See `reportsOptionsPlace`.
+    var valuePillClaims: Set<UUID> = []
+    var valuePillOnScreen: Bool { !valuePillClaims.isEmpty }
 
     private var toolWantsValuePill: Bool {
         guard let outline = toolOutline, !faceTransformActive, !outline.spansSketches else { return false }
         // Sweep keeps picking its path while its twist ring is up.
         if outline.kind == .sweep { return mode == .pickingSweepPath && outline.sweepPathCount > 0 }
+        // Loft's arrows are up while its sections are picked.
+        if mode == .pickingLoftProfiles { return outline.loftProfileCount >= 2 }
         guard outline.kind == .extrude || outline.kind == .revolve else { return false }
         switch mode {
         case .pickingSweepPath, .pickingRevolveAxis, .pickingLoftProfiles: return false
@@ -4495,17 +4503,18 @@ final class EditorViewModel {
         return !outline.curvedRegion || outline.offsetFace
     }
 
-    /// The row the rail lights for the armed tool, if it has one.
-    var toolHasActiveRailRow: Bool { toolOutline != nil }
+    /// The rail shows a lit row the options button can sit beside. Set by
+    /// `ToolPaletteView`, only while that is where the setting puts it.
+    var railRowLit = false
 
     /// Where the options button is, after the fallbacks.
     var toolOptionsLocation: ModifyToolOptionsLocation {
         if toolOutline == nil, let tool = activeBodyTool {
             return tool.optionsLocation(AppSettings.shared.modifyToolOptionsLocation,
-                                        pillOnScreen: valuePillOnScreen)
+                                        pillOnScreen: valuePillOnScreen, railRowLit: railRowLit)
         }
         return AppSettings.shared.modifyToolOptionsLocation.effective(
-            hasValuePill: toolHasValuePill, hasActiveRailRow: toolHasActiveRailRow)
+            hasValuePill: toolHasValuePill, hasActiveRailRow: railRowLit)
     }
 
     var isPickingProfileTool: Bool {
@@ -4569,6 +4578,13 @@ final class EditorViewModel {
             return ExtrudeArrowLabel(
                 world: SIMD3(Double(arrow.origin.x), Double(arrow.origin.y), Double(arrow.origin.z)),
                 text: AppSettings.shared.unit.compactLengthString(fromMM: shellThickness),
+                isDiameter: false, symmetric: false, hasExtent: false)
+        }
+        // Not over a Section View: its arrow is the one drawn then.
+        if case .pickingBlendEdges = mode, toolContext == nil, sectionState == nil, let arrow = pullArrowState {
+            return ExtrudeArrowLabel(
+                world: SIMD3(Double(arrow.origin.x), Double(arrow.origin.y), Double(arrow.origin.z)),
+                text: AppSettings.shared.unit.compactLengthString(fromMM: blendValue),
                 isDiameter: false, symmetric: false, hasExtent: false)
         }
         guard mode != .pickingRevolveAxis,

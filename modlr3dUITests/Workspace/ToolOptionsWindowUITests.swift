@@ -3,7 +3,7 @@
 //  modlr3dUITests
 //
 //  The tool settings open in the same floating window from each place their
-//  button can be (Settings ▸ Modify Tool Settings Location): whole on screen,
+//  button can be (Settings ▸ Tool Settings Location): whole on screen,
 //  clear of the button, and closed by its x or by the button.
 //
 
@@ -63,9 +63,15 @@ final class ToolOptionsWindowUITests: XCTestCase {
 
         close.tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 3))
-        button.tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 3))
-        button.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 3), "the button closes it too")
+        // Again, near either side: the window took taps beside it, and the
+        // canvas under an arrow's button took some and closed the tool.
+        for x in [0.5, 0.8, 0.2] {
+            let spot = button.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
+            spot.tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 3))
+            spot.tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 3), "the button closes it too, at \(x)")
+            XCTAssertTrue(button.exists, "and the tool stays")
+        }
     }
 }

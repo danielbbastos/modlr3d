@@ -29,8 +29,6 @@ struct RingHandleOverlay: View {
     /// Whether this ring's pill is the one the options button asks about.
     let ownsValuePill: Bool
     let commit: (String) -> Void
-    /// This ring said its pill is up.
-    @State private var reported = false
 
     private static let pillFloat: CGFloat = 46
 
@@ -80,7 +78,7 @@ struct RingHandleOverlay: View {
                     if !editing { arrow(d) }
                     if let label {
                         let anchor = pillAnchor(d)
-                        pill(label, color: color)
+                        pill(label, tone: RevolveGizmoOverlay.pillTone(for: .angle, in: d.state))
                             .position(editing ? Self.fieldPosition(anchor, in: geo.size) : anchor)
                     }
                 }
@@ -89,19 +87,7 @@ struct RingHandleOverlay: View {
         // Full-screen: `worldToScreenPoint` is in the Metal view's space.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
-        .onChange(of: pillDrawn, initial: true) { _, isDrawn in
-            guard Self.reportsPill(isDrawn: isDrawn, owns: ownsValuePill, reported: reported,
-                                   toolOpen: viewModel.toolOutline != nil) else { return }
-            reported = isDrawn
-            if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
-        }
-    }
-
-    /// Whether this ring says if a value pill is up. Once it no longer owns
-    /// the pill it only takes back what it said, and not while another tool
-    /// is open: the flag is that tool's by then, in the same update.
-    static func reportsPill(isDrawn: Bool, owns: Bool, reported: Bool, toolOpen: Bool) -> Bool {
-        owns || (reported && !isDrawn && !toolOpen)
+        .reportsOptionsPlace(viewModel, drawn: pillDrawn, owns: ownsValuePill)
     }
 
     /// Where the pill goes as a field: clear of the keyboard, and far enough
@@ -167,7 +153,7 @@ struct RingHandleOverlay: View {
     }
 
     @ViewBuilder
-    private func pill(_ text: String, color: Color) -> some View {
+    private func pill(_ text: String, tone: GizmoPillTone) -> some View {
         if isEditing {
             ArrowValueField(
                 placeholder: "°", identifier: identifier + "ArrowField",
@@ -177,14 +163,7 @@ struct RingHandleOverlay: View {
             Button {
                 isEditing = true
             } label: {
-                Text(text)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(color, lineWidth: 1.5))
-                    .foregroundStyle(color)
+                GizmoPillLabel(text: text, tone: tone)
             }
             .buttonStyle(.plain)
             .disabled(isDisabled)

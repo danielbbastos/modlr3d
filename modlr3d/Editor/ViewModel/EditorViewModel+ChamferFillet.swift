@@ -200,10 +200,19 @@ extension EditorViewModel {
         finishToolCancel()
     }
 
+    /// The size typed in the pill beside the arrow: set it and apply, as the
+    /// options window's field does. Nothing for text that is no size.
+    func commitBlendArrowEdit(_ text: String) {
+        guard !isComputingBlendCommit, let typed = ExpressionEvaluator.evaluate(text), typed > 0 else { return }
+        blendValue = AppSettings.shared.unit.mm(fromDisplay: typed)
+        applyBodyTool()
+    }
+
     /// Internal reset (delete / undo / arming another tool): clears the blend
     /// state WITHOUT touching `selection` — deleteSelection deletes whatever is
     /// in `selection`, so mutating it here would change what gets deleted.
     func resetBlendState() {
+        if case .pickingBlendEdges = mode { editingExtrudeArrow = false }
         // A background preview still running belongs to the pick that is
         // closing; and the commit's history work must not overlap it.
         blendDragCapGeneration &+= 1

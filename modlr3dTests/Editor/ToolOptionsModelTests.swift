@@ -290,20 +290,33 @@ final class BodyToolModelTests: XCTestCase {
         XCTAssertTrue(BodyTool.chamfer.usesToolPill)
     }
 
-    func testShellAndOffsetPlaneCarryAValuePill() {
+    func testToolsWithAnArrowCarryAValuePill() {
         XCTAssertTrue(BodyTool.shell.hasValuePill)
         XCTAssertTrue(BodyTool.plane.hasValuePill, "Offset Plane's distance rides its arrow")
         XCTAssertTrue(BodyTool.pattern.hasValuePill, "Pattern's badges ride its arrow")
-        for tool: BodyTool in [.chamfer, .fillet, .axis, .scale, .rotate, .primitive] {
+        for tool: BodyTool in [.chamfer, .fillet, .scale, .move, .primitive] {
+            XCTAssertTrue(tool.hasValuePill, "\(tool)")
+            XCTAssertEqual(tool.optionsLocation(.valuePill, pillOnScreen: true, railRowLit: true), .valuePill, "\(tool)")
+            XCTAssertEqual(tool.optionsLocation(.valuePill, pillOnScreen: false, railRowLit: true), .topPill, "\(tool)")
+        }
+        // Picks only, or a drag anywhere: no arrow to sit by.
+        for tool: BodyTool in [.axis, .rotate, .mirror, .union, .subtract, .intersect] {
             XCTAssertFalse(tool.hasValuePill, "\(tool)")
+            XCTAssertEqual(tool.optionsLocation(.valuePill, pillOnScreen: true, railRowLit: true), .topPill, "\(tool)")
         }
         // Only while the pill is drawn.
-        XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
-        XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
-        XCTAssertEqual(BodyTool.pattern.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
-        XCTAssertEqual(BodyTool.pattern.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
-        XCTAssertEqual(BodyTool.pattern.optionsLocation(.topPill, pillOnScreen: true), .topPill)
-        XCTAssertEqual(BodyTool.pattern.optionsLocation(.railLabel, pillOnScreen: true), .topPill)
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: true, railRowLit: true), .valuePill)
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: false, railRowLit: true), .topPill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.valuePill, pillOnScreen: true, railRowLit: true), .valuePill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.valuePill, pillOnScreen: false, railRowLit: true), .topPill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.topPill, pillOnScreen: true, railRowLit: true), .topPill)
+        XCTAssertEqual(BodyTool.pattern.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: true), .railLabel)
+    }
+
+    func testLoftHasOneOptionsButton() {
+        XCTAssertEqual(LoftGizmoOverlay.optionsSide([.start, .end]), .end)
+        XCTAssertEqual(LoftGizmoOverlay.optionsSide([.start]), .start)
+        XCTAssertNil(LoftGizmoOverlay.optionsSide([]), "both ends G0: no arrow")
     }
 
     func testOptions() {
@@ -316,16 +329,21 @@ final class BodyToolModelTests: XCTestCase {
 
     func testOptionsLocationFallsBackToTheTopPill() {
         // Shell: beside the arrow's value pill, while that is drawn.
-        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
-        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
-        XCTAssertEqual(BodyTool.shell.optionsLocation(.topPill, pillOnScreen: true), .topPill)
-        XCTAssertEqual(BodyTool.shell.optionsLocation(.railLabel, pillOnScreen: true), .railLabel)
-        // The other body tools have no value pill.
-        XCTAssertEqual(BodyTool.fillet.optionsLocation(.valuePill, pillOnScreen: true), .topPill)
-        // The rail label only where a rail row is lit (Modify group).
-        XCTAssertEqual(BodyTool.chamfer.optionsLocation(.railLabel, pillOnScreen: false), .railLabel)
-        XCTAssertEqual(BodyTool.scale.optionsLocation(.railLabel, pillOnScreen: false), .topPill)
-        XCTAssertEqual(BodyTool.plane.optionsLocation(.topPill, pillOnScreen: false), .topPill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill, pillOnScreen: true, railRowLit: true), .valuePill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill, pillOnScreen: false, railRowLit: true), .topPill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.topPill, pillOnScreen: true, railRowLit: true), .topPill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: true), .railLabel)
+        // The rail label only where the tool's row is lit.
+        XCTAssertEqual(BodyTool.chamfer.optionsLocation(.railLabel, pillOnScreen: false, railRowLit: true), .railLabel)
+        for tool: BodyTool in [.scale, .rotate, .mirror, .plane, .axis, .pattern, .union] {
+            XCTAssertEqual(tool.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: true), .railLabel, "\(tool)")
+            XCTAssertEqual(tool.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: false), .topPill, "\(tool)")
+        }
+        // Move/Rotate is lit for these, not a row of their own.
+        for tool: BodyTool in [.primitive, .move] {
+            XCTAssertEqual(tool.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: true), .topPill, "\(tool)")
+        }
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.topPill, pillOnScreen: false, railRowLit: true), .topPill)
     }
 
     func testBlendStatus() {
