@@ -6113,6 +6113,7 @@ static bool M3DShellHasLip(const TopoDS_Shape &input,
     if (openPlanes.empty() || offsetFaces.IsEmpty()) return false;
     BRepClass3d_SolidClassifier classifier(input);
     for (TopTools_ListIteratorOfListOfShape it(offsetFaces); it.More(); it.Next()) {
+        if (M3DIsThreadCancelled()) return false;
         const TopoDS_Face face = TopoDS::Face(it.Value());
         Bnd_Box box;
         BRepBndLib::AddOptimal(face, box, Standard_True, Standard_False);
@@ -6530,7 +6531,13 @@ static bool M3DShellBuildRound(const TopoDS_Shape &input,
         const std::vector<M3DOpenPlane> openPlanes = M3DCollectOpenPlanes(openFaces);
         const TopoDS_Shape &offsetInput = (made == &mkSplit) ? split : input;
         const TopTools_ListOfShape offsetFaces = M3DCollectOffsetFaces(built, offsetInput, openPlanes);
-        if (M3DShellHasLip(input, offsetFaces, openPlanes)) {
+        const bool hasLip = M3DShellHasLip(input, offsetFaces, openPlanes);
+        if (M3DIsThreadCancelled()) {
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
+                         @"the operation exceeded the kernel deadline");
+            return false;
+        }
+        if (hasLip) {
             TopTools_ListOfShape offsetOpenFaces;
             if (made == &mkSplit) {
                 for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
@@ -6598,7 +6605,13 @@ static bool M3DShellBuildSharp(const TopoDS_Shape &input,
     if (!outward && !openFaces.IsEmpty()) {
         const std::vector<M3DOpenPlane> openPlanes = M3DCollectOpenPlanes(openFaces);
         const TopTools_ListOfShape offsetFaces = M3DCollectOffsetFaces(built, input, openPlanes);
-        if (M3DShellHasLip(input, offsetFaces, openPlanes)) {
+        const bool hasLip = M3DShellHasLip(input, offsetFaces, openPlanes);
+        if (M3DIsThreadCancelled()) {
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
+                         @"the operation exceeded the kernel deadline");
+            return false;
+        }
+        if (hasLip) {
             return M3DShellTrimLip(input, input, openFaces, offsetFaces,
                                    openPlanes, mk, Handle(BRepTools_History)(),
                                    wantHistory, status, built, histEdges);
