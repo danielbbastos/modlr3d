@@ -1245,4 +1245,140 @@ final class HistoryBodyStepEditTests: XCTestCase {
         XCTAssertTrue(EditorViewModel.samePlane(plane, tile.plane))
         XCTAssertEqual(vm.mode, .editingMirrorStep(f.mirror))
     }
+
+    // MARK: - Translate
+
+    private func translatedStep(copy: Bool = false) throws -> (vm: EditorViewModel, body: BodyID, ref: BodyRef, step: FeatureID, start: SIMD3<Double>) {
+        let vm = try makeViewModel()
+        let b = box(0)
+        record(vm, [b.node])
+        let start = try XCTUnwrap(centre(vm, b.body))
+        let step = FeatureNode(
+            name: copy ? "Translate Copy" : "Translate",
+            kind: .translate(design: TranslateDesign(
+                bodies: [b.ref], start: .zero, end: SIMD3(10, 0, 0), copy: copy)),
+            outputBodyIDs: [BodyID()])
+        record(vm, [step])
+        return (vm, b.body, b.ref, step.id, start)
+    }
+
+    func testATranslateRowOpensWithRecordedValuesAndPreviewsFromBefore() throws {
+        let f = try translatedStep(copy: false)
+        let vm = f.vm
+        vm.selectHistoryRow(f.step)
+        XCTAssertEqual(vm.mode, .translating)
+        XCTAssertTrue(vm.showToolOptions)
+        XCTAssertTrue(vm.selection.isEmpty)
+        XCTAssertEqual(vm.translateTool?.bodies, [f.body])
+        XCTAssertEqual(vm.translateTool?.start, .zero)
+        XCTAssertEqual(vm.translateTool?.end, SIMD3(10, 0, 0))
+        XCTAssertEqual(vm.translateTool?.copy, false)
+        XCTAssertNil(vm.translateTool?.active)
+        XCTAssertEqual(vm.bodyStepEdit?.edit.featureID, f.step)
+        assertClose(vm.translateBody(f.body)?.transform.translation, .zero, "previews from before the step")
+    }
+
+    func testTranslateUnchangedApplyWritesNothing() throws {
+        let f = try translatedStep(copy: false)
+        let vm = f.vm
+        let before = encoded(vm, f.step)
+        let undo = undos(vm)
+        vm.selectHistoryRow(f.step)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertNotEqual(vm.mode, .translating)
+        XCTAssertEqual(encoded(vm, f.step), before)
+        XCTAssertEqual(undos(vm), undo)
+    }
+
+    func testTranslateMoveToCopyAndBack() throws {
+        let f = try translatedStep(copy: false)
+        let vm = f.vm
+        let undo = undos(vm)
+
+        // Move -> Copy
+        vm.selectHistoryRow(f.step)
+        vm.setTranslateCopy(true)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(undos(vm), undo + 1)
+        guard case let .translate(copyDesign)? = kind(vm, f.step) else { return XCTFail("translate step") }
+        XCTAssertTrue(copyDesign.copy)
+        let outputs = try XCTUnwrap(vm.session.document.features.node(f.step)?.outputBodyIDs)
+        XCTAssertEqual(outputs.count, 1)
+        let copyID = outputs[0]
+        assertClose(centre(vm, copyID), f.start + SIMD3(10, 0, 0))
+        assertClose(centre(vm, f.body), f.start)
+
+        // Copy -> Move
+        vm.selectHistoryRow(f.step)
+        vm.setTranslateCopy(false)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(undos(vm), undo + 2)
+        XCTAssertNil(vm.session.document.body(with: copyID))
+        assertClose(centre(vm, f.body), f.start + SIMD3(10, 0, 0))
+    }
+
+    func testTranslateCopyIDsSurviveAddingAndRemovingABody() throws {
+        let vm = try makeViewModel()
+        let b1 = box(0), b2 = box(20), b3 = box(40)
+        record(vm, [b1.node, b2.node, b3.node])
+        let o1 = BodyID(), o2 = BodyID()
+        let step = FeatureNode(
+            name: "Translate Copy",
+            kind: .translate(design: TranslateDesign(
+                bodies: [b1.ref, b2.ref], start: .zero, end: SIMD3(0, 10, 0), copy: true)),
+            outputBodyIDs: [o1, o2])
+        record(vm, [step])
+
+        vm.selectHistoryRow(step.id)
+        vm.removeTranslateBody(b1.body)
+        vm.translateTool?.toggleBody(b3.body)
+        vm.applyBodyTool()
+        settle(vm)
+
+        let updatedOutputs = try XCTUnwrap(vm.session.document.features.node(step.id)?.outputBodyIDs)
+        XCTAssertEqual(updatedOutputs.count, 2)
+        XCTAssertEqual(updatedOutputs[0], o2, "surviving body keeps its output ID by body, not position")
+        XCTAssertNotEqual(updatedOutputs[1], o1)
+        XCTAssertNotEqual(updatedOutputs[1], o2)
+    }
+
+    func testTranslateRefusesBodiesMadeLaterInHistory() throws {
+        let vm = try makeViewModel()
+        let b1 = box(0)
+        record(vm, [b1.node])
+        let step = FeatureNode(
+            name: "Translate",
+            kind: .translate(design: TranslateDesign(
+                bodies: [b1.ref], start: .zero, end: SIMD3(10, 0, 0), copy: false)),
+            outputBodyIDs: [BodyID()])
+        record(vm, [step])
+        let b2 = box(20)
+        record(vm, [b2.node])
+
+        vm.selectHistoryRow(step.id)
+        let refusal = vm.translateEditRefusal(b2.body)
+        XCTAssertNotNil(refusal)
+        XCTAssertEqual(refusal?.contains("Translate"), true)
+    }
+
+    func testTranslateCancelLeavesTheStepUnchanged() throws {
+        let f = try translatedStep(copy: false)
+        let vm = f.vm
+        let before = encoded(vm, f.step)
+        let undo = undos(vm)
+
+        vm.selectHistoryRow(f.step)
+        vm.translateTool?.end = SIMD3(42, 0, 0)
+        vm.setTranslateCopy(true)
+        vm.cancelBodyTool()
+        settle(vm)
+
+        XCTAssertNil(vm.bodyStepEdit)
+        XCTAssertNil(vm.translateTool)
+        XCTAssertEqual(encoded(vm, f.step), before)
+        XCTAssertEqual(undos(vm), undo)
+    }
 }

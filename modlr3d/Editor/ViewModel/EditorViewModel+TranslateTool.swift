@@ -42,6 +42,10 @@ extension EditorViewModel {
     }
 
     func cancelTranslate() {
+        if let step = bodyStepEdit, case .translate = step.kind {
+            cancelBodyStepEdit()
+            return
+        }
         let restorePlaneID = translateTool?.planeID
         translateTool = nil
         translateRevealedFace = nil
@@ -51,6 +55,13 @@ extension EditorViewModel {
             mode = .idle
             if let restorePlaneID { selectedPlaneID = restorePlaneID }
         }
+    }
+
+    func translateBody(_ id: BodyID) -> Body? {
+        if let step = bodyStepEdit, case .translate = step.kind {
+            return step.edit.before.bodies[id]
+        }
+        return sceneBodies.first(where: { $0.id == id })
     }
 
     // MARK: - Options & pruning
@@ -90,7 +101,7 @@ extension EditorViewModel {
 
     func translateToolBodyNames(_ ids: [BodyID]) -> [String] {
         ids.map { id in
-            sceneBodies.first(where: { $0.id == id })?.name ?? L("Body")
+            translateBody(id)?.name ?? L("Body")
         }
     }
 
@@ -102,7 +113,13 @@ extension EditorViewModel {
             }
             return
         }
-        let pruned = state.pruned(keeping: live)
+        let before: [BodyID: Body]
+        if let step = bodyStepEdit, case .translate = step.kind {
+            before = step.edit.before.bodies
+        } else {
+            before = [:]
+        }
+        let pruned = state.pruned(keeping: live.union(before.keys))
         if pruned.bodies.isEmpty {
             cancelTranslate()
             return
@@ -175,15 +192,15 @@ extension EditorViewModel {
         return points
     }
 
-    private func warmTranslateDots(for ids: [BodyID]) {
+    func warmTranslateDots(for ids: [BodyID]) {
         for id in ids {
-            guard let body = sceneBodies.first(where: { $0.id == id }) else { continue }
+            guard let body = translateBody(id) else { continue }
             _ = translateDots(for: body)
         }
     }
 
     func isTranslateHostCurrent(_ host: ConstructionPointHost) -> Bool {
-        guard let body = sceneBodies.first(where: { $0.id == host.bodyID }) else { return false }
+        guard let body = translateBody(host.bodyID) else { return false }
         return !body.isHidden && body.meshRevision == host.meshRevision
     }
 
@@ -191,7 +208,7 @@ extension EditorViewModel {
         guard let state = translateTool else { return [] }
         var hints: [SIMD3<Double>] = []
         for id in state.bodies {
-            guard let body = sceneBodies.first(where: { $0.id == id && !$0.isHidden }) else { continue }
+            guard let body = translateBody(id), !body.isHidden else { continue }
             hints.append(contentsOf: translateDots(for: body))
         }
         if let revealed = translateRevealedFace, isTranslateHostCurrent(revealed) {
@@ -209,9 +226,8 @@ extension EditorViewModel {
         var picks = ViewportScene()
         picks.bodies = scene.bodies.filter { !own.contains($0.id) && $0.isPickable && !$0.isTranslucent }
         for id in state.bodies {
-            guard let body = sceneBodies.first(where: {
-                $0.id == id && !$0.isHidden && (isolatedBodyIDs?.contains($0.id) ?? true)
-            }) else { continue }
+            guard let body = translateBody(id),
+                  !body.isHidden && (isolatedBodyIDs?.contains(body.id) ?? true) else { continue }
             picks.bodies.append(BodyDrawable(
                 id: body.id,
                 renderMesh: body.render,
@@ -222,6 +238,16 @@ extension EditorViewModel {
             ))
         }
         return picks
+    }
+
+    func translateEditRefusal(_ id: BodyID) -> String? {
+        guard let step = bodyStepEdit, case .translate = step.kind else { return nil }
+        let featureID = step.edit.featureID
+        if booleanProducer(of: id, before: featureID) != nil { return nil }
+        if featureNode(owning: id) != nil {
+            return L("Pick a body created before this Translate in the history.")
+        }
+        return L("Only a body created by a feature can be in this Translate — this one is an import or copy.")
     }
 
     private func translateGroundGridPoint(to ray: Ray) -> SIMD3<Double>? {
@@ -261,7 +287,7 @@ extension EditorViewModel {
     private func translateCandidateDots(for state: TranslateToolState) -> [SIMD3<Double>] {
         var dots: [SIMD3<Double>] = []
         for id in state.bodies {
-            guard let body = sceneBodies.first(where: { $0.id == id && !$0.isHidden }) else { continue }
+            guard let body = translateBody(id), !body.isHidden else { continue }
             dots.append(contentsOf: translateDots(for: body))
         }
         if let revealed = translateRevealedFace, isTranslateHostCurrent(revealed) {
@@ -297,6 +323,10 @@ extension EditorViewModel {
         if state.active == .bodies {
             if let bodyHit {
                 let wasPresent = state.bodies.contains(bodyHit.bodyID)
+                if !wasPresent, let refusal = translateEditRefusal(bodyHit.bodyID) {
+                    errorMessage = refusal
+                    return
+                }
                 state.toggleBody(bodyHit.bodyID)
                 if !wasPresent {
                     warmTranslateDots(for: [bodyHit.bodyID])
@@ -321,7 +351,7 @@ extension EditorViewModel {
         }
 
         if let bodyHit {
-            if let body = sceneBodies.first(where: { $0.id == bodyHit.bodyID }) {
+            if let body = translateBody(bodyHit.bodyID) {
                 translateRevealedFace = constructionHost(body: body, triangle: bodyHit.triangleIndex)
             }
             return
@@ -353,6 +383,10 @@ extension EditorViewModel {
         if let bodyHit = HitTester.pickBody(ray: ray, in: pickScene) {
             if state.planeID == nil {
                 let wasPresent = state.bodies.contains(bodyHit.bodyID)
+                if !wasPresent, let refusal = translateEditRefusal(bodyHit.bodyID) {
+                    errorMessage = refusal
+                    return
+                }
                 state.toggleBody(bodyHit.bodyID)
                 if !wasPresent {
                     warmTranslateDots(for: [bodyHit.bodyID])
@@ -380,7 +414,7 @@ extension EditorViewModel {
         guard let state = translateTool else { return }
         if let revealed = translateRevealedFace,
            isTranslateHostCurrent(revealed),
-           let body = sceneBodies.first(where: { $0.id == revealed.bodyID }) {
+           let body = translateBody(revealed.bodyID) {
             appendFaceHintFill(body: body, triangles: revealed.triangles, into: &scene)
         }
         guard state.hasPreview, let delta = state.delta else { return }
@@ -401,7 +435,7 @@ extension EditorViewModel {
                 scene.bodies[index].isTranslucent = true
                 scene.bodies[index].isGhost = true
             }
-            guard let body = sceneBodies.first(where: { $0.id == id }) else { continue }
+            guard let body = translateBody(id) else { continue }
             var placed = body.transform
             placed.translation += delta
             var drawable = BodyDrawable(
@@ -421,6 +455,10 @@ extension EditorViewModel {
     // MARK: - Commit
 
     func applyTranslateTool() {
+        if let step = bodyStepEdit, case .translate = step.kind {
+            commitTranslateStepEdit()
+            return
+        }
         guard let state = translateTool,
               state.canApply,
               let start = state.start,

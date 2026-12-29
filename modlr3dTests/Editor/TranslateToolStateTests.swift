@@ -273,4 +273,121 @@ final class TranslateToolStateTests: XCTestCase {
                        .init(text: "1 body", isFailure: false))
         XCTAssertEqual(TranslateToolText.instruction(state: ready), "Tap a point to change it, or Apply")
     }
+
+    func testReconciledOutputBodyIDs() {
+        let b1 = BodyID()
+        let b2 = BodyID()
+        let b3 = BodyID()
+        let o1 = BodyID()
+        let o2 = BodyID()
+        let fresh1 = BodyID()
+        let fresh2 = BodyID()
+        let fresh3 = BodyID()
+
+        func minted(_ ids: [BodyID]) -> () -> BodyID {
+            var queue = ids
+            return { queue.removeFirst() }
+        }
+
+        // Move unchanged: keeps recorded output ID; empty recorded outputs mints one fresh ID.
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1, b2],
+                recordedOutputs: [o1],
+                recordedCopy: false,
+                newBodies: [b1, b2],
+                newCopy: false,
+                mint: minted([fresh1])
+            ),
+            [o1]
+        )
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1],
+                recordedOutputs: [],
+                recordedCopy: false,
+                newBodies: [b1],
+                newCopy: false,
+                mint: minted([fresh1])
+            ),
+            [fresh1]
+        )
+
+        // Copy unchanged: keeps recorded output IDs.
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1, b2],
+                recordedOutputs: [o1, o2],
+                recordedCopy: true,
+                newBodies: [b1, b2],
+                newCopy: true,
+                mint: minted([fresh1])
+            ),
+            [o1, o2]
+        )
+
+        // Move -> Copy: mints one fresh ID per body in newBodies.
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1, b2],
+                recordedOutputs: [o1],
+                recordedCopy: false,
+                newBodies: [b1, b2, b3],
+                newCopy: true,
+                mint: minted([fresh1, fresh2, fresh3])
+            ),
+            [fresh1, fresh2, fresh3]
+        )
+
+        // Copy -> Move: mints one fresh unused ID, different from old copy IDs.
+        let copyToMove = TranslateToolState.reconciledOutputBodyIDs(
+            recordedBodies: [b1, b2],
+            recordedOutputs: [o1, o2],
+            recordedCopy: true,
+            newBodies: [b1, b2],
+            newCopy: false,
+            mint: minted([fresh1])
+        )
+        XCTAssertEqual(copyToMove, [fresh1])
+        XCTAssertFalse([o1, o2].contains(copyToMove[0]))
+
+        // Copy with body added: surviving body keeps its copy ID; added body gets a fresh ID.
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1],
+                recordedOutputs: [o1],
+                recordedCopy: true,
+                newBodies: [b1, b2],
+                newCopy: true,
+                mint: minted([fresh1])
+            ),
+            [o1, fresh1]
+        )
+
+        // Copy with body removed: surviving body keeps its copy ID.
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1, b2],
+                recordedOutputs: [o1, o2],
+                recordedCopy: true,
+                newBodies: [b2],
+                newCopy: true,
+                mint: minted([fresh1])
+            ),
+            [o2]
+        )
+
+        // Copy with bodies reordered: surviving IDs follow body, not position.
+        XCTAssertEqual(
+            TranslateToolState.reconciledOutputBodyIDs(
+                recordedBodies: [b1, b2],
+                recordedOutputs: [o1, o2],
+                recordedCopy: true,
+                newBodies: [b2, b1],
+                newCopy: true,
+                mint: minted([fresh1])
+            ),
+            [o2, o1]
+        )
+    }
 }
