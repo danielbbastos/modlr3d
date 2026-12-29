@@ -260,6 +260,32 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertLessThan(try bodyVolume(vm, body.id), before)
     }
 
+    /// Left on, the next edge's arrow would open already being edited.
+    func testTheArrowFieldGoesWithTheLastEdge() throws {
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body)
+        vm.beginExtrudeArrowEdit()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 14.9), direction: SIMD3(0, -1, 0))))
+        XCTAssertTrue(vm.blendSelectedEdges.isEmpty, "the same edge again takes it out")
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        vm.cancelBlend()
+    }
+
+    func testZeroInTheArrowPillRemovesAReopenedBlendOnly() throws {
+        let (vm, _) = try editor(featureOwned: true)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        try pickTopFrontEdge(vm, body: body)
+        vm.blendValue = 2
+        vm.commitExtrudeArrowEdit("0")
+        XCTAssertEqual(vm.blendValue, 2, "a new blend has no zero size")
+        vm.commitBlend()
+        let fillet = try XCTUnwrap(vm.session.document.features.nodes.last).id
+        XCTAssertTrue(vm.beginBlendEdit(fillet))
+        vm.commitExtrudeArrowEdit("0")
+        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+        XCTAssertNil(vm.session.document.features.node(fillet))
+    }
+
     /// The tap on empty space that applies a sized blend may land just off the
     /// body beside the edge being rounded: it still applies, and does not take
     /// the edge out of the pick.

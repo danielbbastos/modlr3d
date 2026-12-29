@@ -46,8 +46,10 @@ struct GizmoOptionsOverlay: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Still theirs while a drag hides the pills: the button would
-            // otherwise jump to the top pill and back.
-            .reportsOptionsPlace(viewModel, drawn: centre != nil && !viewModel.gizmoRepositionArmed,
+            // otherwise jump to the top pill and back. Not while a value is
+            // typed, which can take a while.
+            .reportsOptionsPlace(viewModel, drawn: centre != nil && !viewModel.gizmoRepositionArmed
+                                     && viewModel.axisEntryPart == nil && viewModel.angleEntryPart == nil,
                                  owns: ownsOptions)
         }
         // `worldToScreenPoint` is in full-screen (MTKView) coordinates.

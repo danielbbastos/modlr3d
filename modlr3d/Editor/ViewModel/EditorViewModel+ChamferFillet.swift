@@ -201,9 +201,11 @@ extension EditorViewModel {
     }
 
     /// The size typed in the pill beside the arrow: set it and apply, as the
-    /// options window's field does. Nothing for text that is no size.
+    /// options window's field does. Nothing for text that is no size; zero is
+    /// one only for a reopened blend, which it removes.
     func commitBlendArrowEdit(_ text: String) {
-        guard !isComputingBlendCommit, let typed = ExpressionEvaluator.evaluate(text), typed > 0 else { return }
+        guard !isComputingBlendCommit, let typed = ExpressionEvaluator.evaluate(text),
+              typed > 0 || (typed == 0 && blendEditingFeature != nil) else { return }
         blendValue = AppSettings.shared.unit.mm(fromDisplay: typed)
         applyBodyTool()
     }

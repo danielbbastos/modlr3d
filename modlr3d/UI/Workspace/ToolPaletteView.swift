@@ -416,7 +416,7 @@ struct ToolPaletteView: View {
             // it is put back before another one starts.
             if viewModel.selectionRailHold != nil { item.enabled = true }
             if item.active {
-                item.run = { viewModel.cancelActiveTransformToolWithoutDeselecting() }
+                item.run = { viewModel.putAwaySelectionTool(kind) }
             } else if item.menu == nil {
                 let begin = item.run
                 item.run = { viewModel.startSelectionTool(kind, begin: begin) }

@@ -480,6 +480,14 @@ final class SelectionToolModelTests: XCTestCase {
         XCTAssertFalse(vm.showsSelectionToolRail)
     }
 
+    func testTheLitRowPutsAWaitingCreateToolAway() throws {
+        let vm = try makeViewModel()
+        vm.beginCreate(.revolve)
+        XCTAssertEqual(vm.pendingCreateTool, .revolve)
+        vm.putAwaySelectionTool(.revolve)
+        XCTAssertNil(vm.pendingCreateTool)
+    }
+
     func testPlaneToolsKeepThePlaneMenu() throws {
         let vm = try makeViewModel()
         let plane = ConstructionPlane(plane: .ground, size: 40)

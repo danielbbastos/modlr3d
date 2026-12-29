@@ -567,6 +567,15 @@ extension EditorViewModel {
         selectionRailHold = armedSelectionTool != nil ? hold : nil
     }
 
+    /// A tap on the lit rail tool: put it away and keep the selection.
+    /// Extrude, Revolve, Sweep and Loft are lit while waiting for a shape.
+    func putAwaySelectionTool(_ kind: SelectionToolKind) {
+        switch kind {
+        case .extrude, .revolve, .sweep, .loft: cancelCreate()
+        default: cancelActiveTransformToolWithoutDeselecting()
+        }
+    }
+
     /// The selected construction plane, also while a transform tool has it.
     private var heldPlaneID: ConstructionPlaneID? {
         selectedPlane?.id ?? translatePlaneID ?? rotateAxisState?.planeBaseline?.id

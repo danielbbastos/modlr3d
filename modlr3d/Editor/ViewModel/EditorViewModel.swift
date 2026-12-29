@@ -2425,7 +2425,15 @@ final class EditorViewModel {
     /// single-body v1). Cleared when the pick starts fresh on a new body.
     var blendBodyID: BodyID?
     /// Convex edges (body-LOCAL space) the user has toggled for the blend.
-    var blendSelectedEdges: [SelectableEdge] = []
+    var blendSelectedEdges: [SelectableEdge] = [] {
+        didSet {
+            // The arrow goes with the last edge, and its text field too (as
+            // for Shell's faces below).
+            if blendSelectedEdges.isEmpty, editingExtrudeArrow, case .pickingBlendEdges = mode {
+                editingExtrudeArrow = false
+            }
+        }
+    }
     var blendSelectionBRepID: ObjectIdentifier?
     /// The picked edges as a person counts them: a hole rim is one edge,
     /// however many segments its mesh splits it into.
