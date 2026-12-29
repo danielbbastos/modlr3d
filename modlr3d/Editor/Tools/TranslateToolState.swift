@@ -154,6 +154,30 @@ nonisolated struct TranslateToolState: Equatable, Sendable {
         }
         return BodySplit(parametric: parametric, direct: direct)
     }
+
+    static func reconciledOutputBodyIDs(
+        recordedBodies: [BodyID],
+        recordedOutputs: [BodyID],
+        recordedCopy: Bool,
+        newBodies: [BodyID],
+        newCopy: Bool,
+        mint: () -> BodyID = { BodyID() }
+    ) -> [BodyID] {
+        if !newCopy {
+            if recordedCopy {
+                return [mint()]
+            }
+            return recordedOutputs.isEmpty ? [mint()] : recordedOutputs
+        }
+        if recordedCopy {
+            var byBody: [BodyID: BodyID] = [:]
+            for (bodyID, outputID) in zip(recordedBodies, recordedOutputs) {
+                byBody[bodyID] = outputID
+            }
+            return newBodies.map { byBody[$0] ?? mint() }
+        }
+        return newBodies.map { _ in mint() }
+    }
 }
 
 nonisolated enum TranslateToolText {

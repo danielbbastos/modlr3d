@@ -169,6 +169,7 @@ struct BodyStepEdit {
         case move(MoveStepPlacement)
         case mirror(MirrorStepState)
         case pattern(PatternStepState)
+        case translate
     }
 
     /// Its boolean is a placeholder: these steps record none.
@@ -187,6 +188,7 @@ struct BodyStepEdit {
         case .move: .editingMoveStep(edit.featureID)
         case .mirror: .editingMirrorStep(edit.featureID)
         case .pattern: .patterning
+        case .translate: .translating
         }
     }
 }
@@ -246,6 +248,11 @@ extension EditorViewModel {
             gizmoHighlight = nil
         case .mirror:
             break
+        case .translate:
+            translateTool = nil
+            translateRevealedFace = nil
+            translatePreviewIDs.removeAll()
+            translateBodyDotsCache.removeAll()
         }
     }
 
@@ -342,6 +349,39 @@ extension EditorViewModel {
         // A circular step opens in Pattern – Circular's 3-ring pivot tool.
         return beginCircularPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec,
                                             result: PatternBuild.normalised(result), before: before)
+    }
+
+    /// Open the Translate tool on a translate step: its bodies, start/end
+    /// points, and copy flag as recorded, with the options window up.
+    @discardableResult
+    func beginTranslateStepEdit(_ id: FeatureID) -> Bool {
+        guard case let .translate(design)? = session.document.features.node(id)?.kind else { return false }
+        if bodyStepEdit?.edit.featureID == id { return true }
+        guard let before = stepEditBefore(id) else { return false }
+        let bodyIDs = design.bodies.map(\.bodyID)
+        let sources = bodyIDs.compactMap { before.bodies[$0] }
+        guard sources.count == bodyIDs.count,
+              let firstRef = design.bodies.first,
+              let firstSource = sources.first else { return false }
+        closeForStepEdit()
+        bodyStepEdit = BodyStepEdit(
+            edit: bodyHistoryStepEdit(id, before: before, operands: bodyIDs),
+            body: firstRef,
+            source: firstSource,
+            kind: .translate
+        )
+        var state = TranslateToolState(
+            bodies: bodyIDs,
+            start: design.start,
+            end: design.end,
+            copy: design.copy
+        )
+        state.active = nil
+        translateTool = state
+        warmTranslateDots(for: bodyIDs)
+        mode = .translating
+        showToolOptions = true
+        return true
     }
 
     enum PatternAxisMatch: Equatable {
@@ -619,6 +659,43 @@ extension EditorViewModel {
         }
     }
 
+    // MARK: Translate
+
+    /// Apply on an open Translate step: write the updated design and
+    /// reconciled output body IDs as one undoable edit.
+    func commitTranslateStepEdit() {
+        guard let step = bodyStepEdit, case .translate = step.kind,
+              let state = translateTool, state.canApply,
+              let start = state.start, let end = state.end,
+              let node = session.document.features.node(step.edit.featureID),
+              case let .translate(recordedDesign) = node.kind else { return }
+        let refs: [BodyRef] = state.bodies.compactMap { id in
+            if let existing = recordedDesign.bodies.first(where: { $0.bodyID == id }) {
+                return existing
+            }
+            return booleanProducer(of: id, before: step.edit.featureID).map {
+                BodyRef(producer: $0, bodyID: id)
+            }
+        }
+        guard refs.count == state.bodies.count else { return }
+        let after = FeatureKind.translate(
+            design: TranslateDesign(bodies: refs, start: start, end: end, copy: state.copy)
+        )
+        let outputs = TranslateToolState.reconciledOutputBodyIDs(
+            recordedBodies: recordedDesign.bodies.map(\.bodyID),
+            recordedOutputs: node.outputBodyIDs,
+            recordedCopy: recordedDesign.copy,
+            newBodies: state.bodies,
+            newCopy: state.copy
+        )
+        cancelBodyStepEdit()
+        guard !Self.sameKind(after, node.kind) else { return }
+        prepareForHistoryChange()
+        session.editFeature(step.edit.featureID, to: after, outputs: outputs) { [weak self] in
+            self?.session.save()
+        }
+    }
+
     // MARK: Apply and Cancel
 
     /// The pill's Apply for an open Move or Mirror step.
@@ -627,6 +704,7 @@ extension EditorViewModel {
         case .move: commitMoveStepEdit()
         case .mirror: commitMirrorStepEdit()
         case .pattern: commitPattern()
+        case .translate: commitTranslateStepEdit()
         case nil: break
         }
     }
@@ -677,7 +755,7 @@ extension EditorViewModel {
             appendPlaneQuad(plane, size: max(extent * 1.5, 10),
                             fill: SIMD4(0.0, 0.52, 1.0, 0.18), border: SIMD4(0.0, 0.52, 1.0, 1),
                             into: &scene)
-        case .pattern:
+        case .pattern, .translate:
             break
         }
     }

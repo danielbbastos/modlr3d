@@ -132,6 +132,7 @@ extension EditorViewModel {
         case .mirror: opened = beginMirrorStepEdit(id)
         case .pattern: opened = beginPatternStepEdit(id)
         case .offsetFace, .blendRadius: opened = beginOffsetFaceEdit(id)
+        case .translate: opened = beginTranslateStepEdit(id)
         default: opened = false
         }
         guard opened else {

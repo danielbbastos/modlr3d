@@ -134,6 +134,8 @@ final class HistoryRowTests: XCTestCase {
         XCTAssertTrue(EditorViewModel.reopensInTool(.transform(body: body, delta: .identity)))
         XCTAssertTrue(EditorViewModel.reopensInTool(.mirror(body: body, plane: PlaneRef(source: .ground),
                                                             keepOriginal: true)))
+        XCTAssertTrue(EditorViewModel.reopensInTool(.translate(design: TranslateDesign(
+            bodies: [body], start: .zero, end: SIMD3(10, 0, 0), copy: false))))
         XCTAssertFalse(EditorViewModel.reopensInTool(.primitive(spec: .box(width: 1, depth: 1, height: 1),
                                                                 placement: .identity)))
     }
@@ -159,8 +161,10 @@ final class HistoryRowTests: XCTestCase {
         XCTAssertEqual(EditorViewModel.historyValueText(singleMove, unit: .millimeters), "15 mm")
         XCTAssertEqual(EditorViewModel.historyValueText(singleUnnamed, unit: .centimeters), "2 cm")
 
-        XCTAssertFalse(EditorViewModel.reopensInTool(singleMove))
-        XCTAssertFalse(EditorViewModel.reopensInTool(multiCopy))
+        XCTAssertTrue(EditorViewModel.reopensInTool(singleMove))
+        XCTAssertTrue(EditorViewModel.reopensInTool(multiCopy))
+        XCTAssertTrue(EditorViewModel.toolRepicksReferences(singleMove))
+        XCTAssertTrue(EditorViewModel.toolRepicksReferences(multiCopy))
     }
 
     // MARK: In the editor
