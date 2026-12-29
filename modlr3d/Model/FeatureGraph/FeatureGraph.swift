@@ -298,6 +298,18 @@ nonisolated enum ShellCorner: String, Codable, Sendable, CaseIterable {
     case sharp, round
 }
 
+/// Bodies moved, or copied, from one picked point to another, as one step.
+/// Points are world positions. If an earlier step changes, the bodies follow
+/// it, but the distance and direction stay as recorded because no saved
+/// reference to a picked point exists.
+nonisolated struct TranslateDesign: Codable, Hashable, Sendable {
+    var bodies: [BodyRef]
+    var start: SIMD3<Double>
+    var end: SIMD3<Double>
+    var copy: Bool
+    var delta: SIMD3<Double> { end - start }
+}
+
 /// One editable operation in the history. Tranche 1 records/evaluates
 /// `primitive`, `extrude`, `boolean`, `pushPull(.planarAxial)`; the rest are
 /// defined for schema stability and evaluated in tranche 2.
@@ -343,6 +355,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// originals are consumed, and on documents written before it existed.
     case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef], design: BooleanDesign? = nil)
     case transform(body: BodyRef, delta: Transform3D)
+    case translate(design: TranslateDesign)
     case scale(body: BodyRef, factors: PointWrapper, pivot: PointWrapper)
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
     /// `extraBodies` are further sources patterned alongside `body` (nil on
@@ -500,7 +513,7 @@ nonisolated extension FeatureNode {
             addPlane(plane)
         case let .imprint(_, sketches):
             ids.formUnion(sketches)
-        case .primitive, .boolean, .transform, .scale, .pattern, .pushPull, .moveFace,
+        case .primitive, .boolean, .transform, .translate, .scale, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
              .deleteFace, .offsetFace, .blendRadius, .replaceFace, .deleteBody:
             break
@@ -520,7 +533,7 @@ nonisolated extension FeatureNode {
              let .revolve(_, plane, _, _, _, _), let .sweep(_, plane, _, _, _, _),
              let .mirror(_, plane, _):
             add(plane)
-        case .primitive, .loft, .boolean, .transform, .scale, .pattern, .pushPull, .moveFace,
+        case .primitive, .loft, .boolean, .transform, .translate, .scale, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
              .deleteFace, .offsetFace, .blendRadius, .replaceFace, .imprint, .deleteBody:
             break
@@ -557,6 +570,8 @@ nonisolated extension FeatureNode {
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
              let .blendRadius(body, _, _):
             return [body.bodyID]
+        case let .translate(design):
+            return design.bodies.map(\.bodyID)
         case let .pushPull(face, _, _), let .moveFace(face, _), let .scaleFace(face, _),
              let .rotateFace(face, _, _), let .draftFace(face, _, _, _),
              let .replaceFace(face, _, _, _):
@@ -936,6 +951,8 @@ nonisolated extension FeatureGraph {
 
         case let .transform(body, delta):
             evalTransform(node, bodyRef: body, delta: delta, into: &state, next: nextRevision)
+        case let .translate(design):
+            evalTranslate(node, design: design, into: &state, next: nextRevision)
         case let .scale(body, factors, pivot):
             evalScale(node, bodyRef: body, factors: factors.point, pivot: pivot.point,
                       into: &state, next: nextRevision)

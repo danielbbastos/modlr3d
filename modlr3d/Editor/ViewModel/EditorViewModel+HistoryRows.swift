@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import simd
 
 extension EditorViewModel {
 
@@ -67,6 +68,11 @@ extension EditorViewModel {
         case let .mirror(body, _, _), let .pattern(body, _, _, _), let .transform(body, _),
              let .scale(body, _, _):
             return bodyName(body.bodyID) ?? L("1 body")
+        case let .translate(design):
+            if design.bodies.count == 1, let only = design.bodies.first {
+                return bodyName(only.bodyID) ?? L("1 body")
+            }
+            return LCount(design.bodies.count, one: "1 body", other: "\(design.bodies.count) bodies")
         case let .deleteBody(bodies):
             return LCount(bodies.count, one: "1 body", other: "\(bodies.count) bodies")
         case let .imprint(_, sketchIDs):
@@ -96,6 +102,8 @@ extension EditorViewModel {
         case let .rotateFace(_, angle, _): return degrees(angle.value * 180 / .pi)
         case let .scaleFace(_, factor): return "×" + DisplayUnit.groupedNumber(factor.value, maxFractionDigits: 3)
         case let .pattern(_, spec, _, _): return "×\(spec.instanceCount)"
+        case let .translate(design):
+            return length(simd_length(design.delta))
         default: return nil
         }
     }

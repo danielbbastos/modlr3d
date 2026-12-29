@@ -50,6 +50,56 @@ nonisolated extension FeatureGraph {
         }
     }
 
+    /// Translates bodies from `design.start` to `design.end` in place, or
+    /// emits translated copies using `node.outputBodyIDs`, preserving rotation,
+    /// scale, B-rep handles, and kernel face names.
+    func evalTranslate(
+        _ node: FeatureNode,
+        design: TranslateDesign,
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        let sources = design.bodies.compactMap { state.bodies[$0.bodyID] }
+        guard sources.count == design.bodies.count else {
+            state.errors[node.id] = .brokenRef("translate body unresolved")
+            return
+        }
+        if design.copy && node.outputBodyIDs.count < sources.count {
+            state.errors[node.id] = .brokenRef("translate copy missing output BodyID")
+            return
+        }
+        let delta = design.delta
+        for (index, source) in sources.enumerated() {
+            var placed = source.transform
+            placed.translation += delta
+            if !design.copy {
+                var body = source
+                body.transform = placed
+                body.meshRevision = nextRevision()
+                let names = state.kernelNames[source.id]
+                let table = state.naming.faceTable(for: body, createdBy: node.id, scheme: .generic)
+                state.put(body, table: table)
+                if let names, !names.isEmpty {
+                    state.kernelNames[source.id] = names
+                }
+            } else {
+                var copy = Body(
+                    id: node.outputBodyIDs[index],
+                    name: node.name,
+                    transform: placed,
+                    primitive: nil,
+                    euclidMesh: source.euclidMesh(),
+                    revision: nextRevision())
+                copy.brep = source.brep
+                let table = state.naming.faceTable(for: copy, createdBy: node.id, scheme: .generic)
+                state.put(copy, table: table)
+                if let sourceNames = state.kernelNames[source.id], !sourceNames.isEmpty {
+                    state.kernelNames[copy.id] = sourceNames
+                }
+            }
+        }
+    }
+
     /// Non-uniformly scale a body about `pivot` by `factors`, keeping the body
     /// id so downstream references stay valid.
     func evalScale(
