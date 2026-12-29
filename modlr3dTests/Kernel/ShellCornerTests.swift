@@ -271,4 +271,114 @@ final class ShellCornerTests: XCTestCase {
         let empty = RenderMesh(positions: [], normals: [], indices: [])
         XCTAssertNil(ShellArrowAnchor.closedAnchor(mesh: empty, up: SIMD3(0, 1, 0)))
     }
+
+    // MARK: Inward shell lip trim
+
+    /// The user's bowl: a loft from circle r = 16.30695915222168 at y = 0
+    /// to circle r = 47 at y = 27, start positional mag 1, end normal mag 1.
+    private func makeBowl() throws -> BRepHandle {
+        func circle(_ r: Double) -> Profile {
+            let loop = (0..<64).map { k -> SIMD2<Double> in
+                let a = Double(k) / 64 * 2 * Double.pi
+                return r * SIMD2(cos(a), sin(a))
+            }
+            return Profile(loop: loop, kind: .circle(center: .zero, radius: r), sourceEntityIDs: [])
+        }
+        let bottom = SketchPlane(origin: SIMD3(0, 0, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, 1))
+        let topPlane = SketchPlane(origin: SIMD3(0, 27, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, 1))
+        let design = LoftDesign(
+            sections: [],
+            periodic: false,
+            start: LoftEnd(continuity: .positional, magnitude: Expr(value: 1)),
+            end: LoftEnd(continuity: .normal, magnitude: Expr(value: 1))
+        )
+        let sections = [
+            LoftSectionInput(profile: circle(16.30695915222168), holes: [], plane: bottom),
+            LoftSectionInput(profile: circle(47), holes: [], plane: topPlane),
+        ]
+        guard case let .exact(solid, _, _) = LoftSolidKit.build(design: design, sections: sections) else {
+            XCTFail("bowl loft exact build failed")
+            throw NSError(domain: "ShellCornerTests", code: 1)
+        }
+        return solid
+    }
+
+    func testBowlShellNeverRisesAboveOpenFaceAndMatchesVolumes() throws {
+        let bowl = try makeBowl()
+        let openTop = [SIMD3<Double>(0, 27, 0)]
+        let tol = OCCTKernel.matchTolerance(for: bowl)
+        let thicknesses: [Double] = [15, 16.8, 17, 17.8, 18, 18.1, 19, 21, 24]
+        let expectedVolumes: [Double: Double] = [
+            15: 102198,
+            18: 112394,
+            21: 119686,
+            24: 124128,
+        ]
+        for t in thicknesses {
+            let out = try OCCTKernel.shellResult(bowl, openingAt: openTop, thickness: t,
+                                                 tolerance: tol, corner: .sharp).get()
+            let report = OCCTKernel.healthReport(for: out)
+            XCTAssertTrue(report.isValid, "t=\(t) must be valid")
+            let mesh = renderMesh(out)
+            let maxY = Double(mesh.localAABB.max.y)
+            XCTAssertLessThanOrEqual(maxY, 27.001, "t=\(t) rose above open face: maxY=\(maxY)")
+            if let expected = expectedVolumes[t] {
+                XCTAssertEqual(OCCTKernel.volume(out), expected, accuracy: expected * 0.005,
+                               "t=\(t) volume mismatch")
+            }
+        }
+    }
+
+    func testBowlShellAt21mmPreservesInnerFaceHistory() throws {
+        let bowl = try makeBowl()
+        let openTop = [SIMD3<Double>(0, 27, 0)]
+        let tol = OCCTKernel.matchTolerance(for: bowl)
+        let (out, ancestry) = try OCCTKernel.shellResultWithAncestry(
+            bowl, openingAt: openTop, thickness: 21, tolerance: tol, corner: .sharp).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: out).isValid)
+        let mesh = renderMesh(out)
+        XCTAssertLessThanOrEqual(Double(mesh.localAABB.max.y), 27.001,
+                                 "21mm bowl must be trimmed below open plane")
+        // Verify inner faces have history rows tracing back to the input's wall face.
+        let innerFaces = ancestry.rows.filter {
+            $0.inputKind == .face && ($0.relation == .modified || $0.relation == .generated)
+        }
+        XCTAssertFalse(innerFaces.isEmpty, "expected history rows for trimmed bowl shell")
+        let sources = Set(innerFaces.map(\.inputSubshape))
+        XCTAssertGreaterThanOrEqual(sources.count, 1, "inner faces should trace back to input wall face")
+    }
+
+    func testSteppedBodyWithMaterialAboveOpenFaceUnchanged() throws {
+        // L-section extruded along Z so y is height: step rises to y = 20 on x in -10..0,
+        // lower shelf sits at y = 10 on x in 0..10.
+        let section = Profile(
+            loop: [SIMD2(-10, 0), SIMD2(10, 0), SIMD2(10, 10),
+                   SIMD2(0, 10), SIMD2(0, 20), SIMD2(-10, 20)],
+            kind: .polygonal, sourceEntityIDs: [])
+        let stepped = try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: section, holes: [], extras: [], zMin: -10, zMax: 10,
+            origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0),
+            normal: SIMD3(0, 0, 1)))
+        let openFaces = [SIMD3<Double>(5, 10, 0), SIMD3<Double>(0, 15, 0)]
+        let tol = OCCTKernel.matchTolerance(for: stepped)
+        let res = OCCTKernel.shellResult(stepped, openingAt: openFaces, thickness: 1,
+                                         tolerance: tol, corner: .sharp)
+        guard case let .success(out) = res else {
+            return XCTFail("stepped shell failed: \(res)")
+        }
+        XCTAssertTrue(OCCTKernel.healthReport(for: out).isValid)
+        let maxY = Double(renderMesh(out).localAABB.max.y)
+        XCTAssertEqual(maxY, 20, accuracy: 1e-3, "step above open face must remain")
+    }
+
+    func testCylinderOpenTopUnchanged() throws {
+        let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 10, height: 20), placement: .identity))
+        let tol = OCCTKernel.matchTolerance(for: cyl)
+        let out = try OCCTKernel.shellResult(cyl, openingAt: [SIMD3(0, 20, 0)], thickness: 2,
+                                             tolerance: tol, corner: .sharp).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: out).isValid)
+        let expected = Double.pi * (10 * 10 * 20 - 8 * 8 * 18)
+        XCTAssertEqual(OCCTKernel.volume(out), expected, accuracy: 1.0)
+    }
 }

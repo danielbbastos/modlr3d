@@ -5,6 +5,7 @@
 
 import XCTest
 import simd
+import Euclid
 @testable import modlr3d
 
 final class ApproximateShellTests: XCTestCase {
@@ -516,5 +517,88 @@ final class ApproximateShellTests: XCTestCase {
         print("ApproximateShell timing: \(box.mesh.triangleCount) source triangles, plan \(planTime), "
               + "build \(buildTime / runs) per tick (\(tris / runs) output triangles)")
         XCTAssertGreaterThan(tris, 0)
+    }
+
+    // MARK: Inward lip clamping
+
+    /// A hemisphere-shaped bowl (y from 0 to 25, radius 25, flat cap at y = 25).
+    private func hemisphereBowl() throws -> (shape: BRepHandle, mesh: RenderMesh, top: PlanarFace) {
+        // Sphere primitive rests on y = 0 (center at (0, r, 0)).
+        let sphere = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .sphere(radius: 25), placement: .identity))
+        let cutter = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 80, depth: 80, height: 40), placement: Transform3D(translation: [0, 25, 0])))
+        let bowl = try XCTUnwrap(OCCTKernel.boolean(sphere, cutter, op: OCCTKernel.booleanOp(.subtract)))
+        let mesh = renderMesh(bowl)
+        let top = face(in: mesh, axis: 1, value: 25, normal: [0, 1, 0])
+        XCTAssertFalse(top.triangles.isEmpty, "hemisphere top cap must exist at y = 25")
+        return (bowl, mesh, top)
+    }
+
+    func testBowlPreviewNeverRisesAboveOpenFace() throws {
+        let (_, mesh, top) = try hemisphereBowl()
+        let plan = try XCTUnwrap(ApproximateShell.plan(
+            mesh: mesh, edges: nil, openFaces: [top], roundOutside: false))
+        for t: Float in [5, 10] {
+            let built = try XCTUnwrap(ApproximateShell.build(plan, thickness: t))
+            let maxVertexY = built.mesh.positions.map(\.y).max() ?? 0
+            let maxEdgeY = built.edges.segments.map(\.y).max() ?? 0
+            XCTAssertLessThanOrEqual(maxVertexY, 25.001, "t=\(t) vertex rose above open face: \(maxVertexY)")
+            XCTAssertLessThanOrEqual(maxEdgeY, 25.001, "t=\(t) edge point rose above open face: \(maxEdgeY)")
+        }
+    }
+
+    func testSteppedBodyPreviewKeepsMaterialAboveOpenFace() throws {
+        let base = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 10), placement: .identity))
+        let step = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 20, height: 10),
+            placement: Transform3D(translation: [-5, 10, 0])))
+        let stepped = try XCTUnwrap(OCCTKernel.boolean(base, step, op: OCCTKernel.booleanOp(.union)))
+        let mesh = renderMesh(stepped)
+        let lowerTop = face(in: mesh, axis: 1, value: 10, normal: [0, 1, 0])
+        let plan = try XCTUnwrap(ApproximateShell.plan(
+            mesh: mesh, edges: nil, openFaces: [lowerTop], roundOutside: false))
+        let built = try XCTUnwrap(ApproximateShell.build(plan, thickness: 2))
+        let maxY = built.mesh.positions.map(\.y).max() ?? 0
+        XCTAssertEqual(maxY, 20, accuracy: 1e-3, "step above open face must remain")
+    }
+
+    func testMeshFallbackRefusesWhenVertexCrossesOpenPlane() throws {
+        let (_, mesh, top) = try hemisphereBowl()
+        var polygons: [Euclid.Polygon] = []
+        polygons.reserveCapacity(mesh.triangleCount)
+        for t in 0..<mesh.triangleCount {
+            let i0 = Int(mesh.indices[t * 3])
+            let i1 = Int(mesh.indices[t * 3 + 1])
+            let i2 = Int(mesh.indices[t * 3 + 2])
+            let p0 = mesh.positions[i0], p1 = mesh.positions[i1], p2 = mesh.positions[i2]
+            let n0 = mesh.normals[i0], n1 = mesh.normals[i1], n2 = mesh.normals[i2]
+            let vs = [
+                Euclid.Vertex(Vector(Double(p0.x), Double(p0.y), Double(p0.z)),
+                              Vector(Double(n0.x), Double(n0.y), Double(n0.z))),
+                Euclid.Vertex(Vector(Double(p1.x), Double(p1.y), Double(p1.z)),
+                              Vector(Double(n1.x), Double(n1.y), Double(n1.z))),
+                Euclid.Vertex(Vector(Double(p2.x), Double(p2.y), Double(p2.z)),
+                              Vector(Double(n2.x), Double(n2.y), Double(n2.z))),
+            ]
+            if let poly = Euclid.Polygon(vs) { polygons.append(poly) }
+        }
+        let euclid = Euclid.Mesh(polygons)
+        let outline = (0..<32).map { k -> SIMD2<Double> in
+            let a = Double(k) / 32 * 2 * Double.pi
+            return SIMD2(25 * cos(a), 25 * sin(a))
+        }
+        let openFace = PlanarFace(
+            triangles: top.triangles,
+            normal: [0, 1, 0],
+            origin: SIMD3(0, 25, 0),
+            basisX: SIMD3(1, 0, 0),
+            basisY: SIMD3(0, 0, 1),
+            outline: outline,
+            holes: []
+        )
+        let result = KernelOps.shell(mesh: euclid, thickness: 10, openFaces: [openFace])
+        XCTAssertTrue(result.polygons.isEmpty, "mesh fallback must return empty when vertex crosses open plane")
     }
 }

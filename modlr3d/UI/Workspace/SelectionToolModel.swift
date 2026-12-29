@@ -40,6 +40,7 @@ nonisolated struct SelectionToolContext: Equatable, Sendable {
     var pickedEdgeCount: Int = 0
     var pickedFaceCount: Int = 0
     var canLoftPickedFaces: Bool = false
+    var canShellPickedFaces: Bool = false
     var canMirror: Bool = false
     var canPatternLinear: Bool = false
     var canPatternCircular: Bool = false
@@ -171,8 +172,10 @@ nonisolated enum SelectionToolRules {
             }
         } else {
             // Mixed selections
-            if context.canLoftPickedFaces && !hasBodies && !hasPlane && !hasShapes && !hasPickedEdges {
-                add(.loft)
+            if !hasBodies && !hasPlane && !hasShapes && !hasPickedEdges
+                && (context.canShellPickedFaces || context.canLoftPickedFaces) {
+                if context.canShellPickedFaces { add(.shell) }
+                if context.canLoftPickedFaces { add(.loft) }
             } else if hasBodies {
                 add(.moveRotate)
                 add(.scale)
