@@ -43,6 +43,7 @@ extension EditorViewModel {
                 return true
             } ?? false
         case .move: bodyStepEdit != nil
+        case .translate: translateTool?.canApply ?? false
         case .mirror: armedMirrorTool?.canApply ?? (bodyStepEdit != nil)
         case .scale: (scaleTool?.canApply ?? true) && !isCommittingScale
         case .primitive: true
@@ -66,6 +67,7 @@ extension EditorViewModel {
         case .rotate: cancelRotateAxis()
         case .pattern: cancelPattern()
         case .move: cancelBodyStepEdit()
+        case .translate: cancelTranslate()
         case .mirror:
             if armedMirrorTool != nil { cancelMirrorTool() } else { cancelBodyStepEdit() }
         case .primitive:
@@ -94,6 +96,7 @@ extension EditorViewModel {
         case .rotate: commitRotateAxis()
         case .pattern: commitPattern()
         case .move: applyBodyStepEdit()
+        case .translate: applyTranslateTool()
         case .mirror:
             if armedMirrorTool != nil { applyMirrorTool() } else { applyBodyStepEdit() }
         case .primitive:

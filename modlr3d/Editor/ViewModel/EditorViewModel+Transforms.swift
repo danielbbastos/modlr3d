@@ -742,37 +742,6 @@ extension EditorViewModel {
         return best.map { ($0.id, $0.a, $0.b, $0.plane) }
     }
 
-    func beginTranslatePick() {
-        if selection.isEmpty, let plane = selectedPlane {
-            let planeID = plane.id
-            cancelTransientPicks()
-            cancelTool()
-            translatePlaneID = planeID
-            axisEntryPart = nil
-            scaleEntryActive = false
-            transformPickPoints = []
-            mode = .translating
-            return
-        }
-        guard !selection.isEmpty else { return }
-        cancelTransientPicks()
-        cancelTool()
-        axisEntryPart = nil
-        scaleEntryActive = false
-        transformPickPoints = []
-        mode = .translating
-    }
-
-    func cancelTranslate() {
-        let restorePlaneID = translatePlaneID
-        translatePlaneID = nil
-        transformPickPoints = []
-        if case .translating = mode {
-            mode = .idle
-            if let restorePlaneID { selectedPlaneID = restorePlaneID }
-        }
-    }
-
     /// Transform-menu **Move**. On a selected FACE it arms the move gizmo that
     /// shears the solid (keeping the face context — a plain face selection shows
     /// only the extrude arrow until Move is chosen). On any other selection it
@@ -987,55 +956,6 @@ extension EditorViewModel {
         // a stray scale from inside an unrelated pick (2026-08-25 review, S3).
         scaleEntryActive = false
         axisEntryPart = nil
-    }
-
-    /// Translate: first tap picks the source snap point, second the
-    /// destination; the selection shifts by the exact delta.
-    func handleTranslateTap(ray: Ray) {
-        guard let point = translateSnapPoint(to: ray) else { return }
-        if transformPickPoints.isEmpty {
-            transformPickPoints = [point]
-            return
-        }
-        let delta = point - transformPickPoints[0]
-        transformPickPoints = []
-        if selection.isEmpty, let id = translatePlaneID,
-           let before = session.document.planes.first(where: { $0.id == id }) {
-            translatePlaneID = nil
-            mode = .idle
-            selectedPlaneID = id
-            guard simd_length(delta) > 1e-9 else { return }
-            var after = before
-            after.plane.origin += delta
-            session.perform(UpdateConstructionPlaneCommand(
-                title: L("Translate"), id: id, before: before, after: after))
-            session.save()
-            return
-        }
-        guard simd_length(delta) > 1e-9 else {
-            mode = .idle
-            return
-        }
-        var before = [BodyID: Transform3D]()
-        var after = [BodyID: Transform3D]()
-        for id in selection {
-            guard let body = session.document.body(with: id) else { continue }
-            before[id] = body.transform
-            var transform = body.transform
-            transform.translation += delta
-            after[id] = transform
-        }
-        guard !after.isEmpty else {
-            mode = .idle
-            return
-        }
-        commitTransforms(title: L("Translate"), before: before, after: after)
-        if selection.count == 1, let id = selection.first {
-            mode = .selected(id)
-        } else {
-            mode = .idle
-        }
-        session.save()
     }
 
     /// Snap for Translate picks: notable points (vertices, sketch points)

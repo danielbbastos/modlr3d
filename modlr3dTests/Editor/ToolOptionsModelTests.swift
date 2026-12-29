@@ -403,4 +403,27 @@ final class BodyToolModelTests: XCTestCase {
         XCTAssertNil(failure.inlineStatus)
         XCTAssertEqual(failure.failureStatus, "Set a quantity of 2 or more")
     }
+
+    func testTranslateToolModel() {
+        XCTAssertEqual(BodyTool.active(mode: .translating, scaleEntryActive: false,
+                                       editingPrimitive: false), .translate)
+        XCTAssertFalse(BodyTool.translate.isModifyGroup)
+        XCTAssertTrue(BodyTool.translate.usesToolPill)
+        XCTAssertTrue(BodyTool.translate.hasOptions(rotateHasAxis: false))
+        XCTAssertTrue(BodyTool.translate.hasValuePill)
+        XCTAssertTrue(BodyTool.translate.hasRailRow)
+
+        XCTAssertEqual(BodyTool.translate.optionsLocation(.valuePill, pillOnScreen: true, railRowLit: true),
+                       .valuePill)
+        XCTAssertEqual(BodyTool.translate.optionsLocation(.valuePill, pillOnScreen: false, railRowLit: true),
+                       .topPill)
+        XCTAssertEqual(BodyTool.translate.optionsLocation(.topPill, pillOnScreen: true, railRowLit: true),
+                       .topPill)
+        XCTAssertEqual(BodyTool.translate.optionsLocation(.topPill, pillOnScreen: false, railRowLit: false),
+                       .topPill)
+        XCTAssertEqual(BodyTool.translate.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: true),
+                       .railLabel)
+        XCTAssertEqual(BodyTool.translate.optionsLocation(.railLabel, pillOnScreen: true, railRowLit: false),
+                       .topPill)
+    }
 }

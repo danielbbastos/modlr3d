@@ -30,6 +30,7 @@ struct BodyToolOptionsForm: View {
         case .pattern: patternOptions
         case .move: moveStepOptions
         case .mirror: mirrorStepOptions
+        case .translate: translateOptions
         case .primitive: primitiveOptions
         case .union, .subtract, .intersect: booleanOptions(tool.booleanKind ?? .union)
         case .replaceFace, .deleteFace, .imprint: EmptyView()
@@ -517,6 +518,116 @@ struct BodyToolOptionsForm: View {
                         get: { state.keepOriginal }, set: { viewModel.setMirrorStepKeepsOriginal($0) }))
                     .labelsHidden()
                     .accessibilityIdentifier("MirrorStepKeepOriginals")
+                }
+            }
+        }
+    }
+
+    // MARK: Translate
+
+    /// Interactive Translate tool: targets (bodies or a construction plane),
+    /// start and end points, and Copy toggle.
+    @ViewBuilder
+    private var translateOptions: some View {
+        if let state = viewModel.translateTool {
+            OptionSection(title: L("Translate")) {
+                OptionGroup {
+                    if state.planeID != nil {
+                        OptionRow(L("Bodies")) {
+                            OptionCount(L("1 plane"), identifier: "TranslatePlaneTarget")
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button {
+                                viewModel.setTranslateActiveSlot(.bodies)
+                            } label: {
+                                OptionRow(L("Bodies")) {
+                                    if state.bodies.isEmpty {
+                                        Text(L("Select bodies"))
+                                            .foregroundStyle(state.active == .bodies ? Color.accentColor : .secondary)
+                                            .accessibilityIdentifier("TranslateBodiesEmpty")
+                                    } else {
+                                        let count = state.bodies.count
+                                        OptionCount(
+                                            LCount(count, one: "\(count) body", other: "\(count) bodies"),
+                                            identifier: "TranslateBodiesCount"
+                                        )
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("TranslateBodiesRow")
+
+                            if !state.bodies.isEmpty {
+                                OptionChipList(
+                                    names: viewModel.translateToolBodyNames(state.bodies),
+                                    clear: L("Remove body"),
+                                    identifier: "TranslateBodyChip"
+                                ) { index in
+                                    guard state.bodies.indices.contains(index) else { return }
+                                    viewModel.removeTranslateBody(state.bodies[index])
+                                }
+                            }
+                        }
+                    }
+
+                    if state.start == nil {
+                        Button {
+                            viewModel.setTranslateActiveSlot(.start)
+                        } label: {
+                            OptionRow(L("Start Point")) {
+                                Text(L("Select point"))
+                                    .foregroundStyle(state.active == .start ? Color.accentColor : .secondary)
+                                    .accessibilityIdentifier("TranslateStartEmpty")
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        OptionRow(L("Start Point")) {
+                            OptionChip(
+                                text: L("1 point"),
+                                clear: L("Clear start point"),
+                                identifier: "TranslateStartChip"
+                            ) {
+                                viewModel.clearTranslatePoint(.start)
+                            }
+                        }
+                    }
+
+                    if state.end == nil {
+                        Button {
+                            viewModel.setTranslateActiveSlot(.end)
+                        } label: {
+                            OptionRow(L("End Point")) {
+                                Text(L("Select point"))
+                                    .foregroundStyle(state.active == .end ? Color.accentColor : .secondary)
+                                    .accessibilityIdentifier("TranslateEndEmpty")
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        OptionRow(L("End Point")) {
+                            OptionChip(
+                                text: L("1 point"),
+                                clear: L("Clear end point"),
+                                identifier: "TranslateEndChip"
+                            ) {
+                                viewModel.clearTranslatePoint(.end)
+                            }
+                        }
+                    }
+
+                    OptionRow(L("Copy")) {
+                        Toggle(L("Copy"), isOn: Binding(
+                            get: { state.copy },
+                            set: { viewModel.setTranslateCopy($0) }
+                        ))
+                        .labelsHidden()
+                        .accessibilityIdentifier("TranslateCopyToggle")
+                    }
                 }
             }
         }

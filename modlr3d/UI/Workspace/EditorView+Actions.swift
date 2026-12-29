@@ -912,6 +912,7 @@ extension EditorView {
                     ScaleGizmoOverlay(viewModel: viewModel)
                     CircularPatternGizmoOverlay(viewModel: viewModel)
                     PathPatternGizmoOverlay(viewModel: viewModel)
+                    TranslateGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
                     GizmoOptionsOverlay(viewModel: viewModel)
@@ -1534,20 +1535,6 @@ extension EditorView {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelSplitCutterPick()
-                            viewModel.finishToolCancel()
-                        }
-                        .controlSize(.small)
-                        .keyboardShortcut(.cancelAction)
-                    }
-                } else if case .translating = viewModel.mode {
-                    statusPill(
-                        icon: "arrow.right.to.line",
-                        text: viewModel.transformPickPoints.isEmpty
-                            ? L("Tap the source point")
-                            : L("Tap the destination point")
-                    ) {
-                        Button("Cancel") {
-                            viewModel.cancelTranslate()
                             viewModel.finishToolCancel()
                         }
                         .controlSize(.small)

@@ -255,7 +255,7 @@ extension EditorViewModel {
     func constructionHost(body: Body, triangle: Int) -> ConstructionPointHost {
         var triangles = [triangle]
         var flat: PlaneOffsetReference?
-        if worldFacePlane(bodyID: body.id, triangleIndex: triangle) != nil,
+        if Self.worldFacePlane(of: body, triangleIndex: triangle) != nil,
            let face = FaceTopology.planarFace(in: body.render, seedTriangle: triangle) {
             flat = Self.bodyFaceReference(context: faceContext(body: body, face: face), body: body)
             triangles = face.triangles
@@ -459,13 +459,19 @@ extension EditorViewModel {
         switch hint {
         case .face(let host):
             guard let body = session.document.body(with: host.bodyID) else { return }
-            scene.profileFills.append(SketchFillBatch(
-                triangles: Self.worldTriangles(of: body, triangles: Array(host.triangles)),
-                color: Self.constructionHintFill))
+            appendFaceHintFill(body: body, triangles: host.triangles, into: &scene)
         case .line(let points, _, _):
             let segments = zip(points, points.dropFirst()).flatMap { [SIMD3<Float>($0), SIMD3<Float>($1)] }
             scene.sketchLines.append(SketchLineBatch(segments: segments, color: SIMD4(0.545, 0.361, 0.965, 1)))
         }
+    }
+
+    func appendFaceHintFill(body: Body, triangles: Set<Int>, into scene: inout ViewportScene) {
+        let worldTriangles = Self.worldTriangles(of: body, triangles: Array(triangles))
+        guard !worldTriangles.isEmpty else { return }
+        scene.profileFills.append(SketchFillBatch(
+            triangles: worldTriangles,
+            color: Self.constructionHintFill))
     }
 
     /// The face under a point that takes any spot, tinted when it is not

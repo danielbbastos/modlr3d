@@ -462,7 +462,9 @@ extension EditorViewModel {
             return measurePoints.enumerated().map {
                 PointMarker(position: $1, style: $0 == measureDragIndex ? .active : .picked)
             }
-        case .translating, .aligning:
+        case .translating:
+            return translatePointMarkers
+        case .aligning:
             return transformPickPoints.map { PointMarker(position: $0) }
         case .pickingPlaneReferences:
             return planePointMarkers

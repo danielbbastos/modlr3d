@@ -587,7 +587,7 @@ extension EditorViewModel {
         case .rotatingAroundAxis:
             handleRotateAxisTap(ray: ray)
         case .translating:
-            handleTranslateTap(ray: ray)
+            handleTranslateToolTap(ray: ray)
         case .aligning:
             handleAlignTap(ray: ray)
         case .pickingSketchPlane(let tool):
@@ -630,6 +630,10 @@ extension EditorViewModel {
     }
 
     private func routeDoubleTap(ray: Ray) {
+        if case .translating = mode {
+            handleTranslateToolDoubleTap(ray: ray)
+            return
+        }
         // A step open in its tool stays open, and so does Pattern – Linear /
         // Circular with its values: a body or a preview copy does nothing,
         // empty space fits the view.

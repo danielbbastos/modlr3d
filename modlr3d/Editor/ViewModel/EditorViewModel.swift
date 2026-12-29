@@ -123,6 +123,13 @@ final class EditorViewModel {
                 mirrorSketchTarget = nil
                 mirrorPlaneTargetID = nil
             }
+            // Leaving Translate, however it happens, drops its state and preview.
+            if oldValue == .translating && mode != .translating {
+                translateTool = nil
+                translateRevealedFace = nil
+                translatePreviewIDs.removeAll()
+                translateBodyDotsCache.removeAll()
+            }
             // A reopened Move, Mirror or Pattern step lives only in its mode.
             if bodyStepEdit != nil, mode != oldValue { bodyStepEditModeChanged() }
             // On opening too: a reopened step's result shows at once.
@@ -1533,6 +1540,7 @@ final class EditorViewModel {
         appendBodyStepDrawables(to: &scene)
         appendMirrorToolDrawables(to: &scene)
         appendScaleToolDrawables(to: &scene)
+        appendTranslateToolDrawables(to: &scene)
 
         // Construction planes: translucent bordered quads (spec §6.1).
         // An Items-selected plane takes the accent colour.
@@ -2334,12 +2342,18 @@ final class EditorViewModel {
 
     // MARK: - Translate (spec §5.2) & Align (spec §5.5 v1)
 
-    /// Source point picked so far for Translate/Align (marker + pill state).
+    /// Source point picked so far for Align (marker + pill state).
     var transformPickPoints: [SIMD3<Double>] = []
+    /// Interactive Translate tool state, revealed face hints, and dot caches.
+    var translateTool: TranslateToolState?
+    var translateRevealedFace: ConstructionPointHost?
+    var translatePreviewIDs: [BodyID: BodyID] = [:]
+    @ObservationIgnored var translateFlatFaceCenterCache: [BodyID: (revision: UInt64, transform: Transform3D, points: [SIMD3<Double>])] = [:]
+    @ObservationIgnored var translateBodyDotsCache: [BodyID: (revision: UInt64, transform: Transform3D, points: [SIMD3<Double>])] = [:]
     /// Construction plane currently being moved/rotated with the gizmo.
     var planeMoveBefore: ConstructionPlane?
     /// Construction plane being translated by point-to-point picks.
-    var translatePlaneID: ConstructionPlaneID?
+    var translatePlaneID: ConstructionPlaneID? { translateTool?.planeID }
     /// Construction plane waiting for a mirror plane pick.
     var mirrorPlaneTargetID: ConstructionPlaneID?
     /// Construction plane pre-seeding Replace Face's target plane.

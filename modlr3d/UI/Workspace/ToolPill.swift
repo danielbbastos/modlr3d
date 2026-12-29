@@ -123,7 +123,7 @@ struct ToolPillContent {
                 // Shell, Replace/Delete Face and Imprint already do this in
                 // their own cancel; these five reset without it.
                 switch tool {
-                case .axis, .plane, .scale, .rotate, .pattern, .move, .mirror: vm.finishToolCancel()
+                case .axis, .plane, .scale, .rotate, .pattern, .move, .mirror, .translate: vm.finishToolCancel()
                 default: break
                 }
             }, apply: { vm.applyBodyTool() })
@@ -320,6 +320,15 @@ struct ToolPillContent {
             }
             content.cancelID = "BooleanCancel"
             content.applyID = "BooleanApply"
+        case .translate:
+            content.glyph = .system(ToolGlyphs.move)
+            content.title = TranslateToolText.title
+            if let state = vm.translateTool {
+                setStatus(TranslateToolText.status(state: state))
+                content.description = TranslateToolText.instruction(state: state)
+            }
+            content.cancelID = "TranslateCancel"
+            content.applyID = "TranslateApply"
         case .imprint:
             break
         }

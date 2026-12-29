@@ -1,0 +1,276 @@
+//
+//  TranslateToolStateTests.swift
+//  modlr3dTests
+//
+
+import XCTest
+import simd
+@testable import modlr3d
+
+final class TranslateToolStateTests: XCTestCase {
+    func testInitDeduplicatesAndSetsDefaultActiveSlot() {
+        let empty = TranslateToolState()
+        XCTAssertTrue(empty.bodies.isEmpty)
+        XCTAssertNil(empty.planeID)
+        XCTAssertFalse(empty.hasTargets)
+        XCTAssertFalse(empty.copy)
+        XCTAssertEqual(empty.active, .bodies)
+
+        let b1 = BodyID()
+        let b2 = BodyID()
+        let withBodies = TranslateToolState(bodies: [b1, b2, b1])
+        XCTAssertEqual(withBodies.bodies, [b1, b2])
+        XCTAssertTrue(withBodies.hasTargets)
+        XCTAssertEqual(withBodies.active, .start)
+
+        let plane = ConstructionPlaneID()
+        let withPlane = TranslateToolState(planeID: plane)
+        XCTAssertTrue(withPlane.hasTargets)
+        XCTAssertEqual(withPlane.active, .start)
+
+        let explicit = TranslateToolState(bodies: [b1], active: .end)
+        XCTAssertEqual(explicit.active, .end)
+    }
+
+    func testSetPointTransitions() {
+        let b1 = BodyID()
+        let p1 = SIMD3<Double>(1, 2, 3)
+        let p2 = SIMD3<Double>(4, 6, 3)
+        let p3 = SIMD3<Double>(10, 0, 0)
+
+        var state = TranslateToolState(bodies: [b1])
+        XCTAssertEqual(state.active, .start)
+
+        // Setting Start advances active to End when End is nil.
+        state.setPoint(p1)
+        XCTAssertEqual(state.start, p1)
+        XCTAssertEqual(state.active, .end)
+
+        // Setting End clears active to nil.
+        state.setPoint(p2)
+        XCTAssertEqual(state.end, p2)
+        XCTAssertNil(state.active)
+
+        // setPoint when active is nil is a no-op.
+        state.setPoint(p3)
+        XCTAssertEqual(state.start, p1)
+        XCTAssertEqual(state.end, p2)
+        XCTAssertNil(state.active)
+
+        // setPoint when active is .bodies is a no-op.
+        state.activate(.bodies)
+        XCTAssertEqual(state.active, .bodies)
+        state.setPoint(p3)
+        XCTAssertEqual(state.start, p1)
+        XCTAssertEqual(state.end, p2)
+        XCTAssertEqual(state.active, .bodies)
+
+        // Setting Start when End is already set clears active to nil.
+        state.activate(.start)
+        state.setPoint(p3)
+        XCTAssertEqual(state.start, p3)
+        XCTAssertEqual(state.end, p2)
+        XCTAssertNil(state.active)
+    }
+
+    func testTapPickedPointAndClearPoint() {
+        let b1 = BodyID()
+        let p1 = SIMD3<Double>(1, 0, 0)
+        let p2 = SIMD3<Double>(5, 0, 0)
+        var state = TranslateToolState(bodies: [b1], start: p1, end: p2)
+
+        state.tapPickedPoint(.start)
+        XCTAssertNil(state.start)
+        XCTAssertEqual(state.end, p2)
+        XCTAssertEqual(state.active, .start)
+
+        state.setPoint(p1)
+        XCTAssertNil(state.active, "End is already set, so active becomes nil")
+
+        state.tapPickedPoint(.end)
+        XCTAssertEqual(state.start, p1)
+        XCTAssertNil(state.end)
+        XCTAssertEqual(state.active, .end)
+
+        state.clearPoint(.start)
+        XCTAssertNil(state.start)
+        XCTAssertEqual(state.active, .start)
+
+        // Clearing .bodies is a no-op.
+        state.clearPoint(.bodies)
+        XCTAssertEqual(state.active, .start)
+    }
+
+    func testToggleAndRemoveBodyPreserveOrderAndUpdateActiveWhenEmpty() {
+        let b1 = BodyID()
+        let b2 = BodyID()
+        let b3 = BodyID()
+        var state = TranslateToolState()
+
+        state.toggleBody(b1)
+        state.toggleBody(b2)
+        state.toggleBody(b3)
+        XCTAssertEqual(state.bodies, [b1, b2, b3])
+
+        state.activate(.start)
+        state.toggleBody(b2)
+        XCTAssertEqual(state.bodies, [b1, b3])
+        XCTAssertEqual(state.active, .start)
+
+        state.removeBody(b1)
+        XCTAssertEqual(state.bodies, [b3])
+        XCTAssertEqual(state.active, .start)
+
+        // Removing the last body activates .bodies.
+        state.toggleBody(b3)
+        XCTAssertTrue(state.bodies.isEmpty)
+        XCTAssertEqual(state.active, .bodies)
+
+        state.toggleBody(b1)
+        state.activate(.end)
+        state.removeBody(b1)
+        XCTAssertTrue(state.bodies.isEmpty)
+        XCTAssertEqual(state.active, .bodies)
+    }
+
+    func testPlaneTargetBlocksToggleBodyAndActivateBodies() {
+        let plane = ConstructionPlaneID()
+        let b1 = BodyID()
+        var state = TranslateToolState(planeID: plane)
+
+        XCTAssertEqual(state.active, .start)
+        state.toggleBody(b1)
+        XCTAssertTrue(state.bodies.isEmpty)
+        XCTAssertEqual(state.planeID, plane)
+
+        state.activate(.bodies)
+        XCTAssertEqual(state.active, .start)
+
+        state.activate(.end)
+        XCTAssertEqual(state.active, .end)
+    }
+
+    func testDeltaSamePointAndPreviewAvailability() {
+        let b1 = BodyID()
+        let origin = SIMD3<Double>(1, 2, 3)
+
+        let missingEnd = TranslateToolState(bodies: [b1], start: origin)
+        XCTAssertNil(missingEnd.delta)
+        XCTAssertFalse(missingEnd.isSamePoint)
+        XCTAssertFalse(missingEnd.hasPreview)
+        XCTAssertFalse(missingEnd.canApply)
+
+        let exactSame = TranslateToolState(bodies: [b1], start: origin, end: origin)
+        XCTAssertEqual(exactSame.delta, .zero)
+        XCTAssertTrue(exactSame.isSamePoint)
+        XCTAssertFalse(exactSame.hasPreview)
+        XCTAssertFalse(exactSame.canApply)
+
+        let withinTolerance = TranslateToolState(
+            bodies: [b1],
+            start: origin,
+            end: origin + SIMD3<Double>(0.5e-9, 0, 0)
+        )
+        XCTAssertTrue(withinTolerance.isSamePoint)
+        XCTAssertFalse(withinTolerance.hasPreview)
+        XCTAssertFalse(withinTolerance.canApply)
+
+        let aboveTolerance = TranslateToolState(
+            bodies: [b1],
+            start: origin,
+            end: origin + SIMD3<Double>(2e-9, 0, 0)
+        )
+        XCTAssertFalse(aboveTolerance.isSamePoint)
+        XCTAssertTrue(aboveTolerance.hasPreview)
+        XCTAssertTrue(aboveTolerance.canApply)
+
+        let moved = TranslateToolState(
+            bodies: [b1],
+            start: origin,
+            end: SIMD3<Double>(4, 6, 3)
+        )
+        XCTAssertEqual(moved.delta, SIMD3<Double>(3, 4, 0))
+        XCTAssertFalse(moved.isSamePoint)
+        XCTAssertTrue(moved.hasPreview)
+        XCTAssertTrue(moved.canApply)
+
+        let noTargets = TranslateToolState(
+            start: origin,
+            end: SIMD3<Double>(4, 6, 3)
+        )
+        XCTAssertFalse(noTargets.hasPreview)
+        XCTAssertFalse(noTargets.canApply)
+    }
+
+    func testPrunedBodiesAndPlaneTarget() {
+        let b1 = BodyID()
+        let b2 = BodyID()
+        let b3 = BodyID()
+        let state = TranslateToolState(bodies: [b1, b2, b3], active: .end)
+
+        let partial = state.pruned(keeping: [b3, b1])
+        XCTAssertEqual(partial.bodies, [b1, b3])
+        XCTAssertEqual(partial.active, .end)
+
+        let emptied = state.pruned(keeping: [])
+        XCTAssertTrue(emptied.bodies.isEmpty)
+        XCTAssertEqual(emptied.active, .bodies)
+
+        let plane = ConstructionPlaneID()
+        let planeState = TranslateToolState(planeID: plane, active: .end)
+        let prunedPlane = planeState.pruned(keeping: [])
+        XCTAssertEqual(prunedPlane.planeID, plane)
+        XCTAssertEqual(prunedPlane.active, .end)
+    }
+
+    func testSplitBodiesPreservesOrder() {
+        let p1 = BodyID()
+        let d1 = BodyID()
+        let p2 = BodyID()
+        let d2 = BodyID()
+        let producers: Set<BodyID> = [p1, p2]
+
+        let split = TranslateToolState.splitBodies([p1, d1, p2, d2]) { producers.contains($0) }
+        XCTAssertEqual(split.parametric, [p1, p2])
+        XCTAssertEqual(split.direct, [d1, d2])
+    }
+
+    func testTranslateToolTextStatusAndInstruction() {
+        XCTAssertEqual(TranslateToolText.title, "Translate")
+
+        let b1 = BodyID()
+        let b2 = BodyID()
+        let plane = ConstructionPlaneID()
+        let p1 = SIMD3<Double>(0, 0, 0)
+        let p2 = SIMD3<Double>(5, 0, 0)
+
+        let empty = TranslateToolState()
+        XCTAssertNil(TranslateToolText.status(state: empty))
+        XCTAssertEqual(TranslateToolText.instruction(state: empty), "Select bodies to move")
+
+        let oneBodyNoStart = TranslateToolState(bodies: [b1])
+        XCTAssertEqual(TranslateToolText.status(state: oneBodyNoStart),
+                       .init(text: "1 body", isFailure: false))
+        XCTAssertEqual(TranslateToolText.instruction(state: oneBodyNoStart), "Tap a start point")
+
+        let twoBodiesNoEnd = TranslateToolState(bodies: [b1, b2], start: p1)
+        XCTAssertEqual(TranslateToolText.status(state: twoBodiesNoEnd),
+                       .init(text: "2 bodies", isFailure: false))
+        XCTAssertEqual(TranslateToolText.instruction(state: twoBodiesNoEnd), "Tap an end point")
+
+        let planeState = TranslateToolState(planeID: plane, start: p1)
+        XCTAssertEqual(TranslateToolText.status(state: planeState),
+                       .init(text: "1 plane", isFailure: false))
+        XCTAssertEqual(TranslateToolText.instruction(state: planeState), "Tap an end point")
+
+        let samePoint = TranslateToolState(bodies: [b1, b2], start: p1, end: p1)
+        XCTAssertEqual(TranslateToolText.status(state: samePoint),
+                       .init(text: "Start and end are the same point", isFailure: true))
+        XCTAssertEqual(TranslateToolText.instruction(state: samePoint), "Tap a point to change it")
+
+        let ready = TranslateToolState(bodies: [b1], start: p1, end: p2)
+        XCTAssertEqual(TranslateToolText.status(state: ready),
+                       .init(text: "1 body", isFailure: false))
+        XCTAssertEqual(TranslateToolText.instruction(state: ready), "Tap a point to change it, or Apply")
+    }
+}
