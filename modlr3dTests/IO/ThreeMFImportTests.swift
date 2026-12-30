@@ -104,14 +104,14 @@ final class ThreeMFImportTests: XCTestCase {
     }
 
     func testSlicerExportIsZUpAndComesBackStanding() throws {
-        // 10 wide, 6 tall (Y), 4 deep, sitting on the ground.
-        let body = box("Post", width: 10, depth: 4, height: 6, at: SIMD3(0, 3, 0))
+        // 10 wide, 4 deep, 6 tall (Z), sitting on the ground.
+        let body = box("Post", width: 10, depth: 4, height: 6, at: SIMD3(0, 0, 0))
         let parts = try MeshImportKit.parts(from: SlicerExport.threeMF(bodies: [body]), fileName: "post.3mf")
         let b = bounds(try XCTUnwrap(parts.first).mesh)
-        XCTAssertEqual(b.max.y - b.min.y, 6, accuracy: 1e-4, "still 6 tall after the round trip through Z-up")
+        XCTAssertEqual(b.max.z - b.min.z, 6, accuracy: 1e-4, "still 6 tall after the round trip through Z-up")
         XCTAssertEqual(b.max.x - b.min.x, 10, accuracy: 1e-4)
-        XCTAssertEqual(b.max.z - b.min.z, 4, accuracy: 1e-4)
-        XCTAssertEqual(b.min.y, 0, accuracy: 1e-4, "on the bed, which is the ground")
+        XCTAssertEqual(b.max.y - b.min.y, 4, accuracy: 1e-4)
+        XCTAssertEqual(b.min.z, 0, accuracy: 1e-4, "on the bed, which is the ground")
     }
 
     // MARK: - What other tools write
@@ -126,12 +126,12 @@ final class ThreeMFImportTests: XCTestCase {
         let parts = try MeshImportKit.parts(from: data, fileName: "tetra.3mf")
         XCTAssertEqual(parts.map(\.name), ["tetra"], "a nameless single object takes the file's name")
         let b = bounds(parts[0].mesh)
-        // The file's +Z (up) is the design's +Y; its +Y is the design's −Z.
+        // Both 3MF and the app are Z-up: axes stay as written, scaled to mm.
+        XCTAssertEqual(b.max.z, 25.4, accuracy: 1e-3)
         XCTAssertEqual(b.max.y, 25.4, accuracy: 1e-3)
-        XCTAssertEqual(b.min.z, -25.4, accuracy: 1e-3)
-        XCTAssertEqual(b.max.z, 0, accuracy: 1e-4)
+        XCTAssertEqual(b.min.y, 0, accuracy: 1e-4)
         XCTAssertEqual(MeasureKit.bodyVolume(parts[0].mesh), pow(25.4, 3) / 6, accuracy: 1e-2,
-                       "positive: the turn kept the winding outward")
+                       "positive: the import kept the winding outward")
         XCTAssertNil(parts[0].material)
     }
 
@@ -154,7 +154,7 @@ final class ThreeMFImportTests: XCTestCase {
         let b = bounds(parts[0].mesh)
         XCTAssertEqual(b.max.x, 22, accuracy: 1e-4, "(10 + 1) × 2")
         XCTAssertEqual(b.min.x, -22, accuracy: 1e-4)
-        XCTAssertEqual(b.min.y, 5, accuracy: 1e-4, "the item's +5 in z is up")
+        XCTAssertEqual(b.min.z, 5, accuracy: 1e-4, "the item's +5 in z is up")
         XCTAssertEqual(MeasureKit.bodyVolume(parts[0].mesh), 2 * 8.0 / 6, accuracy: 1e-4,
                        "both copies count positive: the mirrored one was rewound")
     }

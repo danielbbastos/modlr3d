@@ -26,13 +26,14 @@ final class DecalTests: XCTestCase {
     }
 
     func testAWallDecalStandsUprightAndATopDecalFacesAway() {
-        let wall = DecalKit.frame(decal(normal: SIMD3(0, 0, 1)))
-        assertClose(wall.v, SIMD3(0, 1, 0))
+        let wall = DecalKit.frame(decal(normal: SIMD3(0, -1, 0)))
+        assertClose(wall.v, SIMD3(0, 0, 1))
         assertClose(wall.u, SIMD3(1, 0, 0))
         assertClose(simd_cross(wall.u, wall.v), wall.n)
-        // Looking down on a top face: up the decal is away from the viewer (-Z).
-        let top = DecalKit.frame(decal(normal: SIMD3(0, 1, 0)))
-        assertClose(top.v, SIMD3(0, 0, -1))
+        // Looking down on a top face (+Z): up the decal is away from the viewer (+Y).
+        let top = DecalKit.frame(decal(normal: SIMD3(0, 0, 1)))
+        assertClose(top.v, SIMD3(0, 1, 0))
+        assertClose(top.u, SIMD3(1, 0, 0))
         assertClose(simd_cross(top.u, top.v), top.n)
     }
 

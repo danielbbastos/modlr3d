@@ -61,7 +61,7 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
     init(
         sources: [BodyID],
         center: SIMD3<Double>,
-        axis: SIMD3<Double> = SIMD3(0, 1, 0),
+        axis: SIMD3<Double> = SIMD3(0, 0, 1),
         activeRing: Int? = nil,
         constructionAxisID: ConstructionAxisID? = nil,
         angleType: PatternDirection.DistanceType = .total,
@@ -71,7 +71,7 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
     ) {
         self.sources = sources
         self.center = center
-        self.axis = simd_length(axis) > 1e-12 ? simd_normalize(axis) : SIMD3(0, 1, 0)
+        self.axis = simd_length(axis) > 1e-12 ? simd_normalize(axis) : SIMD3(0, 0, 1)
         self.activeRing = activeRing
         self.constructionAxisID = constructionAxisID
         self.angleType = angleType
@@ -299,7 +299,7 @@ nonisolated struct CircularPatternState: Equatable, Sendable {
 
     /// The tool filled from a recorded circular step.
     static func from(spec: PatternSpec, sources: [BodyID], result: BooleanIntent? = nil) -> CircularPatternState {
-        let unit = simd_length(spec.axis) > 1e-12 ? simd_normalize(spec.axis) : SIMD3(0, 1, 0)
+        let unit = simd_length(spec.axis) > 1e-12 ? simd_normalize(spec.axis) : SIMD3(0, 0, 1)
         var state = CircularPatternState(
             sources: sources,
             center: spec.center,

@@ -1633,14 +1633,6 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         renderer?.camera.gridMinorSpacing(imperial: AppSettings.shared.unit.isImperial) ?? 1
     }
 
-    func setProjection(orthographic: Bool) {
-        guard let renderer else { return }
-        renderer.camera.projection = orthographic
-            ? .orthographic
-            : .perspective(fovY: TurntableCamera.defaultFovY)
-        view?.setNeedsDisplay()
-    }
-
     /// Degrees between the camera eye-line and the plane normal (either side).
     private func offAngleDegrees(to plane: SketchPlane) -> Double {
         guard let renderer else { return 0 }
@@ -1745,13 +1737,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         }
         // Turntable angles that put the eye along the plane normal.
         target.elevation = min(
-            max(asin(min(max(normal.y, -1), 1)), -TurntableCamera.elevationLimit),
+            max(asin(min(max(normal.z, -1), 1)), -TurntableCamera.elevationLimit),
             TurntableCamera.elevationLimit
         )
         // A horizontal plane keeps the current heading squared to a
         // quadrant: looking straight down, the azimuth is the screen roll.
-        target.azimuth = (abs(normal.x) + abs(normal.z)) > 1e-5
-            ? atan2(normal.x, normal.z) : StandardView.nearestQuadrant(renderer.camera.azimuth)
+        target.azimuth = (abs(normal.x) + abs(normal.y)) > 1e-5
+            ? atan2(normal.x, -normal.y) : StandardView.nearestQuadrant(renderer.camera.azimuth)
         target.target = originF
         target.distance = max(renderer.camera.distance, 14)
         target.roll = 0

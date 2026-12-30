@@ -29,13 +29,13 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 
 - **Millimetres and degrees** in every feature. Only sketch-entity angles
   (arc `startAngle`/`endAngle`, polygon/ellipse `rotation`) are radians.
-- **Y is up.** The ground is the XZ plane. A default sketch (`sketch.create`
-  with no args) lies on the ground: sketch `(u, v)` is world `(u, 0, −v)`,
-  and a positive extrude grows **up** (+Y). A sketch on top of a body sits at
-  `origin: [0, h, 0]` with the same axes.
+- **Z is up.** The ground is the XY plane. A default sketch (`sketch.create`
+  with no args) lies on the ground: sketch `(u, v)` is world `(u, v, 0)`,
+  and a positive extrude grows **up** (+Z). A sketch on top of a body sits at
+  `origin: [0, 0, h]` with the same axes.
 - A **vertical** sketch for side profiles and revolves:
-  `{"origin":[0,0,0],"xAxis":[1,0,0],"yAxis":[0,1,0]}` — then `u` is world X
-  (the radius) and `v` is world Y (the height).
+  `{"origin":[0,0,0],"xAxis":[1,0,0],"yAxis":[0,0,1]}` — then `u` is world X
+  (the radius) and `v` is world Z (the height).
 - **Profiles are found by a seed point**: `seedPoint` is any point strictly
   inside the closed region, in sketch `(u, v)`. **One seed = one region**: a
   sketch with three circles cuts only the seeded one. Several holes are one
@@ -91,9 +91,9 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `feature.fillet` | `bodyID`, `radius`, `edges` `[edgeIndex,…]` |
 | `feature.chamfer` | `bodyID`, `setback`, `edges` `[edgeIndex,…]` |
 | `feature.boolean` | `kind` (`union` / `subtract` / `intersect`), `targetBodyID`, `toolBodyIDs[]` |
-| `feature.pattern` | `bodyID`, `count` (total, including the original); `kind` `circular` (default: about `axis`, default +Y, through `center`, over `totalAngleDegrees` 360, optional `angleType` `total` or `spacing`, `rotateInstances` true/false), `linear` (`axis` = direction, `spacing` mm; or instead `directions`: 1 to 3 `{axis, distance, count, distanceType}` for a line, grid or block, `distanceType` `spacing` (between neighbours, default) or `total` (first to last), `count` per direction including the original), or `alongPath` (`path` of `{shape: line\|arc\|spline, points}` or `polyline`, optional `distanceType` `spacing` (default) or `total`, `spacing` mm, `rotateInstances` false = Uniform (default) / true = Follow Path, `reverseDirection` bool). `bodyIDs` patterns several bodies at once. At most 1000 bodies in all. Optional `boolean` `union`, `subtract` or `intersect` with `booleanTargets` (body ids). Union joins the targets (optional, none of them patterned), the originals and every copy wherever they touch: one body per group that touches, and what touches nothing stays a body of its own; it fails only when no two touch. Subtract cuts the targets, and intersect keeps what each target shares with the originals and copies together; the originals are used up. A patterned body can itself be a target of these two: only the copies then act on it, and it stays as the result. A target a subtract does not reach fails with a message and leaves the bodies as they were. With a `boolean`, every body must have been made by a feature: an import or a copy is refused (`body_without_history`) and nothing changes |
+| `feature.pattern` | `bodyID`, `count` (total, including the original); `kind` `circular` (default: about `axis`, default +Z, through `center`, over `totalAngleDegrees` 360, optional `angleType` `total` or `spacing`, `rotateInstances` true/false), `linear` (`axis` = direction, `spacing` mm; or instead `directions`: 1 to 3 `{axis, distance, count, distanceType}` for a line, grid or block, `distanceType` `spacing` (between neighbours, default) or `total` (first to last), `count` per direction including the original), or `alongPath` (`path` of `{shape: line\|arc\|spline, points}` or `polyline`, optional `distanceType` `spacing` (default) or `total`, `spacing` mm, `rotateInstances` false = Uniform (default) / true = Follow Path, `reverseDirection` bool). `bodyIDs` patterns several bodies at once. At most 1000 bodies in all. Optional `boolean` `union`, `subtract` or `intersect` with `booleanTargets` (body ids). Union joins the targets (optional, none of them patterned), the originals and every copy wherever they touch: one body per group that touches, and what touches nothing stays a body of its own; it fails only when no two touch. Subtract cuts the targets, and intersect keeps what each target shares with the originals and copies together; the originals are used up. A patterned body can itself be a target of these two: only the copies then act on it, and it stays as the result. A target a subtract does not reach fails with a message and leaves the bodies as they were. With a `boolean`, every body must have been made by a feature: an import or a copy is refused (`body_without_history`) and nothing changes |
 | `feature.mirror` | `bodyID`, `planeOrigin`, `planeNormal`; `keepOriginal` true (default) leaves a mirrored copy, false moves the body |
-| `feature.transform` | `bodyID`; `translation` `[x,y,z]` and/or `rotationDegrees` with `rotationAxis` (default +Z — pass `[0,1,0]` to turn about the vertical) and `rotationCenter`, and/or `scale`. Moves in place, same id |
+| `feature.transform` | `bodyID`; `translation` `[x,y,z]` and/or `rotationDegrees` with `rotationAxis` (default +Z, the vertical) and `rotationCenter`, and/or `scale`. Moves in place, same id |
 | `feature.pushPull` | `bodyID`, `face`, `distance` (negative pushes in) |
 | `feature.moveFace` / `scaleFace` / `rotateFace` | `bodyID`, `face`; `delta` `[du,dv,dn]` in the face's basis / `factor` / `angleDegrees` (+ `axis`) |
 | `feature.draftFace` | `bodyID`, `face`, `angleDegrees` (±89); the neutral plane defaults to the ground |
@@ -293,9 +293,9 @@ MCP: `document.export` with `format: "stl"` (or `"3mf"`), **`up: "z"`**,
 the file lands in the person's Downloads folder and the reply gives
 `fileName`, `path`, `sizeMM` (width × depth × height as written — check it
 against what was asked) and `triangles`. Over curl:
-`GET "/v1/export?format=stl&up=z&body=<id>" -o part.stl`. Slicers are Z-up,
-the app is Y-up, and `up:"z"` stands the part on the bed exactly as it
-stands on the ground plane here. Units are millimetres. `format: "step"`
+`GET "/v1/export?format=stl&up=z&body=<id>" -o part.stl`. Slicers and the
+app are both Z-up, so the part exports standing on the XY ground plane as
+modelled. Units are millimetres. `format: "step"`
 hands the exact B-rep to another CAD tool; STL carries no colour.
 
 Design for the printer while modelling, not after: walls ≥ 1.2 mm (three

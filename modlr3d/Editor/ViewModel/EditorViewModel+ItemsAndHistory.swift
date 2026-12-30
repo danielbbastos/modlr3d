@@ -423,6 +423,23 @@ extension EditorViewModel {
             title: hidden ? L("Hide Folder") : L("Show Folder"), commands: commands))
     }
 
+    /// Whether an item row in the Items panel is currently selected in the viewport.
+    func isItemSelected(_ key: DocumentItemKey) -> Bool {
+        switch key {
+        case .body(let id):
+            return selection.contains(id) || (armedBooleanTool?.picked.contains(id) ?? false)
+        case .sketch(let id):
+            return activeSketch?.id == id
+                || selectedModelSketchEntities.contains { $0.sketch.id == id }
+        case .image(let id):
+            return selectedImage?.id == id
+        case .plane(let id):
+            return selectedPlane?.id == id
+        case .axis:
+            return false
+        }
+    }
+
     /// Body row tap: the body joins what is picked, or leaves it when it is
     /// not all there is. A primitive picked alone opens dimension editing.
     /// While Union, Subtract or Intersect is armed the row picks for it.

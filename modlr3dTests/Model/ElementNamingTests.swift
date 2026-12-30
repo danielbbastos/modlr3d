@@ -1110,7 +1110,7 @@ final class ElementNamingTests: XCTestCase {
         let sketches = [
             Sketch(id: sketchA, name: "A", plane: .ground, entities: [
                 .rect(id: rectA, min: SIMD2(-5, -5), max: SIMD2(5, 5))]),
-            Sketch(id: sketchB, name: "B", plane: .offsetGround(y: 10), entities: [
+            Sketch(id: sketchB, name: "B", plane: .offsetGround(z: 10), entities: [
                 .rect(id: rectB, min: SIMD2(-3, -3), max: SIMD2(3, 3))]),
         ]
         let result = evaluate(nodes, sketches)

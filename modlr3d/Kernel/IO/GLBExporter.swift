@@ -14,6 +14,8 @@
 //  (`ExportAppearance`). A body is one primitive per material it wears, all
 //  sharing its vertices.
 //  Convention: 1 model unit = 1 mm; glTF is meters-agnostic so no scaling.
+//  Coordinate frame: Modlr is Z-up while glTF 2.0 is right-handed Y-up, so
+//  positions and normals are rotated −90° about +X: (x, y, z) → (x, z, -y).
 //
 
 import Foundation
@@ -52,16 +54,18 @@ nonisolated enum GLBExporter {
             var hi = SIMD3<Double>(repeating: -.infinity)
             for p in body.render.positions {
                 let world = transform.applying(to: SIMD3<Double>(p))
-                lo = simd_min(lo, world)
-                hi = simd_max(hi, world)
-                positions.append(SIMD3<Float>(world))
+                let gltf = SIMD3<Double>(world.x, world.z, -world.y)
+                lo = simd_min(lo, gltf)
+                hi = simd_max(hi, gltf)
+                positions.append(SIMD3<Float>(gltf))
             }
             var normals = [SIMD3<Float>]()
             normals.reserveCapacity(body.render.normals.count)
             for n in body.render.normals {
                 // Uniform scale: rotating the normal is sufficient.
                 let world = simd_normalize(transform.rotation.act(SIMD3<Double>(n)))
-                normals.append(SIMD3<Float>(world))
+                let gltf = SIMD3<Double>(world.x, world.z, -world.y)
+                normals.append(SIMD3<Float>(gltf))
             }
 
             let positionView = appendView(

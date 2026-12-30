@@ -2,8 +2,8 @@
 //  Camera.swift
 //  modlr3d
 //
-//  Turntable camera (stable Y-up, the CAD convention): orbit azimuth/elevation
-//  around a target, dolly by distance, pan moves the target in the view plane.
+//  Turntable camera (stable Z-up): orbit azimuth/elevation around a target,
+//  dolly by distance, pan moves the target in the view plane.
 //
 
 import Foundation
@@ -29,7 +29,7 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
 
     var target: SIMD3<Float> = .zero
     var distance: Float = TurntableCamera.defaultDistance
-    var azimuth: Float = .pi / 5      // radians around +Y, 0 looks down -Z
+    var azimuth: Float = .pi / 5      // radians around +Z, 0 looks from -Y toward +Y
     var elevation: Float = .pi / 7    // radians above the ground plane
     var projection: CameraProjection = .perspective(fovY: TurntableCamera.defaultFovY)
     /// Turn of the picture about the line of sight, radians; positive turns
@@ -44,7 +44,7 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
     static let defaultDistance: Float = Float(2 * GridScale.cellsPerView) / (2 * tan(defaultFovY * 0.5))
     /// A true plan view: the view matrix takes its up vector from the
     /// orbit angles (`up`), so ±90° no longer degenerates the way a fixed
-    /// Y-up look-at did — and Top / Bottom / a horizontal face read as flat.
+    /// Z-up look-at did — and Top / Bottom / a horizontal face read as flat.
     static let elevationLimit: Float = .pi / 2
     /// Farthest a pinch can dolly out, mm (100 m: a room scan still fits).
     static let maxZoomDistance: Float = 100_000
@@ -58,13 +58,14 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
         return Self.defaultFovY
     }
 
-    /// The unit direction from the target to the eye. Panning keeps it.
+    /// The unit direction from the target to the eye (Z-up: azimuth 0 looks
+    /// from -Y Front, +π/2 from +X Right; elevation +π/2 from +Z Top).
     var side: SIMD3<Float> {
         let ce = cos(elevation)
         return SIMD3(
             ce * sin(azimuth),
-            sin(elevation),
-            ce * cos(azimuth)
+            -ce * cos(azimuth),
+            sin(elevation)
         )
     }
 
@@ -75,15 +76,18 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
     }
 
     /// Screen-up in world space: the direction the eye moves as elevation
-    /// grows, always square to the view. Below ±90° it is world Y projected
-    /// onto the view plane (the old fixed Y-up result); at ±90° it stays
-    /// defined, pointing along the azimuth.
+    /// grows, always square to the view. Below ±90° it is world Z projected
+    /// onto the view plane; at ±90° it stays defined, pointing along the azimuth.
     var up: SIMD3<Float> {
-        let level = SIMD3(-sin(elevation) * sin(azimuth), cos(elevation), -sin(elevation) * cos(azimuth))
+        let level = SIMD3(
+            -sin(elevation) * sin(azimuth),
+            sin(elevation) * cos(azimuth),
+            cos(elevation)
+        )
         guard roll != 0 else { return level }
         // Turned about the line of sight: toward screen-right turns the
         // picture counter-clockwise.
-        let back = SIMD3(cos(elevation) * sin(azimuth), sin(elevation), cos(elevation) * cos(azimuth))
+        let back = side
         let right = simd_cross(level, back)
         return level * cos(roll) + right * sin(roll)
     }
@@ -311,8 +315,8 @@ nonisolated enum StandardView: String, CaseIterable, Identifiable, Sendable {
     var viewAxis: SIMD3<Double>? {
         switch self {
         case .isometric: return nil
-        case .top, .bottom: return SIMD3(0, 1, 0)
-        case .front, .back: return SIMD3(0, 0, 1)
+        case .top, .bottom: return SIMD3(0, 0, 1)
+        case .front, .back: return SIMD3(0, 1, 0)
         case .right, .left: return SIMD3(1, 0, 0)
         }
     }

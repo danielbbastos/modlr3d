@@ -52,11 +52,11 @@ extension EditorViewModel {
         let rest = Self.scaleArrowRestOffset(unit: unit)
         func offset(_ factor: Double) -> Double { ScaleToolState.arrowOffset(factor: factor, restOffset: rest) }
         if state.mode == .uniform || !state.supportsNonUniform {
-            let dir = SIMD3<Double>(0, 1, 0)
+            let dir = SIMD3<Double>(0, 0, 1)
             return [
                 ScaleArrow(
-                    index: 1,
-                    axisName: "Y",
+                    index: 2,
+                    axisName: "Z",
                     direction: dir,
                     centre: pivot + dir * offset(state.uniformFactor),
                     factor: state.uniformFactor,

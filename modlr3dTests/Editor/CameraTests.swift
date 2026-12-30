@@ -17,6 +17,26 @@ final class CameraTests: XCTestCase {
 
     // MARK: - Zoom
 
+    /// On the default isometric view (+Z up): +Z points straight up, +X points
+    /// bottom-right, and +Y points top-right.
+    func testDefaultIsometricWorldAxisScreenDirections() {
+        let camera = TurntableCamera()
+        let view = camera.viewMatrix
+        let right = SIMD3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
+        let up = SIMD3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
+
+        let xAxis = SIMD3<Float>(1, 0, 0)
+        let yAxis = SIMD3<Float>(0, 1, 0)
+        let zAxis = SIMD3<Float>(0, 0, 1)
+
+        XCTAssertEqual(simd_dot(zAxis, right), 0, accuracy: 1e-5, "+Z has no horizontal tilt")
+        XCTAssertGreaterThan(simd_dot(zAxis, up), 0.8, "+Z points straight up")
+        XCTAssertGreaterThan(simd_dot(xAxis, right), 0, "+X points right")
+        XCTAssertLessThan(simd_dot(xAxis, up), 0, "+X points down (bottom-right)")
+        XCTAssertGreaterThan(simd_dot(yAxis, right), 0, "+Y points right")
+        XCTAssertGreaterThan(simd_dot(yAxis, up), 0, "+Y points up (top-right)")
+    }
+
     /// A design opens on a 1 mm grid that still follows the zoom.
     func testTheDefaultViewShowsAOneMillimetreGrid() {
         XCTAssertEqual(TurntableCamera().gridMinorSpacing(), 1)
@@ -74,9 +94,9 @@ final class CameraTests: XCTestCase {
 
     // MARK: - Fit
 
-    /// The 40 × 24 mm mounting plate with its 4.5 mm boss (Y up).
-    private let plateMin = SIMD3<Float>(-20, 0, -12)
-    private let plateMax = SIMD3<Float>(20, 10.5, 12)
+    /// The 40 × 24 mm mounting plate with its 4.5 mm boss (Z up).
+    private let plateMin = SIMD3<Float>(-20, -12, 0)
+    private let plateMax = SIMD3<Float>(20, 12, 10.5)
 
     /// Largest |NDC| over the AABB's eight corners: ≤ 1 means all in frame.
     private func worstCornerNDC(_ camera: TurntableCamera, aspect: Float,
@@ -266,7 +286,7 @@ final class CameraTests: XCTestCase {
         // NDC y = 1 — same as the perspective frustum at that depth.
         let halfHeight = camera.distance * tan(camera.fovY * 0.5)
         let view = camera.viewMatrix
-        let world = camera.target + SIMD3(0, halfHeight, 0)
+        let world = camera.target + SIMD3(0, 0, halfHeight)
         let eye = view * SIMD4(world, 1)
         var clip = projection * eye
         clip /= clip.w
@@ -400,19 +420,19 @@ final class CameraTests: XCTestCase {
             let top = StandardView.top.applied(to: camera)
             let vp = top.viewProjection(aspect: 1.5)
             for c in 0..<4 { for r in 0..<4 { XCTAssertTrue(vp[c][r].isFinite) } }
-            // The top and bottom of a vertical edge land on the same pixel.
-            let a = vp * SIMD4<Float>(3, 0, -2, 1)
-            let b = vp * SIMD4<Float>(3, 10, -2, 1)
+            // The top and bottom of a vertical (Z) edge land on the same pixel.
+            let a = vp * SIMD4<Float>(3, -2, 0, 1)
+            let b = vp * SIMD4<Float>(3, -2, 10, 1)
             XCTAssertEqual(a.x / a.w, b.x / b.w, accuracy: 1e-5)
             XCTAssertEqual(a.y / a.w, b.y / b.w, accuracy: 1e-5)
         }
     }
 
-    /// Below the pole the angle-derived up matches the old fixed Y-up look-at.
+    /// Below the pole the angle-derived up matches a fixed Z-up look-at.
     func testUpMatchesWorldYLookAtOffThePole() {
         var camera = TurntableCamera()
         camera.azimuth = 0.7; camera.elevation = 0.4
-        let old = Matrices.lookAt(eye: camera.position, target: camera.target, up: SIMD3(0, 1, 0))
+        let old = Matrices.lookAt(eye: camera.position, target: camera.target, up: SIMD3(0, 0, 1))
         let new = camera.viewMatrix
         for c in 0..<4 { for r in 0..<4 { XCTAssertEqual(old[c][r], new[c][r], accuracy: 1e-5) } }
     }

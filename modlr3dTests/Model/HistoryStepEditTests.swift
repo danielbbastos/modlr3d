@@ -106,11 +106,11 @@ final class HistoryStepEditTests: XCTestCase {
     /// up, and a square on its top joined to it 3 more.
     private func extruded(formula: String? = nil) throws -> Extruded {
         let vm = try makeViewModel()
-        let sketch = Sketch(name: "Base", plane: .offsetGround(y: 0), entities: [
+        let sketch = Sketch(name: "Base", plane: .offsetGround(z: 0), entities: [
             .rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4)),
             .rect(id: UUID(), min: SIMD2(6, 0), max: SIMD2(10, 4)),
         ])
-        let lid = Sketch(name: "Lid", plane: .offsetGround(y: 5),
+        let lid = Sketch(name: "Lid", plane: .offsetGround(z: 5),
                          entities: [.rect(id: UUID(), min: SIMD2(1, 1), max: SIMD2(3, 3))])
         vm.session.perform(AddSketchCommand(sketch: sketch))
         vm.session.perform(AddSketchCommand(sketch: lid))
@@ -320,7 +320,7 @@ final class HistoryStepEditTests: XCTestCase {
         let f = try extruded()
         let vm = f.vm
         // Nearer the eye than the edited sketch, over its second square.
-        var over = Sketch(name: "Over", plane: .offsetGround(y: 8),
+        var over = Sketch(name: "Over", plane: .offsetGround(z: 8),
                           entities: [.rect(id: UUID(), min: SIMD2(5, -9), max: SIMD2(11, 9))])
         over.isHidden = true
         vm.session.perform(AddSketchCommand(sketch: over))
@@ -488,7 +488,7 @@ final class HistoryStepEditTests: XCTestCase {
                 spec: .box(width: 4, depth: 4, height: 4), placement: placement), outputBodyIDs: [body]), body)
         }
         let merged = box(5), inner = box(8), apart = box(40), other = box(43)
-        let lid = Sketch(name: "Rib", plane: .offsetGround(y: 8),
+        let lid = Sketch(name: "Rib", plane: .offsetGround(z: 8),
                          entities: [.rect(id: UUID(), min: SIMD2(1.5, 1.5), max: SIMD2(2.5, 2.5))])
         vm.session.perform(AddSketchCommand(sketch: lid))
         let base = BodyRef(producer: f.top, bodyID: f.baseBody)
@@ -745,7 +745,7 @@ final class HistoryStepEditTests: XCTestCase {
 
     private func swept(helix: Bool = false, designed: Bool = true) throws -> (EditorViewModel, FeatureID) {
         let vm = try makeViewModel()
-        let profile = Sketch(name: "Section", plane: .offsetGround(y: 0),
+        let profile = Sketch(name: "Section", plane: .offsetGround(z: 0),
                              entities: [.rect(id: UUID(), min: SIMD2(-1, -1), max: SIMD2(1, 1))])
         let side = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
         let line = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(0, 10))

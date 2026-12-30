@@ -371,7 +371,7 @@ final class HistoryRowTests: XCTestCase {
         let s = await steps(vm)
         for id in [s.fillet, s.shell, s.cut] {
             let sketches = vm.session.document.sketches.count
-            vm.beginSketch(on: .offsetGround(y: 0), tool: .line)
+            vm.beginSketch(on: .offsetGround(z: 0), tool: .line)
             guard case .sketching = vm.mode else { return XCTFail("sketching") }
             XCTAssertEqual(vm.session.document.sketches.count, sketches + 1)
             vm.selectHistoryRow(id)

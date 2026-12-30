@@ -16,10 +16,10 @@ import simd
 // MARK: - Pure: frame map + merge
 
 final class SketchFrameMapTests: XCTestCase {
-    /// Coplanar with the ground, facing up, turned a quarter and shifted.
-    static let turned = SketchPlane(origin: SIMD3(5, 0, 3), xAxis: SIMD3(0, 0, -1), yAxis: SIMD3(-1, 0, 0))
-    /// Coplanar with the ground but facing down (opposite normal).
-    static let flipped = SketchPlane(origin: SIMD3(-2, 0, 1), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, 1))
+    /// Coplanar with the ground (z = 0), facing up, turned a quarter and shifted.
+    static let turned = SketchPlane(origin: SIMD3(5, 3, 0), xAxis: SIMD3(0, 1, 0), yAxis: SIMD3(-1, 0, 0))
+    /// Coplanar with the ground (z = 0) but facing down (opposite normal).
+    static let flipped = SketchPlane(origin: SIMD3(-2, 1, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, -1, 0))
 
     private func assertWorld(_ a: SIMD3<Double>, _ b: SIMD3<Double>, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertLessThan(simd_distance(a, b), 1e-9, "\(a) vs \(b)", file: file, line: line)
@@ -34,7 +34,7 @@ final class SketchFrameMapTests: XCTestCase {
         }
         XCTAssertFalse(try XCTUnwrap(SketchTransform.frameMap(from: Self.turned, to: .ground)).mirrored)
         XCTAssertTrue(try XCTUnwrap(SketchTransform.frameMap(from: Self.flipped, to: .ground)).mirrored)
-        XCTAssertNil(SketchTransform.frameMap(from: .offsetGround(y: 1), to: .ground), "parallel, not coplanar")
+        XCTAssertNil(SketchTransform.frameMap(from: .offsetGround(z: 1), to: .ground), "parallel, not coplanar")
     }
 
     func testCurvedEntitiesKeepTheirWorldShapeThroughTheMap() throws {
@@ -79,7 +79,7 @@ final class SketchFrameMapTests: XCTestCase {
         let turned = try XCTUnwrap(SketchTransform.frameMap(from: Self.turned, to: .ground))
         XCTAssertNil(SketchTransform.map(entities: [rect], by: turned))
         let shift = try XCTUnwrap(SketchTransform.frameMap(from: .ground,
-            to: SketchPlane(origin: SIMD3(1, 0, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, -1))))
+            to: SketchPlane(origin: SIMD3(1, 0, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))))
         XCTAssertEqual(SketchTransform.map(entities: [rect], by: shift),
                        [.rect(id: rect.id, min: SIMD2(-1, 0), max: SIMD2(1, 1))])
     }
@@ -128,14 +128,14 @@ final class SketchFrameMapTests: XCTestCase {
         XCTAssertEqual(merged.lineDimensionKinds, [a.id: .vertical, b.id: .horizontal])
         // An odd turn cannot keep them at all.
         let s = 1 / sqrt(2.0)
-        source.plane = SketchPlane(origin: .zero, xAxis: SIMD3(s, 0, -s), yAxis: SIMD3(-s, 0, -s))
+        source.plane = SketchPlane(origin: .zero, xAxis: SIMD3(s, s, 0), yAxis: SIMD3(-s, s, 0))
         XCTAssertEqual(SketchMerge.merge([source], into: Sketch(plane: .ground), features: FeatureGraph()).failureValue,
                        .axisRelationCannotTurn)
     }
 
     func testMergeRefusesAxisRelationsUnderAnOddTurn() {
         let s = 1 / sqrt(2.0)
-        let odd = SketchPlane(origin: .zero, xAxis: SIMD3(s, 0, -s), yAxis: SIMD3(-s, 0, -s))
+        let odd = SketchPlane(origin: .zero, xAxis: SIMD3(s, s, 0), yAxis: SIMD3(-s, s, 0))
         let line = SketchEntity.line(id: UUID(), a: .zero, b: SIMD2(1, 0))
         let source = Sketch(plane: odd, entities: [line],
                             constraints: [SketchConstraint(kind: .horizontal,
@@ -162,7 +162,6 @@ final class SketchMenuTests: XCTestCase {
         func fitScene() {}
         func moveCameraHeadOn(to plane: SketchPlane) { headOn.append(plane) }
         func animateToStandardView(_ view: StandardView) {}
-        func setProjection(orthographic: Bool) {}
         func fitTo(bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) {}
         func worldToScreenPoint(_ world: SIMD3<Double>) -> CGPoint? { nil }
         func offAxisDegrees(to plane: SketchPlane) -> Double { 0 }
@@ -212,17 +211,17 @@ final class SketchMenuTests: XCTestCase {
         s.constructionEntityIDs = [guide.id]
         XCTAssertEqual(EditorViewModel.shapeCount(of: s), 2, "the square and the circle; construction ignored")
         XCTAssertEqual(EditorViewModel.planeName(of: .ground, constructionPlanes: []), L("Top plane"))
-        XCTAssertEqual(EditorViewModel.planeName(of: .offsetGround(y: 3), constructionPlanes: []), L("Custom plane"))
+        XCTAssertEqual(EditorViewModel.planeName(of: .offsetGround(z: 3), constructionPlanes: []), L("Custom plane"))
         XCTAssertEqual(EditorViewModel.planeName(
-            of: .offsetGround(y: 3),
-            constructionPlanes: [ConstructionPlane(plane: .offsetGround(y: 3), size: 10)]), L("Construction plane"))
+            of: .offsetGround(z: 3),
+            constructionPlanes: [ConstructionPlane(plane: .offsetGround(z: 3), size: 10)]), L("Construction plane"))
     }
 
     func testOtherSketchesOnThePlaneSkipHiddenAndParallelOnes() throws {
         let (vm, _) = try makeViewModel()
         let a = seed(vm, square(0, 0, 1), name: "A")
         seed(vm, square(5, 5, 1), plane: SketchFrameMapTests.turned, name: "B")
-        seed(vm, square(0, 0, 1), plane: .offsetGround(y: 2), name: "Parallel")
+        seed(vm, square(0, 0, 1), plane: .offsetGround(z: 2), name: "Parallel")
         let hidden = seed(vm, square(0, 0, 1), name: "Hidden")
         vm.session.perform(SetItemVisibilityCommand(item: .sketch(hidden.id), isHidden: true))
         vm.openItemSketch(a.id)

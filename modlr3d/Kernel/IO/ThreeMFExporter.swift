@@ -8,10 +8,9 @@
 //  central directory). Transforms are baked; unit is millimeter per the
 //  1 unit = 1 mm convention.
 //
-//  3MF is Z-up. The plain export writes the design as it is modelled (Y-up)
-//  and says so in an `mdlr:UpAxis` metadata entry, which `ThreeMFImporter`
-//  reads so the file comes back as it left; a file already turned Z-up (the
-//  slicer export, `up=z`) carries no entry and is standard 3MF.
+//  Both 3MF and the app are Z-up. Exports write the design as modelled with
+//  no `mdlr:UpAxis` metadata entry; `yUp: true` is reserved for legacy Y-up
+//  data that `ThreeMFImporter` rotates into Z-up on import.
 //
 
 import Foundation
@@ -19,9 +18,9 @@ import simd
 
 nonisolated enum ThreeMFExporter {
 
-    /// `yUp`: the bodies are in the design's own Y-up frame (the default);
-    /// false when they were already turned to 3MF's Z-up.
-    static func threeMF(bodies: [Body], yUp: Bool = true) -> Data {
+    /// `yUp`: false for native Z-up exports (the default); true only when
+    /// tagging legacy Y-up geometry with `mdlr:UpAxis`.
+    static func threeMF(bodies: [Body], yUp: Bool = false) -> Data {
         var zip = MinimalZipWriter()
         zip.addFile(path: "[Content_Types].xml", data: Data(contentTypesXML.utf8))
         zip.addFile(path: "_rels/.rels", data: Data(relsXML.utf8))
@@ -54,7 +53,7 @@ nonisolated enum ThreeMFExporter {
     /// `pindex` give the body's material and a triangle's `pid` / `p1` a
     /// painted face's. A design without materials has no group and no
     /// property attributes, as before.
-    static func modelXML(bodies: [Body], yUp: Bool = true) -> String {
+    static func modelXML(bodies: [Body], yUp: Bool = false) -> String {
         let palette = ExportAppearance.palette(for: bodies)
         // Objects are 1…n, so the group takes n + 1. It is written first:
         // a resource has to appear before whatever refers to it.

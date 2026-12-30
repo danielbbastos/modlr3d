@@ -13,45 +13,15 @@ import SwiftUI
 struct GridSizeButton: View {
     @Bindable var viewModel: EditorViewModel
     @Bindable private var settings = AppSettings.shared
+    var isPresented = false
+    var onToggle: () -> Void = {}
 
     var body: some View {
         // The size follows the zoom: re-read on every camera move.
         let _ = viewModel.cameraEpoch
         let spacing = viewModel.gridSpacingMM
         let locked = viewModel.lockedGridSpacing != nil
-        Menu {
-            Section("Units") {
-                Picker("Units", selection: $settings.unit) {
-                    ForEach(DisplayUnit.allCases, id: \.self) { unit in
-                        Text(Self.unitName(unit)).tag(unit)
-                    }
-                }
-                .accessibilityIdentifier("GridUnitPicker")
-            }
-            Section {
-                Toggle(isOn: Binding(
-                    get: { locked },
-                    set: { $0 ? viewModel.lockGridSize(spacing) : viewModel.unlockGridSize() })) {
-                    Label(L("Lock Grid Size (\(Self.label(spacing, unit: settings.unit)))"),
-                          systemImage: "lock")
-                }
-                .accessibilityIdentifier("GridLockToggle")
-                Menu("Lock At") {
-                    ForEach(Self.nearbySizes(spacing, imperial: settings.unit.isImperial), id: \.self) { size in
-                        Button {
-                            viewModel.lockGridSize(size)
-                        } label: {
-                            if locked && abs(size - spacing) < 1e-9 {
-                                Label(Self.label(size, unit: settings.unit), systemImage: "checkmark")
-                            } else {
-                                Text(Self.label(size, unit: settings.unit))
-                            }
-                        }
-                    }
-                }
-                .accessibilityIdentifier("GridLockAtMenu")
-            }
-        } label: {
+        Button(action: onToggle) {
             HStack(spacing: 5) {
                 Image(systemName: locked ? "lock.fill" : "grid")
                     .font(.footnote)
@@ -59,15 +29,17 @@ struct GridSizeButton: View {
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
             }
-            .foregroundStyle(locked ? Color.blue : Color.primary)
+            .foregroundStyle(isPresented || locked ? Color.blue : Color.primary)
             // As tall as the editor's other corner chips (44pt), so the
             // History and Items chips above them line up.
             .padding(.horizontal, 14)
             .frame(height: 44)
-            .chromeChip()
+            .chromeChip(selected: isPresented)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Grid size")
         .accessibilityValue(Self.label(spacing, unit: settings.unit) + (locked ? ", locked" : ""))
+        .accessibilityAddTraits(isPresented ? .isSelected : [])
         .accessibilityIdentifier("GridSizeButton")
     }
 
@@ -111,5 +83,124 @@ struct GridSizeButton: View {
             ?? series.lastIndex { $0 <= current } ?? 0
         let lo = max(0, index - 2), hi = min(series.count - 1, index + 2)
         return series[lo...hi].map { $0 * base }
+    }
+}
+
+/// Floating settings panel opened from `GridSizeButton`, styled like the
+/// View & Appearance panel (`EditorView.viewPanel`).
+struct GridSettingsPanel: View {
+    @Bindable var viewModel: EditorViewModel
+    @Bindable private var settings = AppSettings.shared
+
+    var body: some View {
+        let _ = viewModel.cameraEpoch
+        let spacing = viewModel.gridSpacingMM
+        let locked = viewModel.lockedGridSpacing != nil
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                panelHeader("Units")
+                    .padding(.leading, 12)
+                HStack {
+                    Text("Units")
+                        .lineLimit(1)
+                    Spacer(minLength: 12)
+                    Picker("Units", selection: $settings.unit) {
+                        ForEach(DisplayUnit.allCases, id: \.self) { unit in
+                            Text(GridSizeButton.unitName(unit)).tag(unit)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .tint(.primary)
+                    .fixedSize()
+                    .accessibilityIdentifier("GridUnitPicker")
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 20))
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                panelHeader("Grid")
+                    .padding(.leading, 12)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Position")
+                            .lineLimit(1)
+                        Spacer(minLength: 12)
+                        Picker("Position", selection: Binding(
+                            get: { viewModel.gridPosition },
+                            set: { viewModel.gridPosition = $0 }
+                        )) {
+                            ForEach(EditorViewModel.GridPosition.allCases, id: \.self) { position in
+                                Text(position.title).tag(position)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .tint(.primary)
+                        .fixedSize()
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+
+                    Divider()
+                        .padding(.leading, 16)
+
+                    Toggle(L("Lock Grid Size (\(GridSizeButton.label(spacing, unit: settings.unit)))"),
+                           isOn: Binding(
+                               get: { locked },
+                               set: { $0 ? viewModel.lockGridSize(spacing) : viewModel.unlockGridSize() }
+                           ))
+                    .tint(.green)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("GridLockToggle")
+
+                    Divider()
+                        .padding(.leading, 16)
+
+                    Menu {
+                        ForEach(GridSizeButton.nearbySizes(spacing, imperial: settings.unit.isImperial), id: \.self) { size in
+                            Button {
+                                viewModel.lockGridSize(size)
+                            } label: {
+                                if locked && abs(size - spacing) < 1e-9 {
+                                    Label(GridSizeButton.label(size, unit: settings.unit), systemImage: "checkmark")
+                                } else {
+                                    Text(GridSizeButton.label(size, unit: settings.unit))
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Lock At")
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .tint(.primary)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("GridLockAtMenu")
+                }
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 20))
+            }
+        }
+        .padding(16)
+        .font(EditorView.panelFont)
+        .frame(width: 300)
+    }
+
+    private func panelHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(EditorView.panelFont.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(nil)
     }
 }

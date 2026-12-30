@@ -38,8 +38,8 @@ extension EditorViewModel {
     nonisolated static func planeName(of plane: SketchPlane, constructionPlanes: [ConstructionPlane]) -> String {
         let n = simd_normalize(plane.normal)
         if abs(simd_dot(plane.origin, n)) < 1e-6 {
-            if abs(abs(n.y) - 1) < 1e-9 { return L("Top plane") }
-            if abs(abs(n.z) - 1) < 1e-9 { return L("Front plane") }
+            if abs(abs(n.z) - 1) < 1e-9 { return L("Top plane") }
+            if abs(abs(n.y) - 1) < 1e-9 { return L("Front plane") }
             if abs(abs(n.x) - 1) < 1e-9 { return L("Right plane") }
         }
         if constructionPlanes.contains(where: { SketchTransform.frameMap(from: $0.plane, to: plane) != nil }) {

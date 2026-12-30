@@ -32,7 +32,7 @@ final class SketchParityFoundationTests: XCTestCase {
     func testOutlineSelectionUsesDepthAndSkipsHiddenSketches() {
         let far = Sketch(plane: .ground, entities: [
             .line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(10, 0))])
-        let near = Sketch(plane: .offsetGround(y: 2), entities: [
+        let near = Sketch(plane: .offsetGround(z: 2), entities: [
             .line(id: UUID(), a: SIMD2(0, 0.1), b: SIMD2(10, 0.1))])
         let ray = Ray(origin: SIMD3(5, 10, 0), direction: SIMD3(0, -1, 0))
         XCTAssertEqual(SketchHitTester.nearestEntity(along: ray, in: [far, near],

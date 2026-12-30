@@ -26,7 +26,7 @@ final class ImprintTests: XCTestCase {
     /// A sketch on the plane y = `top` (the ground plane's orientation),
     /// holding `entities`.
     private func topSketch(_ top: Double, _ entities: [SketchEntity], id: SketchID = SketchID()) -> Sketch {
-        Sketch(id: id, plane: .offsetGround(y: top), entities: entities)
+        Sketch(id: id, plane: .offsetGround(z: top), entities: entities)
     }
 
     private func imprint(_ body: Body, _ sketch: Sketch) throws -> Body {
@@ -95,7 +95,7 @@ final class ImprintTests: XCTestCase {
         transform.translation = SIMD3(10, 0, 0)
         transform.rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(0, 1, 0))
         transform.scale = 2
-        let plane = SketchPlane.offsetGround(y: 4)
+        let plane = SketchPlane.offsetGround(z: 4)
         let segments = [Profile.Segment(start: SIMD2(10, 0), end: SIMD2(14, 0))]
         let local = ImprintKit.bodyLocal(segments, plane: plane, transform: transform)
         // A world point on the curve maps to the body-local point the matrix

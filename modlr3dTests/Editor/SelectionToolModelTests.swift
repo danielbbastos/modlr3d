@@ -233,7 +233,7 @@ final class SelectionToolModelTests: XCTestCase {
 
     func testViewportTapSelectsConstructionPlaneAndExposesPlaneTools() throws {
         let vm = try makeViewModel()
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
 
         vm.handle(.tap(ray: Ray(origin: SIMD3(0, 20, 0), direction: SIMD3(0, -1, 0))))
@@ -339,7 +339,7 @@ final class SelectionToolModelTests: XCTestCase {
     func testExtendingPlaneAndBodyExecutesSplitAndMirrorImmediately() throws {
         let vm = try makeViewModel()
         let body = addBox(vm, name: "Block", at: .zero) // y in 0...2
-        let plane = ConstructionPlane(plane: .offsetGround(y: 1), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 1), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
 
         // Select body first via Shift-click/tap, then extend with the plane.
@@ -379,7 +379,7 @@ final class SelectionToolModelTests: XCTestCase {
     func testCancelToolSelectionClearsSelectionsAndTransformTools() throws {
         let vm = try makeViewModel()
         let body = addBox(vm, name: "Block", at: .zero)
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
         let lineID = UUID()
         let sketch = Sketch(name: "S", plane: .ground, entities: [
@@ -584,7 +584,7 @@ final class SelectionToolModelTests: XCTestCase {
 
     func testPlaneGizmoScaleMirrorProjectAndReplaceFace() throws {
         let vm = try makeViewModel()
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
 
         // Gizmo move + undo

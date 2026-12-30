@@ -493,7 +493,7 @@ nonisolated enum AgentExec {
                     return .failure(.init(code: "bad_count",
                                           message: "\"count\" must be <= \(maxPatternCount) (got \(count)); larger patterns can stall the kernel."))
                 }
-                let axis = try vector3(a, "axis", default: SIMD3(0, 1, 0))
+                let axis = try vector3(a, "axis", default: SIMD3(0, 0, 1))
                 guard simd_length(axis) > 1e-9 else {
                     return .failure(.init(code: "degenerate_axis", message: "\"axis\" must be non-zero."))
                 }
@@ -807,7 +807,7 @@ nonisolated enum AgentExec {
                                  + "radius, pitch, turns, referenceDirection?, startAngle?, leftHanded?}.")
         }
         let axisPoint = try vector3(h, "axisPoint", default: .zero)
-        let axisDirection = try vector3(h, "axisDirection", default: SIMD3(0, 1, 0))
+        let axisDirection = try vector3(h, "axisDirection", default: SIMD3(0, 0, 1))
         guard simd_length(axisDirection) > 1e-9 else {
             throw AgentExecError(code: "bad_helix", message: "helix.axisDirection must be non-zero.")
         }
@@ -991,9 +991,9 @@ nonisolated enum AgentExec {
                                       message: "\"angleDegrees\" must be under 89° — at 90° the face folds flat."))
             }
             // The neutral plane is a WORLD plane: where the draft pivots and
-            // what nothing moves on. Defaults to the ground (y = 0, +Y up).
+            // what nothing moves on. Defaults to the ground (z = 0, +Z up).
             let origin = try vector3(a, "neutralOrigin", default: .zero)
-            let normal = try vector3(a, "neutralNormal", default: SIMD3(0, 1, 0))
+            let normal = try vector3(a, "neutralNormal", default: SIMD3(0, 0, 1))
             guard simd_length(normal) > 1e-9 else {
                 return .failure(.init(code: "degenerate_normal",
                                       message: "\"neutralNormal\" must be non-zero."))

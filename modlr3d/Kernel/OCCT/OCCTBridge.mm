@@ -2042,18 +2042,18 @@ static gp_Trsf M3DBasisTransform(OCCTPlaneBasis *basis) {
     try {
         TopoDS_Shape shape;
         switch (kind) {
-            case 0:  // box: Euclid centers x/z and puts the base on y=0
+            case 0:  // box: centered in x/y with base on z=0
                 if (a <= 0 || b <= 0 || c <= 0) return nil;
-                shape = BRepPrimAPI_MakeBox(gp_Pnt(-a / 2.0, 0.0, -b / 2.0), a, c, b).Shape();
+                shape = BRepPrimAPI_MakeBox(gp_Pnt(-a / 2.0, -b / 2.0, 0.0), a, b, c).Shape();
                 break;
-            case 1:  // cylinder: base on y=0, axis +Y
+            case 1:  // cylinder: base on z=0, axis +Z
                 if (a <= 0 || b <= 0) return nil;
                 shape = BRepPrimAPI_MakeCylinder(
-                    gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 1.0, 0.0)), a, b).Shape();
+                    gp_Ax2(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0)), a, b).Shape();
                 break;
-            default:  // sphere: centered at (0, r, 0) so it rests on y=0
+            default:  // sphere: centered at (0, 0, r) so it rests on z=0
                 if (a <= 0) return nil;
-                shape = BRepPrimAPI_MakeSphere(gp_Pnt(0.0, a, 0.0), a).Shape();
+                shape = BRepPrimAPI_MakeSphere(gp_Pnt(0.0, 0.0, a), a).Shape();
                 break;
         }
         if (transform != nil && transform.length >= 12 * sizeof(double)) {

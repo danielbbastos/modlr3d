@@ -17,7 +17,7 @@
 //  where the material has one (2.8+), else the viewport colour; a
 //  base-colour image from a 2.7x texture slot or a 2.8+ Image Texture
 //  node, packed in the file or beside it. Blender is Z-up and metres; parts
-//  come out Y-up in millimetres.
+//  come out Z-up in millimetres.
 //
 //  Blender 5 changed three things, all found by reading files it wrote
 //  (5.3, 2026-11-26):
@@ -463,10 +463,10 @@ nonisolated enum BlendImporter {
             let (positionsLocal, polygons, uvs) = geometry
             guard !polygons.isEmpty else { continue }
 
-            // World, then Z-up → Y-up, then metres → mm.
+            // World (already Z-up), then metres → mm.
             let positions: [SIMD3<Float>] = positionsLocal.map { p in
                 let w = world * SIMD4(Double(p.x), Double(p.y), Double(p.z), 1)
-                return SIMD3<Float>(Float(w.x * unitScale), Float(w.z * unitScale), Float(-w.y * unitScale))
+                return SIMD3<Float>(Float(w.x * unitScale), Float(w.y * unitScale), Float(w.z * unitScale))
             }
 
             // Materials by slot: the mesh's own list, else the object's.

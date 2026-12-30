@@ -118,7 +118,7 @@ nonisolated enum USDZExporter {
             defaultPrim = "Root"
             doc = "Modlr USDZ export (units: mm)"
             metersPerUnit = 0.001
-            upAxis = "Y"
+            upAxis = "Z"
         )
 
         def Xform "Root" (

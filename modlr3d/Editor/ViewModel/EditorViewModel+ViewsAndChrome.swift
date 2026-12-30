@@ -34,19 +34,31 @@ extension EditorViewModel {
     /// no longer fills, and the lines that bound only used regions are not
     /// drawn, so moving the body does not uncover its old shape (a used
     /// sketch hides; the plane's other shapes stay visible).
-    func fillBatches(for sketch: Sketch) -> [SketchFillBatch] {
-        sketchFill(for: sketch).batches
+    func fillBatches(for sketch: Sketch, excluding armed: [Profile] = []) -> [SketchFillBatch] {
+        let entries = sketchFill(for: sketch).entries
+        guard !armed.isEmpty else { return entries.map(\.batch) }
+        return entries.compactMap { entry in
+            // Profile.id is generated per detectProfiles pass: match by id within
+            // the same pass, falling back to (sourceEntityIDs, area, centroid) across passes.
+            let isArmed = armed.contains { profile in
+                entry.id == profile.id
+                    || (entry.sourceEntityIDs == profile.sourceEntityIDs
+                        && abs(entry.area - profile.area) < 1e-4
+                        && simd_length(entry.centroid - profile.centroid) < 1e-3)
+            }
+            return isArmed ? nil : entry.batch
+        }
     }
 
     func consumedEntityIDs(of sketch: Sketch) -> Set<UUID> {
         sketchFill(for: sketch).consumed
     }
 
-    func sketchFill(for sketch: Sketch) -> (batches: [SketchFillBatch], consumed: Set<UUID>) {
+    func sketchFill(for sketch: Sketch) -> (entries: [(id: UUID, sourceEntityIDs: Set<UUID>, area: Double, centroid: SIMD2<Double>, batch: SketchFillBatch)], consumed: Set<UUID>) {
         let seeds = featureSeeds(of: sketch.id)
         if let cached = fillCache[sketch.id], cached.entities == sketch.entities,
            cached.construction == sketch.constructionEntityIDs, cached.seeds == seeds {
-            return (cached.batches, cached.consumed)
+            return (cached.entries, cached.consumed)
         }
         let all = ProfileDetector.detectProfiles(in: sketch)
         let seeded = Set(seeds.compactMap { seed in
@@ -60,7 +72,7 @@ extension EditorViewModel {
         }
         let consumed = Set(bounding.filter(\.value).keys)
         let profiles = all.filter { !seeded.contains($0.id) }
-        var batches: [SketchFillBatch] = []
+        var entries: [(id: UUID, sourceEntityIDs: Set<UUID>, area: Double, centroid: SIMD2<Double>, batch: SketchFillBatch)] = []
         let fillColor = SIMD4<Float>(0.36, 0.58, 0.92, 0.28)
         for profile in profiles {
             let holes = ProfileDetector.holes(of: profile, among: profiles)
@@ -68,11 +80,17 @@ extension EditorViewModel {
                 for: profile, holes: holes, on: sketch.plane
             )
             if !triangles.isEmpty {
-                batches.append(SketchFillBatch(triangles: triangles, color: fillColor))
+                entries.append((
+                    id: profile.id,
+                    sourceEntityIDs: profile.sourceEntityIDs,
+                    area: profile.area,
+                    centroid: profile.centroid,
+                    batch: SketchFillBatch(triangles: triangles, color: fillColor)
+                ))
             }
         }
-        fillCache[sketch.id] = (sketch.entities, sketch.constructionEntityIDs, seeds, batches, consumed)
-        return (batches, consumed)
+        fillCache[sketch.id] = (sketch.entities, sketch.constructionEntityIDs, seeds, entries, consumed)
+        return (entries, consumed)
     }
 
     func deleteSelection() {
@@ -555,13 +573,22 @@ extension EditorViewModel {
     }
 
     func setOrthographic(_ enabled: Bool) {
-        orthographicEnabled = enabled
-        cameraControl?.setProjection(orthographic: enabled)
-        if !enabled, fieldOfViewDegrees != 40 { cameraControl?.setFieldOfView(degrees: fieldOfViewDegrees) }
+        if enabled {
+            if fieldOfViewDegrees >= 1 { lastPerspectiveFOV = fieldOfViewDegrees }
+            orthographicEnabled = true
+            fieldOfViewDegrees = 0
+            cameraControl?.setFieldOfView(degrees: 0)
+        } else {
+            let restored = lastPerspectiveFOV >= 1 ? lastPerspectiveFOV : 40
+            orthographicEnabled = false
+            fieldOfViewDegrees = restored
+            cameraControl?.setFieldOfView(degrees: restored)
+        }
     }
 
     func setFieldOfView(_ degrees: Double) {
         let clamped = min(max(degrees, 0), 100)
+        if clamped >= 1 { lastPerspectiveFOV = clamped }
         fieldOfViewDegrees = clamped
         orthographicEnabled = clamped < 1
         cameraControl?.setFieldOfView(degrees: clamped)
@@ -621,7 +648,7 @@ extension EditorViewModel {
     func resetViewAndGrid() {
         if mode.isSketching { finishSketch() }
         endPlaneView()
-        gridPosition = .zx
+        gridPosition = .xy
         cameraControl?.animateToStandardView(.isometric)
     }
 

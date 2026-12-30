@@ -54,7 +54,7 @@ final class LoftHistoryEditTests: XCTestCase {
     }
 
     private func square(_ y: Double, u: Double = 0) -> Sketch {
-        Sketch(name: "S\(Int(y))", plane: .offsetGround(y: y),
+        Sketch(name: "S\(Int(y))", plane: .offsetGround(z: y),
                entities: [.rect(id: UUID(), min: SIMD2(u, 0), max: SIMD2(u + 4, 4))])
     }
 
@@ -446,7 +446,7 @@ final class LoftHistoryEditTests: XCTestCase {
 
     func testTappingTheRowWhileSketchingFinishesTheSketchFirst() throws {
         let (vm, id, _, _) = try lofted(through: [0, 10])
-        vm.beginSketch(on: .offsetGround(y: 30), tool: .line)
+        vm.beginSketch(on: .offsetGround(z: 30), tool: .line)
         XCTAssertTrue(vm.mode.isSketching)
         XCTAssertEqual(vm.session.document.sketches.count, 4)
         vm.selectHistoryRow(id)

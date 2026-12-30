@@ -881,7 +881,7 @@ final class BlendBackgroundTests: XCTestCase {
         vm.blendValue = 2
         vm.commitBlend()
         let fillet = try XCTUnwrap(vm.session.document.features.nodes.last)
-        let sketch = Sketch(name: "Later", plane: .offsetGround(y: 0),
+        let sketch = Sketch(name: "Later", plane: .offsetGround(z: 0),
                             entities: [.rect(id: UUID(), min: SIMD2(60, 60), max: SIMD2(64, 64))])
         vm.session.perform(AddSketchCommand(sketch: sketch))
         vm.session.recordAndRebuild([FeatureNode(name: "Extrude", kind: .extrude(

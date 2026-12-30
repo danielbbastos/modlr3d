@@ -43,7 +43,7 @@ nonisolated struct Decal: Identifiable, Codable, Equatable, Sendable {
         self.name = name
         self.image = image
         self.center = center
-        self.normal = simd_length(normal) > 1e-12 ? simd_normalize(normal) : SIMD3(0, 1, 0)
+        self.normal = simd_length(normal) > 1e-12 ? simd_normalize(normal) : SIMD3(0, 0, 1)
         self.width = width
         self.aspect = aspect
     }
@@ -61,7 +61,7 @@ nonisolated struct Decal: Identifiable, Codable, Equatable, Sendable {
         image = try c.decode(Data.self, forKey: .image)
         center = try c.decode(SIMD3<Double>.self, forKey: .center)
         let n = try c.decode(SIMD3<Double>.self, forKey: .normal)
-        normal = simd_length(n) > 1e-12 ? simd_normalize(n) : SIMD3(0, 1, 0)
+        normal = simd_length(n) > 1e-12 ? simd_normalize(n) : SIMD3(0, 0, 1)
         width = try c.decodeIfPresent(Double.self, forKey: .width) ?? 10
         aspect = try c.decodeIfPresent(Double.self, forKey: .aspect) ?? 1
         rotation = try c.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
@@ -76,12 +76,12 @@ nonisolated enum DecalKit {
     static let maxPixels = 2048
 
     /// The decal's axes, body-local: `u` along its width, `v` up its height,
-    /// `n` out of the surface. Unturned, `v` is the world's up as seen on the
-    /// surface (or, on a face that looks up or down, the far side: -Z).
+    /// `n` out of the surface. Unturned, `v` is the world's up (+Z) as seen on the
+    /// surface (or, on a face that looks up or down, the far side: +Y).
     static func frame(_ decal: Decal) -> (u: SIMD3<Double>, v: SIMD3<Double>, n: SIMD3<Double>) {
         let n = decal.normal
-        var up = SIMD3<Double>(0, 1, 0)
-        if abs(simd_dot(up, n)) > 0.95 { up = SIMD3(0, 0, -1) }
+        var up = SIMD3<Double>(0, 0, 1)
+        if abs(simd_dot(up, n)) > 0.95 { up = SIMD3(0, 1, 0) }
         let v0 = simd_normalize(up - n * simd_dot(up, n))
         let u0 = simd_normalize(simd_cross(v0, n))
         let a = decal.rotation * .pi / 180

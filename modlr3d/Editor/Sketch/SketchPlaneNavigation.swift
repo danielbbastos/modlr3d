@@ -30,12 +30,12 @@ nonisolated enum SketchPlaneNavigation {
     /// From the eye's side a named view looks from; nil for Isometric.
     static func eyeDirection(of view: StandardView) -> SIMD3<Double>? {
         switch view {
-        case .front: return SIMD3(0, 0, 1)
-        case .back: return SIMD3(0, 0, -1)
+        case .front: return SIMD3(0, -1, 0)
+        case .back: return SIMD3(0, 1, 0)
         case .right: return SIMD3(1, 0, 0)
         case .left: return SIMD3(-1, 0, 0)
-        case .top: return SIMD3(0, 1, 0)
-        case .bottom: return SIMD3(0, -1, 0)
+        case .top: return SIMD3(0, 0, 1)
+        case .bottom: return SIMD3(0, 0, -1)
         case .isometric: return nil
         }
     }

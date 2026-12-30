@@ -3,9 +3,8 @@
 //  modlr3d
 //
 //  File ▸ Export to Slicer (spec §12): the design as a 3MF a slicer can
-//  print straight away. The app's world is Y-up; printers are Z-up, so the
-//  bodies turn a quarter turn about X, (x, y, z) → (x, −z, y), then drop
-//  onto the bed — lowest point on z = 0, centred on the origin in x and y.
+//  print straight away. Both the app and printers are Z-up, so bodies drop
+//  directly onto the bed — lowest point on z = 0, centred on the origin in x and y.
 //  The design itself is not touched.
 //
 
@@ -14,15 +13,10 @@ import simd
 
 nonisolated enum SlicerExport {
 
-    /// Copies of `bodies` placed for a print bed (see the file comment).
+    /// Copies of `bodies` placed for a print bed (already Z-up: centred on
+    /// the origin in x and y, lowest point on z = 0).
     static func placedOnBed(_ bodies: [Body]) -> [Body] {
-        var upright = Transform3D()
-        upright.rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(1, 0, 0))
-        var turned = bodies.map { body -> Body in
-            var copy = body
-            copy.transform = upright.composed(onto: body.transform)
-            return copy
-        }
+        var turned = bodies
         guard let bounds = worldBounds(turned) else { return turned }
         let shift = SIMD3(-(bounds.min.x + bounds.max.x) / 2,
                           -(bounds.min.y + bounds.max.y) / 2,

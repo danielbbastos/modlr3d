@@ -248,7 +248,7 @@ fragment float4 fragment_lit(
     // Half-lambert wrap for a soft CAD look that never goes fully dark.
     float wrap = keyLightWrap(frame);
     float ndl = saturate(dot(N, L)) * (1.0 - wrap) + wrap;
-    float3 hemi = mix(frame.groundColor.rgb, frame.skyColor.rgb, N.y * 0.5 + 0.5);
+    float3 hemi = mix(frame.groundColor.rgb, frame.skyColor.rgb, N.z * 0.5 + 0.5);
     float3 H = normalize(L + V);
     // Material-lite (visualization v1): roughness 0 keeps the legacy fixed
     // highlight so default bodies render exactly as before; roughness > 0
@@ -274,7 +274,7 @@ fragment float4 fragment_lit(
     // sky and ground (a cheap stand-in for image-based lighting).
     if (frame.keyLightColor.w > 0.5) {
         float3 R = reflect(-V, N);
-        float3 env = mix(frame.groundColor.rgb, frame.skyColor.rgb, saturate(R.y * 0.5 + 0.5));
+        float3 env = mix(frame.groundColor.rgb, frame.skyColor.rgb, saturate(R.z * 0.5 + 0.5));
         float gloss = 1.0 - (body.roughness > 0.0 ? body.roughness : 0.6);
         color += env * specTint * (0.08 + 0.55 * body.metallic) * gloss;
     }
@@ -347,7 +347,7 @@ fragment float4 fragment_litTextured(
     }
     float wrap = keyLightWrap(frame);
     float ndl = saturate(dot(N, L)) * (1.0 - wrap) + wrap;
-    float3 hemi = mix(frame.groundColor.rgb, frame.skyColor.rgb, N.y * 0.5 + 0.5);
+    float3 hemi = mix(frame.groundColor.rgb, frame.skyColor.rgb, N.z * 0.5 + 0.5);
     float3 H = normalize(L + V);
     float specPower = 48.0;
     float specStrength = 0.30;
@@ -368,7 +368,7 @@ fragment float4 fragment_litTextured(
     // sky and ground (a cheap stand-in for image-based lighting).
     if (frame.keyLightColor.w > 0.5) {
         float3 R = reflect(-V, N);
-        float3 env = mix(frame.groundColor.rgb, frame.skyColor.rgb, saturate(R.y * 0.5 + 0.5));
+        float3 env = mix(frame.groundColor.rgb, frame.skyColor.rgb, saturate(R.z * 0.5 + 0.5));
         float gloss = 1.0 - (body.roughness > 0.0 ? body.roughness : 0.6);
         color += env * specTint * (0.08 + 0.55 * body.metallic) * gloss;
     }
@@ -408,7 +408,7 @@ fragment float4 fragment_decal(
     float3 L = normalize(-frame.keyLightDirection.xyz);
     float wrap = keyLightWrap(frame);
     float ndl = saturate(dot(N, L)) * (1.0 - wrap) + wrap;
-    float3 hemi = mix(frame.groundColor.rgb, frame.skyColor.rgb, N.y * 0.5 + 0.5);
+    float3 hemi = mix(frame.groundColor.rgb, frame.skyColor.rgb, N.z * 0.5 + 0.5);
     float3 H = normalize(L + V);
     float3 sun = keyLightColor(frame);
     float3 spec = pow(saturate(dot(N, H)), 12.0) * 0.08 * sun;

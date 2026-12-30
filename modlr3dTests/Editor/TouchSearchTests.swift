@@ -128,7 +128,7 @@ final class TouchSearchTests: XCTestCase {
             // The exact sweep is built off the main actor.
             waitUntil("the sweep is built") { vm.toolContext?.preview != nil }
         case .loft:
-            addSketch(vm, .offsetGround(y: 10), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
+            addSketch(vm, .offsetGround(z: 10), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
             try armProfile(vm)
             vm.beginLoftProfilePick()
             XCTAssertEqual(vm.mode, .pickingLoftProfiles)
@@ -399,7 +399,7 @@ final class TouchSearchTests: XCTestCase {
         let vm = try makeViewModel()
         addBox(vm, x: 4, z: -2)
         try arm(.loft, vm)
-        addSketch(vm, .offsetGround(y: 20), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
+        addSketch(vm, .offsetGround(z: 20), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
         EditorViewModel.TouchSearchDebug.delay = 0.5
         vm.commitTool()
         vm.pickLoftSection(ray: Ray(origin: SIMD3(2, 30, -2), direction: SIMD3(0, -1, 0)))
@@ -416,7 +416,7 @@ final class TouchSearchTests: XCTestCase {
         for (distance, expected) in [(5.0, 64.0 + 80), (-2, 64 - 32)] {
             let vm = try makeViewModel()
             let box = addBox(vm, x: 2, z: -2, base: 0)
-            try armProfile(vm, plane: .offsetGround(y: 4))
+            try armProfile(vm, plane: .offsetGround(z: 4))
             vm.setExtrudeDistance(distance)
             vm.commitTool()
             waitDone(vm)
@@ -431,7 +431,7 @@ final class TouchSearchTests: XCTestCase {
     func testPushedThroughOneBoxIntoAnotherCutsBoth() throws {
         let vm = try makeViewModel()
         let upper = addBox(vm, x: 2, z: -2, base: 0), lower = addBox(vm, x: 2, z: -2, base: -10)
-        try armProfile(vm, min: SIMD2(1, 1), max: SIMD2(3, 3), plane: .offsetGround(y: 4))
+        try armProfile(vm, min: SIMD2(1, 1), max: SIMD2(3, 3), plane: .offsetGround(z: 4))
         vm.setExtrudeDistance(-12)
         vm.commitTool()
         waitDone(vm)

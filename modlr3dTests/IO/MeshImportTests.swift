@@ -121,9 +121,9 @@ final class MeshImportTests: XCTestCase {
         XCTAssertEqual(part.material?.baseColor.y ?? 1, 0, accuracy: 1e-9)
         XCTAssertEqual(part.material?.metallic ?? 0, 0.25, accuracy: 1e-9)
         XCTAssertEqual(part.material?.roughness ?? 0, 0.75, accuracy: 1e-9)
-        // (1,1,0) scaled ×2 then moved by (1,2,3) → (3,4,3)
-        XCTAssertEqual(part.mesh.positions[2], SIMD3(3, 4, 3), accuracy: 1e-5)
-        XCTAssertEqual(part.mesh.normals[0], SIMD3(0, 0, 1), accuracy: 1e-5)
+        // (1,1,0) scaled ×2 then moved by (1,2,3) → glTF (3,4,3), rotated to Z-up (3,-3,4)
+        XCTAssertEqual(part.mesh.positions[2], SIMD3(3, -3, 4), accuracy: 1e-5)
+        XCTAssertEqual(part.mesh.normals[0], SIMD3(0, -1, 0), accuracy: 1e-5)
     }
 
     func testGLTFJSONWithDataURIBuffer() throws {

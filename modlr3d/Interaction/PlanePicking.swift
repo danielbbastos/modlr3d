@@ -96,7 +96,7 @@ nonisolated enum PlanePicking {
     }
 
     /// The three origin plane pickers (colors keyed like the gizmo axes by
-    /// normal: +Y green, +Z blue, +X red, muted) as fractions of the outer edge —
+    /// normal: +Z blue, -Y green, +X red, muted) as fractions of the outer edge —
     /// see `PlanePickerTile.screenProportional`. The inner corner gap keeps
     /// the three quads from overlapping. Not turned to a quadrant yet.
     static let originTiles: [PlanePickerTile] = {
@@ -104,12 +104,12 @@ nonisolated enum PlanePicking {
         let hi = SIMD2(1.0, 1.0)
         return [
             PlanePickerTile(
-                planeID: nil, plane: .ground, localMin: lo, localMax: hi,
-                color: muted(SIMD4(0.35, 0.72, 0.28, 0.35)), screenProportional: true
-            ),
-            PlanePickerTile(
                 planeID: nil, plane: .worldXY, localMin: lo, localMax: hi,
                 color: muted(SIMD4(0.26, 0.47, 0.90, 0.35)), screenProportional: true
+            ),
+            PlanePickerTile(
+                planeID: nil, plane: .worldZX, localMin: lo, localMax: hi,
+                color: muted(SIMD4(0.35, 0.72, 0.28, 0.35)), screenProportional: true
             ),
             PlanePickerTile(
                 planeID: nil, plane: .worldYZ, localMin: lo, localMax: hi,
@@ -118,8 +118,8 @@ nonisolated enum PlanePicking {
         ]
     }()
 
-    /// The side the isometric view looks from.
-    static let isometricSide = SIMD3<Double>(1, 1, 1)
+    /// The side the isometric view looks from (Z-up: +X, -Y, +Z).
+    static let isometricSide = SIMD3<Double>(1, -1, 1)
 
     /// The origin tiles without a camera, as a unit test sees them: the
     /// 2.3 mm default, seen from the isometric view's side.
@@ -127,17 +127,19 @@ nonisolated enum PlanePicking {
         $0.scaled(by: worldTileMax).turned(toward: nearCorner(side: isometricSide))
     }
 
-    /// Picture a cube with one corner at the origin and one vertical edge
-    /// toward the eye: this is the way from the origin to that edge. The
-    /// ground tile is the cube's bottom face, so it lies in the quadrant
-    /// nearest the eye, and the upright tiles are its two back faces,
-    /// meeting at the vertical axis behind it. `side` is the way the view is
-    /// seen from, not where the eye is, so only turning the view moves the
-    /// tiles, never panning. One along an axis (Front, Top and so on) counts
-    /// as the positive side, so rounding can't flip a tile.
+    /// Picture the eight octants meeting at the origin: this picks the
+    /// corner signs `(±1, ±1, ±1)` pointing toward `side`, so each origin
+    /// tile spawns in the octant facing the viewer. `side` is the way the
+    /// view is seen from, not where the eye is, so panning never flips a tile.
+    /// A component along an axis (Front, Top and so on) counts as positive,
+    /// so rounding can't flip a tile.
     static func nearCorner(side: SIMD3<Double>) -> SIMD3<Double> {
         let slack = 1e-3 * simd_length(side)
-        return SIMD3(side.x < -slack ? -1 : 1, 1, side.z < -slack ? -1 : 1)
+        return SIMD3(
+            side.x < -slack ? -1 : 1,
+            side.y < -slack ? -1 : 1,
+            side.z < -slack ? -1 : 1
+        )
     }
 
     /// World units of an origin tile's outer edge for a gizmo unit.
