@@ -285,6 +285,26 @@ final class RenderFlagsTests: XCTestCase {
         XCTAssertEqual(png([PointMarker(position: middle - side * reach, style: .active)]), plain)
     }
 
+    /// A `showsThrough` dot behind a body renders faintly instead of vanishing.
+    func testShowsThroughPointDotsAreVisibleBehindABody() throws {
+        let renderer = try makeCubeRenderer()
+        renderer.viewHeightPoints = 120
+        let before = renderer.scene
+        defer { renderer.scene = before; renderer.viewHeightPoints = 0 }
+        let bounds = try XCTUnwrap(before.worldBounds)
+        let middle = SIMD3<Double>((bounds.min + bounds.max) / 2)
+        let side = SIMD3<Double>(renderer.camera.side), reach = Double(simd_length(bounds.max - bounds.min))
+        func png(_ markers: [PointMarker]) -> Data? {
+            renderer.scene.pointMarkers = markers
+            return renderer.makeThumbnailPNG(width: 160, height: 120)
+        }
+        let plain = try XCTUnwrap(png([]))
+        let front = try XCTUnwrap(png([PointMarker(position: middle + side * reach, style: .hint, showsThrough: true)]))
+        let back = try XCTUnwrap(png([PointMarker(position: middle - side * reach, style: .hint, showsThrough: true)]))
+        XCTAssertNotEqual(back, plain, "showsThrough dot behind a body should still draw")
+        XCTAssertNotEqual(back, front, "occluded showsThrough dot should differ from front dot")
+    }
+
     func testDisplayModesAndFlagsChangeOffscreenOutput() throws {
         let renderer = try makeCubeRenderer()
 

@@ -549,35 +549,54 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// Picked points and snap hints as dots facing the camera. Those over
     /// the bodies go in the overlay pass, the rest are hidden by what is in
-    /// front of them.
+    /// front of them — except markers marked `showsThrough`, which also draw
+    /// faintly where a body hides them.
     private func drawPointMarkers(onTop: Bool, encoder: MTLRenderCommandEncoder, frame: inout FrameUniforms) {
         let markers = scene.pointMarkers.filter { $0.onTop == onTop }
         guard !markers.isEmpty, viewHeightPoints > 0 else { return }
         let side = camera.side, up = camera.up, eye = camera.position
         let orthographic = camera.projection == .orthographic
-        let batches = PointMarkerMesh.batches(
-            markers, right: simd_normalize(simd_cross(up, side)), up: up,
-            worldPerPoint: worldPerPoint(at:),
-            towardEye: { orthographic ? side : simd_normalize(eye - $0) })
+        let right = simd_normalize(simd_cross(up, side))
+        func buildBatches(_ subset: [PointMarker]) -> [PointMarkerMesh.Batch] {
+            PointMarkerMesh.batches(
+                subset, right: right, up: up,
+                worldPerPoint: worldPerPoint(at:),
+                towardEye: { orthographic ? side : simd_normalize(eye - $0) })
+        }
         encoder.setRenderPipelineState(onTop ? context.pipelines.unlitColor : context.pipelines.edge)
-        encoder.setDepthStencilState(onTop ? context.pipelines.depthIgnore : context.pipelines.depthReadOnly)
         if onTop {
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride,
                                    index: Int(BufferIndexFrameUniforms.rawValue))
         }
-        for batch in batches {
-            var body = BodyUniforms()
-            body.modelMatrix = matrix_identity_float4x4
-            body.baseColor = batch.color
-            guard let buffer = batch.triangles.withUnsafeBytes({ raw in
-                context.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
-            }) else { continue }
-            encoder.setVertexBuffer(buffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
-            encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
-                                   index: Int(BufferIndexBodyUniforms.rawValue))
-            encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
-                                     index: Int(BufferIndexBodyUniforms.rawValue))
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: batch.triangles.count)
+        func draw(_ batches: [PointMarkerMesh.Batch], depth: MTLDepthStencilState, alphaScale: Float = 1) {
+            encoder.setDepthStencilState(depth)
+            for batch in batches {
+                var body = BodyUniforms()
+                body.modelMatrix = matrix_identity_float4x4
+                body.baseColor = batch.color
+                body.baseColor.w *= alphaScale
+                guard let buffer = batch.triangles.withUnsafeBytes({ raw in
+                    context.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+                }) else { continue }
+                encoder.setVertexBuffer(buffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
+                encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
+                                       index: Int(BufferIndexBodyUniforms.rawValue))
+                encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
+                                         index: Int(BufferIndexBodyUniforms.rawValue))
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: batch.triangles.count)
+            }
+        }
+        let batches = buildBatches(markers)
+        if onTop {
+            draw(batches, depth: context.pipelines.depthIgnore)
+        } else {
+            let throughMarkers = markers.filter(\.showsThrough)
+            if !throughMarkers.isEmpty {
+                draw(buildBatches(throughMarkers),
+                     depth: context.pipelines.depthGreaterReadOnly,
+                     alphaScale: PointMarker.hiddenOpacity)
+            }
+            draw(batches, depth: context.pipelines.depthReadOnly)
         }
     }
 

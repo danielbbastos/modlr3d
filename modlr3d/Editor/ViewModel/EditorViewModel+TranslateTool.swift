@@ -2,7 +2,7 @@
 //  EditorViewModel+TranslateTool.swift
 //  modlr3d
 //
-//  Interactive Translate tool runtime: point-to-point picking with depth-tested
+//  Interactive Translate tool runtime: point-to-point picking with see-through
 //  snap dots, face-hint revealing, live placement preview with translucent
 //  original ghost, and single-undo parametric/direct commits.
 //
@@ -187,14 +187,25 @@ extension EditorViewModel {
 
     // MARK: - Snap dots & caching
 
+    nonisolated static func cylinderCenter(
+        of cyl: FaceTopology.CylindricalFace,
+        transform: Transform3D
+    ) -> SIMD3<Double> {
+        transform.applying(to: cyl.baseCenter + cyl.axisDir * (cyl.height * 0.5))
+    }
+
     func translateFlatFaceCenters(of body: Body) -> [SIMD3<Double>] {
         if let cached = translateFlatFaceCenterCache[body.id],
            cached.revision == body.meshRevision,
            cached.transform == body.transform {
             return cached.points
         }
-        let centers = FaceTopology.enumerateFaces(in: body.render).planar.map { face in
+        let faces = FaceTopology.enumerateFaces(in: body.render)
+        var centers = faces.planar.map { face in
             Self.bodyFaceReference(context: faceContext(body: body, face: face), body: body).origin
+        }
+        for cyl in faces.cylindrical {
+            centers.append(Self.cylinderCenter(of: cyl, transform: body.transform))
         }
         translateFlatFaceCenterCache[body.id] = (body.meshRevision, body.transform, centers)
         return centers
@@ -273,7 +284,7 @@ extension EditorViewModel {
             hints.append(contentsOf: revealed.hints)
         }
         let picked = [state.start, state.end].compactMap { $0 }
-        return Self.hintMarkers(hints, clearOf: picked)
+        return Self.hintMarkers(hints, clearOf: picked, showsThrough: true)
             + picked.map { PointMarker(position: $0, style: .picked, onTop: true) }
     }
 
@@ -326,23 +337,38 @@ extension EditorViewModel {
         return plane.toWorld(snappedLocal)
     }
 
-    private func translateNearestPoint<T>(
+    private func translateRevealedHost(body: Body, triangle: Int) -> ConstructionPointHost {
+        var host = constructionHost(body: body, triangle: triangle)
+        if let cyl = FaceTopology.cylindricalFace(in: body.render, seedTriangle: triangle) {
+            let center = Self.cylinderCenter(of: cyl, transform: body.transform)
+            if !host.hints.contains(where: { simd_length($0 - center) <= 1e-3 }),
+               host.hints.count < Self.maximumConstructionHints {
+                host.hints.append(center)
+            }
+        }
+        return host
+    }
+
+    nonisolated static func translateNearestPoint<T>(
         ray: Ray,
-        surface: Double?,
         reach: Double,
         candidates: [(value: T, point: SIMD3<Double>)]
     ) -> T? {
         let origin = SIMD3<Double>(ray.origin)
         let direction = simd_normalize(SIMD3<Double>(ray.direction))
-        var best: (value: T, distance: Double)?
+        var best: (value: T, distance: Double, depth: Double)?
         for candidate in candidates {
             let p = candidate.point
             let t = simd_dot(p - origin, direction)
-            guard t > 0, surface.map({ t <= $0 + reach }) ?? true else { continue }
+            guard t > 0 else { continue }
             let d = simd_length(p - origin - direction * t)
-            if d <= reach, best == nil || d < best!.distance {
-                best = (candidate.value, d)
+            guard d <= reach else { continue }
+            if let current = best {
+                let closer = d < current.distance - 1e-6
+                let tiedButNearer = abs(d - current.distance) <= 1e-6 && t < current.depth
+                guard closer || tiedButNearer else { continue }
             }
+            best = (candidate.value, d, t)
         }
         return best?.value
     }
@@ -374,15 +400,14 @@ extension EditorViewModel {
         guard var state = translateTool else { return }
         let pickScene = translatePickScene(state)
         let bodyHit = HitTester.pickBody(ray: ray, in: pickScene)
-        let surface = bodyHit.map { Double($0.distance) }
         let reach = Self.constructionTapSnapReach * worldPerPoint
 
         // Picked Start/End dots always toggle off before slot rules run.
         var pickedCandidates: [(TranslateToolState.Slot, SIMD3<Double>)] = []
         if let start = state.start { pickedCandidates.append((.start, start)) }
         if let end = state.end { pickedCandidates.append((.end, end)) }
-        if let tappedSlot = translateNearestPoint(
-            ray: ray, surface: surface, reach: reach, candidates: pickedCandidates
+        if let tappedSlot = Self.translateNearestPoint(
+            ray: ray, reach: reach, candidates: pickedCandidates
         ) {
             state.tapPickedPoint(tappedSlot)
             translateTool = state
@@ -410,8 +435,8 @@ extension EditorViewModel {
         }
 
         let dotCandidates = translateCandidateDots(for: state).map { (value: $0, point: $0) }
-        if let dot = translateNearestPoint(
-            ray: ray, surface: surface, reach: reach, candidates: dotCandidates
+        if let dot = Self.translateNearestPoint(
+            ray: ray, reach: reach, candidates: dotCandidates
         ) {
             if state.active == .start || state.active == .end {
                 state.setPoint(dot)
@@ -423,7 +448,7 @@ extension EditorViewModel {
 
         if let bodyHit {
             if let body = translateBody(bodyHit.bodyID) {
-                translateRevealedFace = constructionHost(body: body, triangle: bodyHit.triangleIndex)
+                translateRevealedFace = translateRevealedHost(body: body, triangle: bodyHit.triangleIndex)
             }
             return
         }

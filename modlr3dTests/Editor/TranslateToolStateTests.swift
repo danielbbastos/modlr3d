@@ -4,6 +4,7 @@
 //
 
 import XCTest
+import Euclid
 import simd
 @testable import modlr3d
 
@@ -481,5 +482,107 @@ final class TranslateToolStateTests: XCTestCase {
         XCTAssertNil(removed.faceBodyID)
         XCTAssertFalse(removed.hasTargets)
         XCTAssertEqual(removed.active, .bodies)
+    }
+}
+
+final class TranslateToolDotVisibilityTests: XCTestCase {
+    private func makeCylinder(radius: Double = 10, height: Double = 20) throws -> Body {
+        let plane = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, 1))
+        let ids = [UUID(), UUID(), UUID(), UUID()]
+        let rect = Profile(loop: [SIMD2(0, 0), SIMD2(radius, 0), SIMD2(radius, height), SIMD2(0, height)],
+                           kind: .polygonal, sourceEntityIDs: Set(ids), edgeEntityIDs: ids)
+        let solid = try XCTUnwrap(OCCTKernel.revolveSolid(
+            outer: rect, holes: [], plane: plane,
+            axisOrigin: .zero, axisDirection: SIMD3(0, 0, 1), angleRadians: 2 * .pi))
+        var body = Body(id: BodyID(), name: "Cylinder", transform: .identity, primitive: nil,
+                        euclidMesh: Euclid.Mesh([]), revision: 0)
+        XCTAssertTrue(body.adoptBRep(solid))
+        return body
+    }
+
+    private func contains(_ points: [SIMD3<Double>], _ p: SIMD3<Double>, tol: Double = 1e-3) -> Bool {
+        points.contains { simd_length($0 - p) <= tol }
+    }
+
+    func testCylinderDotsIncludeCenterAndCapCentersAndBottomRimDots() throws {
+        let cylinder = try makeCylinder(radius: 10, height: 20)
+
+        let notable = MeasureNotablePoints.points(of: cylinder)
+        XCTAssertTrue(contains(notable, SIMD3(0, 0, 0)), "bottom cap center")
+        XCTAssertTrue(contains(notable, SIMD3(0, 0, 20)), "top cap center")
+        XCTAssertTrue(contains(notable, SIMD3(10, 0, 0)), "bottom rim start/seam dot")
+        XCTAssertTrue(contains(notable, SIMD3(-10, 0, 0)), "bottom rim midpoint dot")
+
+        let centers = FaceTopology.enumerateFaces(in: cylinder.render).cylindrical.map {
+            EditorViewModel.cylinderCenter(of: $0, transform: cylinder.transform)
+        }
+        XCTAssertTrue(contains(centers, SIMD3(0, 0, 10)), "cylinder mid-axis center")
+    }
+
+    @MainActor
+    func testTranslateHintMarkersShowThrough() {
+        let center = SIMD3<Double>(0, 0, 10)
+        let picked = SIMD3<Double>(0, 0, 0)
+
+        let throughMarkers = EditorViewModel.hintMarkers(
+            [center, picked],
+            clearOf: [picked],
+            showsThrough: true
+        )
+        XCTAssertEqual(throughMarkers.count, 1)
+        XCTAssertEqual(throughMarkers.first?.position, center)
+        XCTAssertEqual(throughMarkers.first?.style, .hint)
+        XCTAssertEqual(throughMarkers.first?.showsThrough, true)
+
+        let defaultMarkers = EditorViewModel.hintMarkers(
+            [center, picked],
+            clearOf: [picked]
+        )
+        XCTAssertEqual(defaultMarkers.count, 1)
+        XCTAssertEqual(defaultMarkers.first?.position, center)
+        XCTAssertEqual(defaultMarkers.first?.showsThrough, false)
+    }
+
+    func testTranslateNearestPointPicksOccludedDotsAndBreaksTiesByDepth() throws {
+        let center = SIMD3<Double>(0, 0, 10)
+        let bottomCap = SIMD3<Double>(0, 0, 0)
+        let topCap = SIMD3<Double>(0, 0, 20)
+        let seamRim = SIMD3<Double>(10, 0, 0)
+        let midRim = SIMD3<Double>(-10, 0, 0)
+        let bodyDots = [center, bottomCap, topCap, seamRim, midRim].map { (value: $0, point: $0) }
+
+        let centerRay = Ray(origin: SIMD3<Float>(0, 50, 10), direction: SIMD3<Float>(0, -1, 0))
+        let pickedCenter = try XCTUnwrap(
+            EditorViewModel.translateNearestPoint(ray: centerRay, reach: 1.0, candidates: bodyDots)
+        )
+        XCTAssertEqual(simd_length(pickedCenter - center), 0, accuracy: 1e-3)
+
+        let bottomRay = Ray(origin: SIMD3<Float>(0, 50, 0), direction: SIMD3<Float>(0, -1, 0))
+        let pickedBottom = try XCTUnwrap(
+            EditorViewModel.translateNearestPoint(ray: bottomRay, reach: 1.0, candidates: bodyDots)
+        )
+        XCTAssertEqual(simd_length(pickedBottom - bottomCap), 0, accuracy: 1e-3)
+
+        let buried = SIMD3<Double>(-4, 0, 6)
+        let buriedRay = Ray(origin: SIMD3<Float>(50, 0, 6), direction: SIMD3<Float>(-1, 0, 0))
+        let pickedBuried = try XCTUnwrap(
+            EditorViewModel.translateNearestPoint(
+                ray: buriedRay,
+                reach: 1.0,
+                candidates: bodyDots + [(value: buried, point: buried)]
+            )
+        )
+        XCTAssertEqual(simd_length(pickedBuried - buried), 0, accuracy: 1e-3)
+
+        let nearer = SIMD3<Double>(10, 0, 10)
+        let tieRay = Ray(origin: SIMD3<Float>(50, 0, 10), direction: SIMD3<Float>(-1, 0, 0))
+        let pickedTie = try XCTUnwrap(
+            EditorViewModel.translateNearestPoint(
+                ray: tieRay,
+                reach: 1.0,
+                candidates: [(value: center, point: center), (value: nearer, point: nearer)]
+            )
+        )
+        XCTAssertEqual(simd_length(pickedTie - nearer), 0, accuracy: 1e-3)
     }
 }

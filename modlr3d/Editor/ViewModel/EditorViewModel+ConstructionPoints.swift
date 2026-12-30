@@ -511,8 +511,9 @@ extension EditorViewModel {
     }
 
     /// Snap points as dots, without the ones a picked point sits on.
-    static func hintMarkers(_ hints: [SIMD3<Double>], clearOf picked: [SIMD3<Double>]) -> [PointMarker] {
+    static func hintMarkers(_ hints: [SIMD3<Double>], clearOf picked: [SIMD3<Double>],
+                            showsThrough: Bool = false) -> [PointMarker] {
         hints.filter { hint in !picked.contains { simd_length($0 - hint) < 1e-6 } }
-            .map { PointMarker(position: $0, style: .hint) }
+            .map { PointMarker(position: $0, style: .hint, showsThrough: showsThrough) }
     }
 }
