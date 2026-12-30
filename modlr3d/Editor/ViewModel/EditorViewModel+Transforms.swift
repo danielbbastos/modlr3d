@@ -1127,61 +1127,56 @@ extension EditorViewModel {
         mirrorSelection(across: plane)
     }
 
-    /// Mirror every selected body across `plane` into new bodies (one undo
-    /// step for multi-selections, plan §B13). With Keep Originals off the
-    /// sources are removed in the same step, so the bodies "flip over".
-    func mirrorSelection(across plane: SketchPlane) {
-        // No bodies but sketch shapes picked in the model view: mirror those.
-        if selection.isEmpty, let target = modelSketchMirrorTarget {
-            mirrorSketchShapes(target, across: plane)
-            return
+    /// Reflects `source` across `plane`, preserving a right-handed basis.
+    nonisolated static func reflectedPlane(_ source: SketchPlane, across plane: SketchPlane) -> SketchPlane {
+        let n = simd_normalize(plane.normal)
+        func reflectPoint(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            p - 2 * simd_dot(p - plane.origin, n) * n
         }
-        // No bodies or sketch shapes: mirror the selected construction plane.
-        if selection.isEmpty {
-            let targetID = mirrorPlaneTargetID ?? selectedPlane?.id
-            mirrorPlaneTargetID = nil
-            guard let targetID,
-                  let before = session.document.planes.first(where: { $0.id == targetID })
-            else {
-                mode = .idle
-                return
-            }
-            let n = simd_normalize(plane.normal)
-            func reflectPoint(_ p: SIMD3<Double>) -> SIMD3<Double> {
-                p - 2 * simd_dot(p - plane.origin, n) * n
-            }
-            func reflectVector(_ v: SIMD3<Double>) -> SIMD3<Double> {
-                v - 2 * simd_dot(v, n) * n
-            }
-            let rOrigin = reflectPoint(before.plane.origin)
-            let rX = simd_normalize(reflectVector(before.plane.xAxis))
-            let rN = simd_normalize(reflectVector(simd_normalize(before.plane.normal)))
-            let rY = simd_normalize(simd_cross(rN, rX))
-            let reflected = SketchPlane(origin: rOrigin, xAxis: rX, yAxis: rY)
-            mode = .idle
-            if mirrorKeepsOriginals {
-                let copy = ConstructionPlane(plane: reflected, size: before.size)
-                session.perform(AddConstructionPlaneCommand(plane: copy, title: L("Mirror")))
-                selectedPlaneID = copy.id
-            } else {
-                var after = before
-                after.plane = reflected
-                session.perform(UpdateConstructionPlaneCommand(
-                    title: L("Mirror"), id: before.id, before: before, after: after))
-                selectedPlaneID = before.id
-            }
-            session.save()
-            return
+        func reflectVector(_ v: SIMD3<Double>) -> SIMD3<Double> {
+            v - 2 * simd_dot(v, n) * n
         }
-        cancelTransientPicks()
-        guard !selection.isEmpty else { return }
-        let keepOriginals = mirrorKeepsOriginals
-        let sources = selection
+        let rOrigin = reflectPoint(source.origin)
+        let rX = simd_normalize(reflectVector(source.xAxis))
+        let rN = simd_normalize(reflectVector(simd_normalize(source.normal)))
+        let rY = simd_normalize(simd_cross(rN, rX))
+        return SketchPlane(origin: rOrigin, xAxis: rX, yAxis: rY)
+    }
+
+    /// Builds commands to mirror `targetID` across `plane` and returns the
+    /// resulting selected plane ID if found.
+    func mirrorPlaneCommands(
+        targetID: ConstructionPlaneID,
+        across plane: SketchPlane,
+        keepOriginals: Bool
+    ) -> (commands: [DocumentCommand], resultID: ConstructionPlaneID)? {
+        guard let before = session.document.planes.first(where: { $0.id == targetID }) else {
+            return nil
+        }
+        let reflected = Self.reflectedPlane(before.plane, across: plane)
+        if keepOriginals {
+            let copy = ConstructionPlane(plane: reflected, size: before.size)
+            return ([AddConstructionPlaneCommand(plane: copy, title: L("Mirror"))], copy.id)
+        } else {
+            var after = before
+            after.plane = reflected
+            return ([UpdateConstructionPlaneCommand(
+                title: L("Mirror"), id: before.id, before: before, after: after)], before.id)
+        }
+    }
+
+    /// Builds commands to mirror `sources` bodies across `plane` and returns
+    /// the resulting mirrored body IDs.
+    func mirrorBodyCommands(
+        sources: Set<BodyID>,
+        across plane: SketchPlane,
+        keepOriginals: Bool
+    ) -> (commands: [DocumentCommand], resultIDs: Set<BodyID>) {
         let n = simd_normalize(plane.normal)
         var document = session.document // local: unique names as we go
         var commands: [DocumentCommand] = []
         var ids: Set<BodyID> = []
-        for id in selection {
+        for id in sources {
             guard let body = session.document.body(with: id) else { continue }
             let world = body.euclidMesh().transformed(by: body.transform.euclid)
             let mirrored = KernelOps.mirror(mesh: world, across: plane)
@@ -1231,20 +1226,55 @@ extension EditorViewModel {
             }
             ids.insert(copy.id)
         }
-        guard !commands.isEmpty else {
-            reportFailure(L("Mirror produced no geometry."))
-            return
-        }
-        if !keepOriginals {
+        if !commands.isEmpty && !keepOriginals {
             // Same undo step: one Undo puts the originals back and drops the
             // copies. The history node above also says keepOriginal: false,
             // so a rebuild removes the source again rather than reviving it.
             commands.append(DeleteBodiesCommand(ids: sources, document: session.document))
         }
-        session.perform(commands.count == 1
-            ? commands[0]
-            : CompositeCommand(title: L("Mirror"), commands: commands))
-        selection = ids
+        return (commands, ids)
+    }
+
+    /// Mirror every selected body across `plane` into new bodies (one undo
+    /// step for multi-selections, plan §B13). With Keep Originals off the
+    /// sources are removed in the same step, so the bodies "flip over".
+    func mirrorSelection(across plane: SketchPlane) {
+        // No bodies but sketch shapes picked in the model view: mirror those.
+        if selection.isEmpty, let target = modelSketchMirrorTarget {
+            mirrorSketchShapes(target, across: plane)
+            return
+        }
+        // No bodies or sketch shapes: mirror the selected construction plane.
+        if selection.isEmpty {
+            let targetID = mirrorPlaneTargetID ?? selectedPlane?.id
+            mirrorPlaneTargetID = nil
+            guard let targetID,
+                  let built = mirrorPlaneCommands(
+                    targetID: targetID, across: plane, keepOriginals: mirrorKeepsOriginals)
+            else {
+                mode = .idle
+                return
+            }
+            mode = .idle
+            session.perform(built.commands.count == 1
+                ? built.commands[0]
+                : CompositeCommand(title: L("Mirror"), commands: built.commands))
+            selectedPlaneID = built.resultID
+            session.save()
+            return
+        }
+        cancelTransientPicks()
+        guard !selection.isEmpty else { return }
+        let built = mirrorBodyCommands(
+            sources: selection, across: plane, keepOriginals: mirrorKeepsOriginals)
+        guard !built.commands.isEmpty else {
+            reportFailure(L("Mirror produced no geometry."))
+            return
+        }
+        session.perform(built.commands.count == 1
+            ? built.commands[0]
+            : CompositeCommand(title: L("Mirror"), commands: built.commands))
+        selection = built.resultIDs
         updateModeForSelection()
         session.save()
     }

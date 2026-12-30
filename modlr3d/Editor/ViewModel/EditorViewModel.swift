@@ -1628,7 +1628,7 @@ final class EditorViewModel {
             // per frame from its camera (see `worldPlaneTiles`).
             scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
         case .pickingMirrorSource:
-            if armedMirrorTool?.hasTargets == true {
+            if armedMirrorTool != nil {
                 scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
             }
         case .pickingPlaneReferences, .pickingAxisReferences:

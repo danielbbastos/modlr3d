@@ -422,14 +422,17 @@ struct BodyToolOptionsForm: View {
                             viewModel.setMirrorToolPickMode(.targets)
                         } label: {
                             OptionRow(L("To Mirror")) {
-                                if state.bodies.isEmpty && state.sketchTarget == nil && state.planeTargetID == nil {
+                                if state.bodies.isEmpty && state.sketchTarget == nil && state.planeTargets.isEmpty {
                                     Text(L("Select bodies"))
                                         .foregroundStyle(state.pickMode == .targets ? Color.accentColor : .secondary)
                                         .accessibilityIdentifier("MirrorTargetsEmpty")
                                 } else if state.sketchTarget != nil {
                                     OptionCount(L("Sketch shapes"), identifier: "MirrorSketchTarget")
-                                } else if state.planeTargetID != nil && state.bodies.isEmpty {
-                                    OptionCount(L("1 plane"), identifier: "MirrorPlaneTarget")
+                                } else if let status = MirrorToolText.status(state: state), !status.isFailure {
+                                    OptionCount(
+                                        status.text,
+                                        identifier: state.bodies.isEmpty ? "MirrorPlaneTarget" : "MirrorTargetsCount"
+                                    )
                                 } else {
                                     OptionCount(
                                         LCount(state.bodies.count, one: "\(state.bodies.count) body",
@@ -453,6 +456,17 @@ struct BodyToolOptionsForm: View {
                                 viewModel.removeMirrorToolBody(state.bodies[index])
                             }
                         }
+
+                        if !state.planeTargets.isEmpty {
+                            OptionChipList(
+                                names: viewModel.mirrorToolPlaneNames(state.planeTargets),
+                                clear: L("Remove plane"),
+                                identifier: "MirrorPlaneTargetChip"
+                            ) { index in
+                                guard state.planeTargets.indices.contains(index) else { return }
+                                viewModel.removeMirrorToolPlaneTarget(state.planeTargets[index])
+                            }
+                        }
                     }
 
                     OptionRow(L("Mirror Plane")) {
@@ -466,7 +480,11 @@ struct BodyToolOptionsForm: View {
                                 Divider()
                                 ForEach(Array(viewModel.mirrorPlaneOptions.enumerated()), id: \.offset) { _, option in
                                     Button(option.label) {
-                                        viewModel.setMirrorToolPlane(option.plane, label: option.label)
+                                        viewModel.setMirrorToolPlane(
+                                            option.plane,
+                                            label: option.label,
+                                            source: viewModel.mirrorPlaneSource(for: option.plane)
+                                        )
                                     }
                                 }
                             } label: {

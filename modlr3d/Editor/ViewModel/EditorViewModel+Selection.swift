@@ -398,7 +398,7 @@ extension EditorViewModel {
             break
         case .pickingMirrorPlane, .pickingMirrorSource:
             // With nothing to mirror yet there is no selection to list tools for.
-            guard let armedMirrorTool, !selection.isEmpty || armedMirrorTool.planeTargetID != nil else {
+            guard let armedMirrorTool, !selection.isEmpty || !armedMirrorTool.planeTargets.isEmpty else {
                 return SelectionToolContext()
             }
         default:
@@ -447,7 +447,7 @@ extension EditorViewModel {
 
         let pick = livePick
         let hasActivePlane = selectedPlane != nil || translatePlaneID != nil || rotateAxisState?.planeBaseline != nil
-            || armedMirrorTool?.planeTargetID != nil
+            || armedMirrorTool?.planeTargets.isEmpty == false
         return SelectionToolContext(
             bodyCount: selection.count,
             totalBodyCount: session.document.bodies.count,
@@ -582,7 +582,7 @@ extension EditorViewModel {
     /// The selected construction plane, also while a transform tool has it.
     private var heldPlaneID: ConstructionPlaneID? {
         selectedPlane?.id ?? translatePlaneID ?? rotateAxisState?.planeBaseline?.id
-            ?? armedMirrorTool?.planeTargetID
+            ?? armedMirrorTool?.planeTargets.first
     }
 
     /// Select again what a rail tool was started on. Bodies picked into the
