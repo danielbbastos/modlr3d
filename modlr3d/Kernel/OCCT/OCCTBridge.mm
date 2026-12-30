@@ -6166,7 +6166,9 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
         };
 
         const SelfCheck initialCheck = checkSelfIntersection(single);
-        if (initialCheck == SelfCheck::kCheckFailed) {
+        if (initialCheck == SelfCheck::kCheckFailed && usedRuled) {
+            // Only fail closed on ruled/filled walls so existing planar Move/Scale/Draft
+            // edits are not rejected if the analyzer times out on a large body.
             M3DSetStatus(status, OCCTOpCodeInvalidResult,
                           @"face deform: self-intersection check could not complete");
             return nil;

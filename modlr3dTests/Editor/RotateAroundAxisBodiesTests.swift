@@ -55,7 +55,7 @@ final class RotateAroundAxisBodiesTests: XCTestCase {
     }
 
     @MainActor
-    func testRotateTwoBodiesAboutSharedEdgeLineAndUndoRestoresBoth() {
+    func testRotateTwoBodiesAboutSharedEdgeLineAndUndoRestoresBoth() throws {
         var document = DesignDocument()
         let a = makeBoxBody(name: "Box A", translation: SIMD3(2, 0, 0))
         let b = makeBoxBody(name: "Box B", translation: SIMD3(0, 2, 0))
@@ -77,22 +77,22 @@ final class RotateAroundAxisBodiesTests: XCTestCase {
         ]
 
         // (2,0,0) around (1,1,0) by +90 deg Z: rel (1,-1,0) -> (1,1,0) -> world (2,2,0)
-        assertEqual(after[a.id]!.translation, SIMD3(2, 2, 0))
+        assertEqual(try XCTUnwrap(after[a.id]).translation, SIMD3(2, 2, 0))
         // (0,2,0) around (1,1,0) by +90 deg Z: rel (-1,1,0) -> (-1,-1,0) -> world (0,0,0)
-        assertEqual(after[b.id]!.translation, SIMD3(0, 0, 0))
+        assertEqual(try XCTUnwrap(after[b.id]).translation, SIMD3(0, 0, 0))
 
         let stack = UndoStack()
         stack.perform(
             TransformBodiesCommand(title: "Rotate Around Axis", before: before, after: after),
             on: &document
         )
-        assertEqual(document.body(with: a.id)!.transform.translation, SIMD3(2, 2, 0))
-        assertEqual(document.body(with: b.id)!.transform.translation, SIMD3(0, 0, 0))
+        assertEqual(try XCTUnwrap(document.body(with: a.id)).transform.translation, SIMD3(2, 2, 0))
+        assertEqual(try XCTUnwrap(document.body(with: b.id)).transform.translation, SIMD3(0, 0, 0))
         XCTAssertEqual(stack.undoCommands.count, 1)
 
         stack.undo(on: &document)
-        assertEqual(document.body(with: a.id)!.transform.translation, SIMD3(2, 0, 0))
-        assertEqual(document.body(with: b.id)!.transform.translation, SIMD3(0, 2, 0))
+        assertEqual(try XCTUnwrap(document.body(with: a.id)).transform.translation, SIMD3(2, 0, 0))
+        assertEqual(try XCTUnwrap(document.body(with: b.id)).transform.translation, SIMD3(0, 2, 0))
         XCTAssertEqual(stack.undoCommands.count, 0)
     }
 
