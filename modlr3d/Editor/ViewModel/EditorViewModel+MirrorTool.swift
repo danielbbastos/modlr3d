@@ -467,9 +467,11 @@ extension EditorViewModel {
         if case .bodyFace = state.mirrorPlaneSource {
             return (rawPlane, state.mirrorPlaneDisplaySize ?? 20.0)
         }
-        if case .constructionPlane(let planeID) = state.mirrorPlaneSource,
-           let cp = session.document.planes.first(where: { $0.id == planeID }) {
-            return (cp.plane, state.mirrorPlaneDisplaySize ?? cp.size)
+        if case .constructionPlane(let planeID) = state.mirrorPlaneSource {
+            let size = state.mirrorPlaneDisplaySize
+                ?? session.document.planes.first(where: { $0.id == planeID })?.size
+                ?? 20.0
+            return (rawPlane, size)
         }
         var minP = SIMD3<Double>(repeating: .greatestFiniteMagnitude)
         var maxP = SIMD3<Double>(repeating: -.greatestFiniteMagnitude)

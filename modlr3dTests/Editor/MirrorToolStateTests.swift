@@ -213,4 +213,41 @@ final class MirrorToolStateTests: XCTestCase {
         XCTAssertNil(state.mirrorPlaneAnchor)
         XCTAssertEqual(state.bodies, [b1])
     }
+
+    func testReflectedPlaneReflectsOriginAndPreservesHandedness() {
+        func assertRightHandedOrthonormal(_ plane: SketchPlane, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(simd_length(plane.xAxis), 1.0, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(simd_length(plane.yAxis), 1.0, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(simd_length(plane.normal), 1.0, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(simd_dot(plane.xAxis, plane.yAxis), 0.0, accuracy: 1e-9, file: file, line: line)
+            let cross = simd_cross(plane.xAxis, plane.yAxis)
+            XCTAssertEqual(cross.x, plane.normal.x, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(cross.y, plane.normal.y, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(cross.z, plane.normal.z, accuracy: 1e-9, file: file, line: line)
+        }
+
+        let source = SketchPlane(
+            origin: SIMD3(3, 2, 1),
+            xAxis: SIMD3(1, 0, 0),
+            yAxis: SIMD3(0, 1, 0)
+        )
+        let reflected = EditorViewModel.reflectedPlane(source, across: .worldYZ)
+        XCTAssertEqual(reflected.origin.x, -3.0, accuracy: 1e-9)
+        XCTAssertEqual(reflected.origin.y, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(reflected.origin.z, 1.0, accuracy: 1e-9)
+        assertRightHandedOrthonormal(reflected)
+
+        let restored = EditorViewModel.reflectedPlane(reflected, across: .worldYZ)
+        XCTAssertEqual(restored.origin.x, 3.0, accuracy: 1e-9)
+        XCTAssertEqual(restored.origin.y, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(restored.origin.z, 1.0, accuracy: 1e-9)
+        assertRightHandedOrthonormal(restored)
+
+        let tiltedMirror = SketchPlane.readable(
+            origin: SIMD3(0, 1, 0),
+            normal: simd_normalize(SIMD3(1, 1, 0))
+        )
+        let reflectedTilted = EditorViewModel.reflectedPlane(source, across: tiltedMirror)
+        assertRightHandedOrthonormal(reflectedTilted)
+    }
 }
