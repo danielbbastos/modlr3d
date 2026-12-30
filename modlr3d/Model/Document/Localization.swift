@@ -137,6 +137,13 @@ nonisolated enum Localization {
         language.hasPrefix("de") ? name : name.lowercased()
     }
 
+    /// Capitalizes the first character of a user-facing sentence (such as an
+    /// error or refusal from the kernel) while preserving the rest of its casing.
+    static func sentenceCase(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.uppercased() + text.dropFirst()
+    }
+
     /// True while text is produced for a drawing. A drawing's PDF is written
     /// with a Latin-only font, so what is drawn on the sheet (view captions,
     /// the sheet size's name) stays English whatever the language.

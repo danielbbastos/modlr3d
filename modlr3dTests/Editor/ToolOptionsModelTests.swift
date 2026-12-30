@@ -405,6 +405,73 @@ final class BodyToolModelTests: XCTestCase {
         XCTAssertEqual(failure.failureStatus, "Set a quantity of 2 or more")
     }
 
+    func testSentenceCaseRule() {
+        XCTAssertEqual(
+            Localization.sentenceCase("the wall thickness is out of range for this shape"),
+            "The wall thickness is out of range for this shape"
+        )
+        XCTAssertEqual(
+            Localization.sentenceCase("the offset failed (OCCT offset)"),
+            "The offset failed (OCCT offset)"
+        )
+        XCTAssertEqual(Localization.sentenceCase("Too big"), "Too big")
+        XCTAssertEqual(Localization.sentenceCase("2 of 3 edges failed"), "2 of 3 edges failed")
+        XCTAssertEqual(Localization.sentenceCase(""), "")
+    }
+
+    func testFailureStatusSentenceCasesLowercaseKernelErrors() {
+        XCTAssertEqual(
+            BodyToolText.blendStatus(edgeCount: 2, failure: "the size is too large"),
+            .init(text: "The size is too large", isFailure: true)
+        )
+        XCTAssertEqual(
+            BodyToolText.shellStatus(
+                hasBody: true,
+                openFaces: 1,
+                failure: "the wall thickness is out of range for this shape"
+            ),
+            .init(text: "The wall thickness is out of range for this shape", isFailure: true)
+        )
+        // Non-failure statuses keep their exact casing.
+        XCTAssertEqual(
+            BodyToolText.blendStatus(edgeCount: 2, failure: nil),
+            .init(text: "2 edges selected", isFailure: false)
+        )
+        XCTAssertEqual(
+            BodyToolText.shellStatus(hasBody: true, openFaces: 2, failure: nil),
+            .init(text: "2 faces open", isFailure: false)
+        )
+
+        let pill = ToolPillContent(
+            glyph: .modify(.shell),
+            title: "Shell",
+            status: "the wall thickness is out of range for this shape",
+            statusIsFailure: true,
+            description: "Drag the arrow or set the thickness",
+            showsOptions: false,
+            applyEnabled: false,
+            cancel: {},
+            apply: {}
+        )
+        XCTAssertEqual(pill.failureStatus, "The wall thickness is out of range for this shape")
+    }
+
+    func testBodyToolSelectionCountsExcludeFailures() {
+        XCTAssertNil(BodyToolText.shellSelectionCount(hasBody: false, openFaces: 0))
+        XCTAssertEqual(BodyToolText.shellSelectionCount(hasBody: true, openFaces: 0), "1 body")
+        XCTAssertEqual(BodyToolText.shellSelectionCount(hasBody: true, openFaces: 1), "1 face")
+        XCTAssertEqual(BodyToolText.shellSelectionCount(hasBody: true, openFaces: 3), "3 faces")
+
+        XCTAssertNil(BodyToolText.deleteFaceSelectionCount(hasBody: false, faceCount: 0))
+        XCTAssertEqual(BodyToolText.deleteFaceSelectionCount(hasBody: true, faceCount: 0), "1 body")
+        XCTAssertEqual(BodyToolText.deleteFaceSelectionCount(hasBody: true, faceCount: 1), "1 face")
+        XCTAssertEqual(BodyToolText.deleteFaceSelectionCount(hasBody: true, faceCount: 2), "2 faces")
+
+        XCTAssertNil(BodyToolText.replaceFaceSelectionCount(hasSource: false, hasTarget: false))
+        XCTAssertEqual(BodyToolText.replaceFaceSelectionCount(hasSource: true, hasTarget: false), "1 face")
+        XCTAssertEqual(BodyToolText.replaceFaceSelectionCount(hasSource: true, hasTarget: true), "2 faces")
+    }
+
     func testTranslateToolModel() {
         XCTAssertEqual(BodyTool.active(mode: .translating, scaleEntryActive: false,
                                        editingPrimitive: false), .translate)

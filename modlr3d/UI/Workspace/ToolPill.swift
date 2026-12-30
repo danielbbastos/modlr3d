@@ -51,7 +51,7 @@ struct ToolPillContent {
     /// Counts and stages shown inline next to the title.
     var inlineStatus: String? { statusIsFailure ? nil : status }
     /// Orange refusal/failure message shown on its own line below the description.
-    var failureStatus: String? { statusIsFailure ? status : nil }
+    var failureStatus: String? { statusIsFailure ? status.map(Localization.sentenceCase) : nil }
     /// A short live note after the status (the blend drag's ceiling), shown
     /// with the window closed.
     var note: String?
@@ -91,8 +91,7 @@ struct ToolPillContent {
     }
 
     /// The body tool's status (count, stage or refusal) alone, without
-    /// building the rest of the pill: what the rail's Cancel selection row
-    /// shows under its title.
+    /// building the rest of the pill, for the top pill.
     @MainActor
     static func bodyStatus(_ tool: BodyTool, _ vm: EditorViewModel) -> BodyToolText.Status? {
         switch tool {
@@ -616,7 +615,7 @@ enum ToolPillState {
             if outline.curvedRegion { return L("Curved face — no push/pull or transform") }
             if vm.mode == .extruding { return L("Drag the arrow, or type a distance") }
             return L("Face selected — drag it to push or pull")
-        case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring to turn, or the arrow to raise")
+        case .revolve: return vm.revolveInvalidReason.map(Localization.sentenceCase) ?? L("Drag the ring to turn, or the arrow to raise")
         case .sweep: return sweepText(outline, vm)
         case .loft: return loftText(outline, vm)
         }
@@ -625,12 +624,12 @@ enum ToolPillState {
     private static func sweepText(_ outline: EditorViewModel.ToolOutline, _ vm: EditorViewModel) -> String {
         if vm.sweepPicksProfile { return L("Tap the profile to sweep") }
         if outline.sweepPathCount == 0 { return L("Tap sketch lines or arcs to build the path") }
-        return vm.sweepInvalidReason ?? L("Drag the arrow to twist, or tap lines to change the path")
+        return vm.sweepInvalidReason.map(Localization.sentenceCase) ?? L("Drag the arrow to twist, or tap lines to change the path")
     }
 
     private static func loftText(_ outline: EditorViewModel.ToolOutline, _ vm: EditorViewModel) -> String {
         if outline.loftProfileCount < 2 { return vm.loftHint }
-        return vm.loftInvalidReason ?? vm.loftHint
+        return vm.loftInvalidReason.map(Localization.sentenceCase) ?? vm.loftHint
     }
 
     /// Apply needs something to apply: a path for Sweep, two sections for
