@@ -6135,9 +6135,11 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
             return nil;
         }
         // Check for self-intersection (both ruled and planar crossings).
+        // Fails closed on timeout or exception so unverified solids are never committed.
         // When self-intersection is detected, attempt strict orientation-based
         // trimming via BOPAlgo_MakerVolume (never picking regions by size).
-        auto hasSelfIntersection = [](const TopoDS_Shape &candidate) -> bool {
+        enum class SelfCheck { kClean, kIntersects, kCheckFailed };
+        auto checkSelfIntersection = [](const TopoDS_Shape &candidate) -> SelfCheck {
             try {
                 const TopoDS_Shape copy = BRepBuilderAPI_Copy(candidate).Shape();
                 BOPAlgo_ArgumentAnalyzer bop;
@@ -6156,13 +6158,20 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                     new M3DDeadlineProgress(kM3DKernelDeadlineSeconds);
                 Handle(Message_ProgressIndicator) progress(deadline);
                 bop.Perform(progress->Start());
-                return !deadline->Fired() && bop.HasFaulty();
+                if (deadline->Fired()) return SelfCheck::kCheckFailed;
+                return bop.HasFaulty() ? SelfCheck::kIntersects : SelfCheck::kClean;
             } catch (const Standard_Failure &) {
-                return false;
+                return SelfCheck::kCheckFailed;
             }
         };
 
-        if (hasSelfIntersection(single)) {
+        const SelfCheck initialCheck = checkSelfIntersection(single);
+        if (initialCheck == SelfCheck::kCheckFailed) {
+            M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                          @"face deform: self-intersection check could not complete");
+            return nil;
+        }
+        if (initialCheck == SelfCheck::kIntersects) {
             TopoDS_Shape trimmed;
             try {
                 TopTools_ListOfShape faceArgs;
@@ -6239,7 +6248,7 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                                 ? TopoDS_Shape() : M3DExtractSingleSolid(healed, trimSolids);
                             if (!trimSingle.IsNull() &&
                                 M3DVolume(trimSingle) > 1e-9 &&
-                                !hasSelfIntersection(trimSingle)) {
+                                checkSelfIntersection(trimSingle) == SelfCheck::kClean) {
                                 trimmed = trimSingle;
                             }
                         }
