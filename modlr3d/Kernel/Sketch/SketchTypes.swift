@@ -28,10 +28,6 @@ nonisolated struct SketchPlane: Codable, Equatable, Sendable {
         SketchPlane(origin: SIMD3(0, 0, z), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
     }
 
-    static func offsetGround(y: Double) -> SketchPlane {
-        offsetGround(z: y)
-    }
-
     func toWorld(_ p: SIMD2<Double>) -> SIMD3<Double> {
         origin + xAxis * p.x + yAxis * p.y
     }

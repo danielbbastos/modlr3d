@@ -220,7 +220,7 @@ extension EditorViewModel {
         let first = picked.first?.input
         var context = ToolContext(
             profile: first?.profile ?? Profile(loop: [], kind: .polygonal, sourceEntityIDs: []),
-            holes: first?.holes ?? [], plane: first?.plane ?? .offsetGround(y: 0), sketchID: nil,
+            holes: first?.holes ?? [], plane: first?.plane ?? .offsetGround(z: 0), sketchID: nil,
             kind: .loft(design: design))
         context.loftSections = picked
         context.booleanOverride = Self.booleanOverride(boolean.op)

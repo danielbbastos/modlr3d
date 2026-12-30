@@ -136,7 +136,7 @@ final class ToolCommitOffMainTests: XCTestCase {
             addSketch(vm, SketchPlane(origin: SIMD3(0, 0, -2), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0)),
                       [.line(id: UUID(), a: SIMD2(2, 0), b: SIMD2(2, 10))])
         case .loft:
-            addSketch(vm, .offsetGround(y: 10), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
+            addSketch(vm, .offsetGround(z: 10), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
         }
         addSketch(vm, .ground, [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
         vm.startExtrude(with: try XCTUnwrap(vm.profileHit(ray: up(2, -2))))

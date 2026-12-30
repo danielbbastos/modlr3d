@@ -385,8 +385,10 @@ gallery is on screen.
 
 The Export menu's bytes (`model/stl`, …) — how an agent finishes "make me a
 printable X". No `body` = every body, hidden ones included, as in the menu;
-with `body`, one file per part. The app's world is Z-up; `up=z` exports the
-model standing on the XY ground plane as written (no quarter-turn needed).
+with `body`, one file per part. Because the app's world is now Z-up, `up=z`
+and the default export produce identical bytes (`up=z` is kept for
+backwards compatibility) — the model stands on the XY ground plane as written
+with no quarter-turn needed.
 Millimetres. Typed refusals: 400 `unknown_format` /
 `bad_up_axis` / `bad_uuid`, 404 `unknown_body`, 409 `nothing_to_export`, and
 409 `mesh_only_body` when STEP is asked of bodies with no B-rep.

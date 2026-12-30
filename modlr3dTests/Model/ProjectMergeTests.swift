@@ -242,7 +242,7 @@ final class ProjectMergeTests: XCTestCase {
             .circle(id: UUID(), center: SIMD2(0, 0), radius: 5),
         ])
         guest.sketches = [sketch]
-        guest.planes = [ConstructionPlane(plane: .offsetGround(y: 12), size: 100)]
+        guest.planes = [ConstructionPlane(plane: .offsetGround(z: 12), size: 100)]
 
         let merged = ProjectMergeKit.insert(
             guest, into: DesignDocument(), translation: SIMD3(0, 3, 0)).document

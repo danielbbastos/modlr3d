@@ -25,7 +25,7 @@ final class SplitOffsetTests: XCTestCase {
 
     func testPlaneSplitBoxYieldsComplementaryWatertightHalves() {
         // Split at y = 0.8: kept (+normal = +Y) is 2×2×1.2, other is 2×2×0.8.
-        let (kept, other) = KernelOps.split(body: box, byPlane: .offsetGround(y: 0.8))
+        let (kept, other) = KernelOps.split(body: box, byPlane: .offsetGround(z: 0.8))
 
         XCTAssertFalse(kept.polygons.isEmpty)
         XCTAssertFalse(other.polygons.isEmpty)
@@ -44,7 +44,7 @@ final class SplitOffsetTests: XCTestCase {
     }
 
     func testPlaneMissingBodyLeavesWholeBodyOnOneSide() {
-        let (kept, other) = KernelOps.split(body: box, byPlane: .offsetGround(y: 5))
+        let (kept, other) = KernelOps.split(body: box, byPlane: .offsetGround(z: 5))
         XCTAssertTrue(kept.polygons.isEmpty)
         XCTAssertTrue(other.isWatertight)
         XCTAssertEqual(volume(other), 8, accuracy: 0.08)

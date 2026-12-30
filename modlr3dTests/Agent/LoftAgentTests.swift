@@ -110,7 +110,7 @@ final class LoftAgentBridgeTests: XCTestCase {
 
     /// A 4 x 4 square sketch at height `y` over x `u`…`u + 4`.
     private func square(_ bridge: AgentBridge, y: Double, u: Double = 0) async throws -> SketchID {
-        let created = try json(await bridge.handle(.exec(.createSketch(name: "S", plane: .offsetGround(y: y)))))
+        let created = try json(await bridge.handle(.exec(.createSketch(name: "S", plane: .offsetGround(z: y)))))
         let id = SketchID(raw: try XCTUnwrap(UUID(uuidString: try XCTUnwrap(created["sketchID"] as? String))))
         _ = await bridge.handle(.exec(.addEntities(
             sketch: id, entities: [.rect(id: UUID(), min: SIMD2(u, 0), max: SIMD2(u + 4, 4))],

@@ -826,7 +826,7 @@ final class ConstructionPickingTests: XCTestCase {
             vm.orthographicEnabled = orthographic
             box = try addBox(vm)
             let line = SketchEntity.line(id: UUID(), a: SIMD2(box.min.x, -box.min.z), b: SIMD2(box.max.x, -box.min.z))
-            let sketch = Sketch(plane: .offsetGround(y: box.max.y), entities: [line])
+            let sketch = Sketch(plane: .offsetGround(z: box.max.y), entities: [line])
             vm.session.perform(AddSketchCommand(sketch: sketch))
             vm.beginAxisTool(.automatic)
             target = SIMD3(box.centre.x + 1, box.max.y, box.min.z + 0.1)

@@ -294,7 +294,7 @@ final class MeasureQueryTests: XCTestCase {
         let lower = SketchEntity.line(id: UUID(), a: SIMD2(-10, 0), b: SIMD2(10, 0))
         let upper = SketchEntity.line(id: UUID(), a: SIMD2(0, -10), b: SIMD2(0, 10))
         let a = MeasureItem.sketchEntity(lower, sketchID: SketchID(), plane: .ground)
-        let b = MeasureItem.sketchEntity(upper, sketchID: SketchID(), plane: .offsetGround(y: 5))
+        let b = MeasureItem.sketchEntity(upper, sketchID: SketchID(), plane: .offsetGround(z: 5))
         let rows = MeasureQuery.rows(for: [a, b], deltas: false)
         XCTAssertEqual(row(.minDistance, in: rows)?.value ?? 0, 5, accuracy: 1e-9)
         XCTAssertEqual(row(.angle, in: rows)?.value ?? 0, 90, accuracy: 1e-9)

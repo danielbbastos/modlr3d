@@ -288,7 +288,7 @@ final class SelectionUXTests: XCTestCase {
     /// on it directly (QA-01; the row used to be a no-op).
     func testItemsPlaneRowSelectsPlaneAndSketchStartsOnIt() throws {
         let vm = try makeViewModel()
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
 
         vm.selectItemPlane(plane.id)
@@ -311,7 +311,7 @@ final class SelectionUXTests: XCTestCase {
     func testItemsPlaneSelectionYieldsToBodiesDeleteAndUndo() throws {
         let vm = try makeViewModel()
         let body = addBox(to: vm, name: "Box", at: .zero)
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
 
         // Selecting a body replaces the plane selection, and a later Sketch

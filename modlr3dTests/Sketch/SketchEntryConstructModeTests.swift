@@ -53,7 +53,7 @@ final class SketchEntryConstructModeTests: XCTestCase {
 
     func testSketchWithConstructionPlaneSelectedStartsOnThatPlane() throws {
         let vm = try makeViewModel()
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
         vm.selectItemPlane(plane.id)
         vm.startSketch(tool: nil)

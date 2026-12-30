@@ -141,7 +141,7 @@ final class PlaneTests: XCTestCase {
 
     func testAddConstructionPlaneCommandAppliesAndReverts() {
         var document = DesignDocument()
-        let plane = ConstructionPlane(plane: .offsetGround(y: 3), size: 4)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 3), size: 4)
         let command = AddConstructionPlaneCommand(plane: plane)
 
         command.apply(to: &document)

@@ -66,7 +66,7 @@ final class LoftToolTests: XCTestCase {
 
     private func square(_ y: Double, u: Double = 0, side: Double = 4) -> Sketch {
         let inset = (4 - side) / 2
-        return Sketch(name: "S\(Int(y))", plane: .offsetGround(y: y),
+        return Sketch(name: "S\(Int(y))", plane: .offsetGround(z: y),
                       entities: [.rect(id: UUID(), min: SIMD2(u + inset, inset),
                                        max: SIMD2(u + inset + side, inset + side))])
     }
@@ -623,7 +623,7 @@ final class LoftToolTests: XCTestCase {
 
     func testExtrasOfTheSameSketchStillExtrudeAndAPullIgnoresOtherSketches() throws {
         let vm = try makeViewModel()
-        let pair = Sketch(name: "Pair", plane: .offsetGround(y: 0), entities: [
+        let pair = Sketch(name: "Pair", plane: .offsetGround(z: 0), entities: [
             .rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4)),
             .rect(id: UUID(), min: SIMD2(6, 0), max: SIMD2(10, 4)),
         ])

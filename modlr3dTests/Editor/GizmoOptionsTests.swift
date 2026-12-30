@@ -168,7 +168,7 @@ final class GizmoOptionsTests: XCTestCase {
 
     func testASelectedPlaneShowsNoReadings() throws {
         let vm = try makeViewModel()
-        let plane = ConstructionPlane(plane: .offsetGround(y: 5), size: 20)
+        let plane = ConstructionPlane(plane: .offsetGround(z: 5), size: 20)
         vm.session.perform(AddConstructionPlaneCommand(plane: plane))
         vm.selectItemPlane(plane.id)
         XCTAssertFalse(vm.selectionMeasurements.isEmpty)

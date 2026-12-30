@@ -31,7 +31,7 @@ final class DistantEdgeSnapTests: XCTestCase {
     }
 
     /// A sketch plane 50 mm above the ground: sketch (x, y) = world (x, -z).
-    private let above = SketchPlane.offsetGround(y: 50)
+    private let above = SketchPlane.offsetGround(z: 50)
 
     func testBoxProjectsToItsFootprint() {
         let g = DistantSnapGeometry.build(segments: boxEdges(.zero, SIMD3(10, 20, 6)), plane: above)
