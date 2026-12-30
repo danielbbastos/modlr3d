@@ -30,18 +30,18 @@ nonisolated enum DrawingViewDirection: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// (right, up, toward the viewer); right × up = toward.
+    /// (right, up, toward the viewer); right × up = toward (Z-up).
     var basis: (right: SIMD3<Double>, up: SIMD3<Double>, toward: SIMD3<Double>) {
         switch self {
-        case .front: return (SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1))
-        case .back: return (SIMD3(-1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, -1))
-        case .right: return (SIMD3(0, 0, -1), SIMD3(0, 1, 0), SIMD3(1, 0, 0))
-        case .left: return (SIMD3(0, 0, 1), SIMD3(0, 1, 0), SIMD3(-1, 0, 0))
-        case .top: return (SIMD3(1, 0, 0), SIMD3(0, 0, -1), SIMD3(0, 1, 0))
-        case .bottom: return (SIMD3(1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, -1, 0))
+        case .front: return (SIMD3(1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, -1, 0))
+        case .back: return (SIMD3(-1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, 1, 0))
+        case .right: return (SIMD3(0, 1, 0), SIMD3(0, 0, 1), SIMD3(1, 0, 0))
+        case .left: return (SIMD3(0, -1, 0), SIMD3(0, 0, 1), SIMD3(-1, 0, 0))
+        case .top: return (SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1))
+        case .bottom: return (SIMD3(1, 0, 0), SIMD3(0, -1, 0), SIMD3(0, 0, -1))
         case .isometric:
-            let toward = simd_normalize(SIMD3<Double>(1, 1, 1))
-            let up = simd_normalize(SIMD3<Double>(0, 1, 0) - toward * simd_dot(SIMD3(0, 1, 0), toward))
+            let toward = simd_normalize(SIMD3<Double>(1, -1, 1))
+            let up = simd_normalize(SIMD3<Double>(0, 0, 1) - toward * simd_dot(SIMD3(0, 0, 1), toward))
             return (simd_cross(up, toward), up, toward)
         }
     }

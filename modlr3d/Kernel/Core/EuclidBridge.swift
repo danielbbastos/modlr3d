@@ -127,14 +127,16 @@ nonisolated extension Euclid.Mesh {
     static func primitive(_ spec: PrimitiveSpec) -> Euclid.Mesh {
         switch spec {
         case let .box(width, depth, height):
-            // Euclid cube is centered; shift so the base sits on y=0.
-            return .cube(center: Vector(0, height / 2, 0), size: Vector(width, height, depth))
+            // Euclid cube is centered; shift so the base sits on z=0.
+            return .cube(center: Vector(0, 0, height / 2), size: Vector(width, depth, height))
         case let .cylinder(radius, height):
+            // Euclid cylinder runs along +Y; rotate onto +Z with base on z=0.
             return .cylinder(radius: radius, height: height, slices: 48)
-                .translated(by: Vector(0, height / 2, 0))
+                .rotated(by: .pitch(.radians(.pi / 2)))
+                .translated(by: Vector(0, 0, height / 2))
         case let .sphere(radius):
             return .sphere(radius: radius, slices: 32, stacks: 24)
-                .translated(by: Vector(0, radius, 0))
+                .translated(by: Vector(0, 0, radius))
         }
     }
 }

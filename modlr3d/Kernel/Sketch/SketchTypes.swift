@@ -16,16 +16,20 @@ nonisolated struct SketchPlane: Codable, Equatable, Sendable {
 
     var normal: SIMD3<Double> { simd_cross(xAxis, yAxis) }
 
-    /// Ground plane (XZ, Y up): sketch X → world X, sketch Y → world -Z so the
-    /// sketch reads right-handed when viewed from +Y (top-down).
+    /// Ground plane (XY, Z up): sketch X → world X, sketch Y → world Y so the
+    /// sketch reads right-handed when viewed from +Z (top-down).
     static let ground = SketchPlane(
         origin: .zero,
         xAxis: SIMD3(1, 0, 0),
-        yAxis: SIMD3(0, 0, -1)
+        yAxis: SIMD3(0, 1, 0)
     )
 
+    static func offsetGround(z: Double) -> SketchPlane {
+        SketchPlane(origin: SIMD3(0, 0, z), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
+    }
+
     static func offsetGround(y: Double) -> SketchPlane {
-        SketchPlane(origin: SIMD3(0, y, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, -1))
+        offsetGround(z: y)
     }
 
     func toWorld(_ p: SIMD2<Double>) -> SIMD3<Double> {

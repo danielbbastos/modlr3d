@@ -217,9 +217,10 @@ final class Renderer: NSObject, MTKViewDelegate {
                     )
                 }
                 if !scene.planePickers.isEmpty {
-                    // Origin tiles keep a constant on-screen size and face
-                    // the viewer: resolve them here as the hit test does.
-                    let side = SIMD3<Double>(camera.side)
+                    // Origin tiles keep a constant on-screen size and stay in
+                    // the octant locked when the tool activated (falling back
+                    // to the current camera side if unlocked).
+                    let side = scene.originPlaneSide ?? SIMD3<Double>(camera.side)
                     let tiles = scene.planePickers.map { tile -> PlanePickerTile in
                         guard tile.screenProportional else { return tile }
                         let o = tile.plane.origin
@@ -650,17 +651,17 @@ final class Renderer: NSObject, MTKViewDelegate {
                 hi = simd_max(hi, world)
             }
             let rx = max((hi.x - lo.x) * 0.5, 1e-3) * 1.25
-            let rz = max((hi.z - lo.z) * 0.5, 1e-3) * 1.25
+            let ry = max((hi.y - lo.y) * 0.5, 1e-3) * 1.25
             let cx = (lo.x + hi.x) * 0.5
-            let cz = (lo.z + hi.z) * 0.5
-            let lift = max(lo.y, 0)
-            let footprint = max(rx, rz)
-            // Slight lift above y=0 to dodge z-fighting with coplanar faces.
-            let y: Float = 0.002
-            let c0 = SIMD3<Float>(cx - rx, y, cz - rz)
-            let c1 = SIMD3<Float>(cx + rx, y, cz - rz)
-            let c2 = SIMD3<Float>(cx + rx, y, cz + rz)
-            let c3 = SIMD3<Float>(cx - rx, y, cz + rz)
+            let cy = (lo.y + hi.y) * 0.5
+            let lift = max(lo.z, 0)
+            let footprint = max(rx, ry)
+            // Slight lift above z=0 to dodge z-fighting with coplanar faces.
+            let z: Float = 0.002
+            let c0 = SIMD3<Float>(cx - rx, cy - ry, z)
+            let c1 = SIMD3<Float>(cx + rx, cy - ry, z)
+            let c2 = SIMD3<Float>(cx + rx, cy + ry, z)
+            let c3 = SIMD3<Float>(cx - rx, cy + ry, z)
             let positions: [SIMD3<Float>] = [c0, c1, c2, c0, c2, c3]
             let uvs: [SIMD2<Float>] = [
                 SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1),
@@ -1098,7 +1099,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let fadeRadius = max(120, camera.distance * 10)
         // w: Surface Analysis for the lit shaders (the grid ignores it).
         frame.gridParams = SIMD4(minorSpacing, 10, fadeRadius, scene.surfaceAnalysis.shaderValue)
-        let gridPlane = scene.gridPlane ?? .ground
+        let gridPlane = scene.gridPlane ?? .worldXY
         let gridCenter = gridPlane.toWorld(gridPlane.toLocal(SIMD3<Double>(camera.target)))
         frame.gridCenter = SIMD4(SIMD3<Float>(gridCenter), 0)
         frame.gridOrigin = SIMD4(SIMD3<Float>(gridPlane.origin), 0)

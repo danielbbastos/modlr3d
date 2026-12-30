@@ -250,6 +250,7 @@ struct ItemsPanelView: View {
             guard let body = document.body(with: id) else { return nil }
             return ItemRowView(
                 icon: "cube", name: body.name, isHidden: body.isHidden, renameable: true,
+                isSelected: viewModel.isItemSelected(key),
                 nameTapSelects: true,
                 depth: depth, dragPayload: payload, moveTargets: targets,
                 onMove: onMove, onNewFolder: onNewFolder,
@@ -262,6 +263,7 @@ struct ItemsPanelView: View {
             guard let sketch = document.sketches.first(where: { $0.id == id }) else { return nil }
             return ItemRowView(
                 icon: "pencil.and.outline", name: sketch.name, isHidden: sketch.isHidden, renameable: true,
+                isSelected: viewModel.isItemSelected(key),
                 nameTapSelects: true,
                 depth: depth, dragPayload: payload, moveTargets: targets,
                 onMove: onMove, onNewFolder: onNewFolder,
@@ -274,6 +276,7 @@ struct ItemsPanelView: View {
             guard let image = document.images.first(where: { $0.id == id }) else { return nil }
             return ItemRowView(
                 icon: "photo", name: image.name, isHidden: image.isHidden, renameable: true,
+                isSelected: viewModel.isItemSelected(key),
                 depth: depth, dragPayload: payload, moveTargets: targets,
                 onMove: onMove, onNewFolder: onNewFolder,
                 onSelect: { viewModel.selectImageItem(id) },
@@ -286,7 +289,7 @@ struct ItemsPanelView: View {
             let plane = document.planes[index]
             return ItemRowView(
                 icon: "square.3.layers.3d", name: L("Plane \(index + 1)"), isHidden: plane.isHidden,
-                renameable: false, isSelected: viewModel.selectedPlane?.id == id,
+                renameable: false, isSelected: viewModel.isItemSelected(key),
                 depth: depth, dragPayload: payload, moveTargets: targets,
                 onMove: onMove, onNewFolder: onNewFolder,
                 onSelect: { viewModel.selectItemPlane(id) },
@@ -647,7 +650,7 @@ private struct ItemRowView: View {
             Image(systemName: icon)
                 .font(.system(size: 15))
                 .frame(width: 24)
-                .foregroundStyle(isHidden ? Color.barLabelDim : Color.barLabel)
+                .foregroundStyle(isHidden ? Color.barLabelDim : (isSelected ? Color.blue : Color.barLabel))
             if renameable && (!nameTapSelects || isRenaming) {
                 TextField("Name", text: $draft)
                     .textFieldStyle(.plain)
@@ -673,7 +676,7 @@ private struct ItemRowView: View {
                             initialRenameSelectionPending = false
                         }
                     }
-                    .foregroundStyle(isHidden ? Color.barLabel : Color.primary)
+                    .foregroundStyle(isHidden ? Color.barLabel : (isSelected ? Color.blue : Color.primary))
                     .accessibilityIdentifier("ItemName-\(name)")
             } else {
                 Text(name)

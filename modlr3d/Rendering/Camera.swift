@@ -58,13 +58,14 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
         return Self.defaultFovY
     }
 
-    /// The unit direction from the target to the eye. Panning keeps it.
+    /// The unit direction from the target to the eye (Z-up: azimuth 0 looks
+    /// from -Y Front, +π/2 from +X Right; elevation +π/2 from +Z Top).
     var side: SIMD3<Float> {
         let ce = cos(elevation)
         return SIMD3(
             ce * sin(azimuth),
-            sin(elevation),
-            ce * cos(azimuth)
+            -ce * cos(azimuth),
+            sin(elevation)
         )
     }
 
@@ -75,15 +76,18 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
     }
 
     /// Screen-up in world space: the direction the eye moves as elevation
-    /// grows, always square to the view. Below ±90° it is world Y projected
-    /// onto the view plane (the old fixed Y-up result); at ±90° it stays
-    /// defined, pointing along the azimuth.
+    /// grows, always square to the view. Below ±90° it is world Z projected
+    /// onto the view plane; at ±90° it stays defined, pointing along the azimuth.
     var up: SIMD3<Float> {
-        let level = SIMD3(-sin(elevation) * sin(azimuth), cos(elevation), -sin(elevation) * cos(azimuth))
+        let level = SIMD3(
+            -sin(elevation) * sin(azimuth),
+            sin(elevation) * cos(azimuth),
+            cos(elevation)
+        )
         guard roll != 0 else { return level }
         // Turned about the line of sight: toward screen-right turns the
         // picture counter-clockwise.
-        let back = SIMD3(cos(elevation) * sin(azimuth), sin(elevation), cos(elevation) * cos(azimuth))
+        let back = side
         let right = simd_cross(level, back)
         return level * cos(roll) + right * sin(roll)
     }
@@ -311,8 +315,8 @@ nonisolated enum StandardView: String, CaseIterable, Identifiable, Sendable {
     var viewAxis: SIMD3<Double>? {
         switch self {
         case .isometric: return nil
-        case .top, .bottom: return SIMD3(0, 1, 0)
-        case .front, .back: return SIMD3(0, 0, 1)
+        case .top, .bottom: return SIMD3(0, 0, 1)
+        case .front, .back: return SIMD3(0, 1, 0)
         case .right, .left: return SIMD3(1, 0, 0)
         }
     }

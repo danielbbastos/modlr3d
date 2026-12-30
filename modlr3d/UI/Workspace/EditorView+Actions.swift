@@ -1019,6 +1019,28 @@ extension EditorView {
                     }
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if showGridPanel {
+                    ZStack(alignment: .bottomTrailing) {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { setGridPanel(false) }
+                        GridSettingsPanel(viewModel: viewModel)
+                            .background(.regularMaterial)
+                            .clipShape(RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.quaternary, lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+                            .padding(.trailing, rightInset(viewModel))
+                            .padding(.bottom, rightClusterRestingBottom + 52)
+                            .transition(.scale(scale: 0.94, anchor: .bottomTrailing)
+                                .combined(with: .offset(y: 10))
+                                .combined(with: .opacity))
+                    }
+                }
+            }
+            .onChange(of: viewModel.visualizeActive) { _, active in
+                if active { showGridPanel = false }
+            }
             .overlay {
                 // Command Search (spec §8.4). An overlay rather than a sheet:
                 // it must be openable from anywhere, and two sheets cannot be
@@ -1301,7 +1323,11 @@ extension EditorView {
             .accessibilityAddTraits(showItemsPanel ? .isSelected : [])
             .accessibilityIdentifier("ItemsButton")
 
-            GridSizeButton(viewModel: viewModel)
+            GridSizeButton(
+                viewModel: viewModel,
+                isPresented: showGridPanel,
+                onToggle: { setGridPanel(!showGridPanel) }
+            )
         }
     }
 
@@ -1826,7 +1852,18 @@ extension EditorView {
 
     /// Opens or closes the View & Appearance panel.
     func setViewPanel(_ shown: Bool) {
-        withAnimation(.snappy(duration: 0.22)) { showViewPanel = shown }
+        withAnimation(.snappy(duration: 0.22)) {
+            if shown { showGridPanel = false }
+            showViewPanel = shown
+        }
+    }
+
+    /// Opens or closes the bottom-right Grid settings panel.
+    func setGridPanel(_ shown: Bool) {
+        withAnimation(.snappy(duration: 0.22)) {
+            if shown { showViewPanel = false }
+            showGridPanel = shown
+        }
     }
 
     /// The View & Appearance panel: a View tab (camera, standard views,
@@ -2026,21 +2063,6 @@ extension EditorView {
             .tint(.green)
         } header: {
             panelHeader("Display")
-        }
-        Section {
-            Picker("Position", selection: Binding(
-                get: { viewModel.gridPosition },
-                set: { viewModel.gridPosition = $0 })) {
-                ForEach(EditorViewModel.GridPosition.allCases, id: \.self) { position in
-                    Text(position.title).tag(position)
-                }
-            }
-            Toggle(viewModel.lockGridSizeTitle, isOn: Binding(
-                get: { viewModel.lockedGridSpacing != nil },
-                set: { _ in viewModel.toggleLockGridSize() }))
-            .tint(.green)
-        } header: {
-            panelHeader("Grid")
         }
         Section {
             Picker("Foot & Inch", selection: Binding(

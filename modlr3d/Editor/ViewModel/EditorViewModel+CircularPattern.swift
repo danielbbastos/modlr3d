@@ -364,7 +364,7 @@ extension EditorViewModel {
         }
 
         // 4. Current visible grid plane (never free 3D camera-plane floating).
-        let gridPlane = scene.gridPlane ?? .ground
+        let gridPlane = scene.gridPlane ?? .worldXY
         let n = simd_normalize(gridPlane.normal)
         let denom = simd_dot(dir, n)
         guard abs(denom) > 0.05 else { return nil }

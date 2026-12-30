@@ -137,6 +137,7 @@ final class EditorViewModel {
             if bodyStepEdit != nil, mode != oldValue { bodyStepEditModeChanged() }
             // On opening too: a reopened step's result shows at once.
             if mode != oldValue, mode == .patterning || oldValue == .patterning { syncLinearPatternResult() }
+            syncLockedOriginTileSide()
         }
     }
     /// The WHOLE bodies selected. Edges and faces picked alongside them are
@@ -794,7 +795,7 @@ final class EditorViewModel {
         scene.facePatches = patches
         scene.decals = decalDrawables(drawn: Set(drawables.map(\.id)))
         scene.gridPlane = activeSketch?.plane ?? hoveredSketchTile ?? workPlane
-            ?? (gridPosition == .zx ? nil : gridPosition.plane)
+            ?? (gridPosition == .xy ? nil : gridPosition.plane)
         scene.lockedGridSpacing = lockedGridSpacing
         scene.gridImperial = AppSettings.shared.unit.isImperial
         scene.surfaceAnalysis = surfaceAnalysis
@@ -1372,7 +1373,17 @@ final class EditorViewModel {
             // fill again: they read as shapes, and a tap inside one leaves
             // the sketch with Extrude armed (`handleSketchTap`).
             if activeSketchID == nil || (sketch.id == activeSketchID && sketchRegionsShown) {
-                scene.profileFills.append(contentsOf: fillBatches(for: sketch))
+                let armedForSketch: [Profile]
+                if let context = toolContext, case .extrude = context.kind, context.pickedProfiles.count > 1 {
+                    armedForSketch = context.pickedProfiles
+                        .filter { $0.sketchID == sketch.id }
+                        .map { $0.input.profile }
+                } else if let context = toolContext, context.sketchID == sketch.id {
+                    armedForSketch = [context.profile] + context.extraProfiles.map(\.profile)
+                } else {
+                    armedForSketch = []
+                }
+                scene.profileFills.append(contentsOf: fillBatches(for: sketch, excluding: armedForSketch))
             }
         }
         // The regions an armed profile tool is working on read stronger than
@@ -1381,7 +1392,7 @@ final class EditorViewModel {
         // it) with no visible sign that the tap had landed.
         if let context = toolContext, case .extrude = context.kind, context.pickedProfiles.count > 1 {
             // Several picked: each on its own sketch's plane.
-            let armedColor = SIMD4<Float>(0.16, 0.55, 1.0, 0.45)
+            let armedColor = Self.selectedProfileFillColor
             for pick in context.pickedProfiles
             where session.document.sketches.contains(where: { $0.id == pick.sketchID }) {
                 let triangles = SketchTessellator.fillTriangles(
@@ -1392,7 +1403,7 @@ final class EditorViewModel {
             }
         } else if let context = toolContext, let sketchID = context.sketchID,
            let sketch = session.document.sketches.first(where: { $0.id == sketchID }) {
-            let armedColor = SIMD4<Float>(0.16, 0.55, 1.0, 0.45)
+            let armedColor = Self.selectedProfileFillColor
             for entry in [(context.profile, context.holes)] + context.extraProfiles.map({ ($0.profile, $0.holes) }) {
                 let triangles = SketchTessellator.fillTriangles(
                     for: entry.0, holes: entry.1, on: sketch.plane)
@@ -1627,15 +1638,20 @@ final class EditorViewModel {
             // Origin tiles go in unscaled: the renderer resolves their size
             // per frame from its camera (see `worldPlaneTiles`).
             scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
+            scene.originPlaneSide = lockedOriginTileSide
         case .pickingMirrorSource:
             if armedMirrorTool?.hasTargets == true {
                 scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
+                scene.originPlaneSide = lockedOriginTileSide
             }
         case .pickingPlaneReferences, .pickingAxisReferences:
             // Construct ▸ Plane or Axis waiting for a face or plane: the
             // origin tiles, so an origin plane is something seen, never a
             // guess. Construction planes are already drawn as quads above.
-            if originTilesActive { scene.planePickers = PlanePicking.originTiles }
+            if originTilesActive {
+                scene.planePickers = PlanePicking.originTiles
+                scene.originPlaneSide = lockedOriginTileSide
+            }
             appendConstructionPickHighlights(into: &scene)
         default:
             break
@@ -1756,7 +1772,7 @@ final class EditorViewModel {
     /// a viewport (unit tests) they are the 2.3 mm default.
     var worldPlaneTiles: [PlanePickerTile] {
         guard let camera = cameraControl else { return PlanePicking.worldTiles }
-        let side = camera.cameraSide ?? PlanePicking.isometricSide
+        let side = lockedOriginTileSide ?? camera.cameraSide ?? PlanePicking.isometricSide
         let unit = Double(camera.gizmoWorldScale(at: .zero))
         return PlanePicking.originTiles.map { $0.resolved(gizmoUnit: unit, side: side) }
     }
@@ -2413,7 +2429,7 @@ final class EditorViewModel {
         var options: [(label: String, plane: SketchPlane)] = [
             (L("XY Plane"), .worldXY),
             (L("YZ Plane"), .worldYZ),
-            (L("Ground (ZX)"), .ground),
+            (L("ZX Plane"), .worldZX),
         ]
         for (index, plane) in session.document.planes.enumerated() {
             options.append((L("Plane \(index + 1)"), plane.plane))
@@ -2945,7 +2961,9 @@ final class EditorViewModel {
     let mirrorStepPreviewID = BodyID()
     @ObservationIgnored var mirrorStepPreviewRevision: UInt64 = 0
     /// Interactive Mirror tool state and live preview entries.
-    var armedMirrorTool: MirrorToolState?
+    var armedMirrorTool: MirrorToolState? {
+        didSet { syncLockedOriginTileSide() }
+    }
     var mirrorPreviewEntries: [MirrorPreviewEntry] = []
     @ObservationIgnored var mirrorPreviewGeneration: UInt64 = 0
     /// The body the shell pick previews from: the replayed input while
@@ -3474,7 +3492,8 @@ final class EditorViewModel {
 
     var fillCache: [SketchID: (
         entities: [SketchEntity], construction: Set<UUID>, seeds: [SIMD2<Double>],
-        batches: [SketchFillBatch], consumed: Set<UUID>
+        entries: [(sourceEntityIDs: Set<UUID>, area: Double, centroid: SIMD2<Double>, batch: SketchFillBatch)],
+        consumed: Set<UUID>
     )] = [:]
 
     /// Every sketch's feature seeds, indexed once per document change: the
@@ -3511,6 +3530,8 @@ final class EditorViewModel {
 
     /// Perspective field of view (View ▸ Field of View…); 0 is orthographic.
     var fieldOfViewDegrees: Double = 40
+    /// Last non-zero perspective field of view, restored when Orthographic is toggled off.
+    var lastPerspectiveFOV: Double = 40
     var showFieldOfViewSheet = false
     /// Views ▸ Accuracy Report… (`AccuracyReportSheet`): one body measured
     /// against another, overlays and surface deviation.
@@ -3534,12 +3555,12 @@ final class EditorViewModel {
             switch self {
             case .xy: return .worldXY
             case .yz: return .worldYZ
-            case .zx: return .ground
+            case .zx: return .worldZX
             }
         }
     }
 
-    var gridPosition: GridPosition = .zx {
+    var gridPosition: GridPosition = .xy {
         didSet { workPlane = nil }
     }
 
@@ -5694,7 +5715,9 @@ final class EditorViewModel {
         case point(SIMD3<Double>)
     }
 
-    var axisPicks: [AxisPick] = []
+    var axisPicks: [AxisPick] = [] {
+        didSet { syncLockedOriginTileSide() }
+    }
 
     /// Where each of `axisPicks` came from, in step with it.
     var axisPickSources: [ConstructionSource] = []
@@ -5710,6 +5733,7 @@ final class EditorViewModel {
             guard oldValue != axisConstruction else { return }
             axisLengthOverride = nil
             clearAxisPicks()
+            syncLockedOriginTileSide()
         }
     }
 
@@ -5721,6 +5745,37 @@ final class EditorViewModel {
             if let filled = open.firstIndex(of: pick.kind) { open.remove(at: filled) }
         }
         return open.first
+    }
+
+    /// Camera side locked when origin plane pickers first appear so they stay
+    /// in that octant while the camera orbits until dismissed.
+    var lockedOriginTileSide: SIMD3<Double>?
+
+    /// Whether any tool currently displays the origin plane previews.
+    var originTilesShown: Bool {
+        switch mode {
+        case .pickingSketchPlane, .pickingSplitCutter, .pickingSectionPlane,
+             .pickingImagePlane, .pickingMirrorPlane, .editingMirrorStep:
+            return true
+        case .pickingMirrorSource:
+            return armedMirrorTool?.hasTargets == true
+        case .pickingPlaneReferences, .pickingAxisReferences:
+            return originTilesActive
+                || planePickSources.contains { if case .originPlane = $0 { return true }; return false }
+                || axisPickSources.contains { if case .originPlane = $0 { return true }; return false }
+        default:
+            return false
+        }
+    }
+
+    func syncLockedOriginTileSide() {
+        if originTilesShown {
+            if lockedOriginTileSide == nil {
+                lockedOriginTileSide = cameraControl?.cameraSide ?? PlanePicking.isometricSide
+            }
+        } else {
+            lockedOriginTileSide = nil
+        }
     }
 
     /// Whether the origin tiles are drawn and can be picked: while the
@@ -5844,12 +5899,15 @@ final class EditorViewModel {
         didSet {
             guard oldValue != planeConstruction else { return }
             clearPlanePicks()
+            syncLockedOriginTileSide()
         }
     }
 
     /// The references picked so far, in slot order (a slot may still be
     /// empty before a filled one where `fillsInAnyOrder`).
-    var planePicks: [ConstructionPick] = []
+    var planePicks: [ConstructionPick] = [] {
+        didSet { syncLockedOriginTileSide() }
+    }
 
     /// Where each of `planePicks` came from, in step with it.
     var planePickSources: [ConstructionSource] = []
@@ -6115,6 +6173,9 @@ final class EditorViewModel {
     /// BLUE under-defined. Static so tests can name them.
     static let definedSketchColor = SIMD4<Float>(0.20, 0.70, 0.35, 1)
     static let underDefinedSketchColor = SIMD4<Float>(0.22, 0.44, 0.82, 1)
+    /// Selected closed sketch profile fill: a less saturated, translucent amber
+    /// coherent with the vivid amber `(1.0, 0.60, 0.0, 1)` used for selected sketch lines.
+    static let selectedProfileFillColor = SIMD4<Float>(0.96, 0.68, 0.28, 0.38)
 
     /// The solver behind `sketchDefinitionReport` — a test seam (count the
     /// calls, return canned states). Runs on a background thread.

@@ -10,19 +10,25 @@ import Foundation
 import simd
 
 nonisolated extension SketchPlane {
-    /// Front plane (z = 0): sketch X → world X, sketch Y → world Y, normal +Z.
+    /// Horizontal ground plane (z = 0): sketch X → world X, sketch Y → world Y, normal +Z.
     static let worldXY = SketchPlane(
         origin: .zero,
         xAxis: SIMD3(1, 0, 0),
         yAxis: SIMD3(0, 1, 0)
     )
 
-    /// Side plane (x = 0): sketch X → world -Z, sketch Y → world Y, normal +X,
-    /// so the sketch reads right-handed when viewed from +X.
+    /// Front vertical plane (y = 0): sketch X → world X, sketch Y → world Z, normal -Y.
+    static let worldZX = SketchPlane(
+        origin: .zero,
+        xAxis: SIMD3(1, 0, 0),
+        yAxis: SIMD3(0, 0, 1)
+    )
+
+    /// Right vertical plane (x = 0): sketch X → world Y, sketch Y → world Z, normal +X.
     static let worldYZ = SketchPlane(
         origin: .zero,
-        xAxis: SIMD3(0, 0, -1),
-        yAxis: SIMD3(0, 1, 0)
+        xAxis: SIMD3(0, 1, 0),
+        yAxis: SIMD3(0, 0, 1)
     )
 
     /// A face within this angle of horizontal (cos 1°) sketches in the
@@ -43,7 +49,7 @@ nonisolated extension SketchPlane {
     /// defines face-local feature deltas; only the sketch plane changes.
     static func readable(origin: SIMD3<Double>, normal: SIMD3<Double>) -> SketchPlane {
         let n = simd_normalize(normal)
-        let up = SIMD3<Double>(0, 1, 0)
+        let up = SIMD3<Double>(0, 0, 1)
         if abs(simd_dot(n, up)) >= horizontalFaceCosine {
             let right = SIMD3<Double>(1, 0, 0)
             let x = simd_normalize(right - n * simd_dot(right, n))

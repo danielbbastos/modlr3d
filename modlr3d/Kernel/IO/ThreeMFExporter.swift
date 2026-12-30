@@ -21,7 +21,7 @@ nonisolated enum ThreeMFExporter {
 
     /// `yUp`: the bodies are in the design's own Y-up frame (the default);
     /// false when they were already turned to 3MF's Z-up.
-    static func threeMF(bodies: [Body], yUp: Bool = true) -> Data {
+    static func threeMF(bodies: [Body], yUp: Bool = false) -> Data {
         var zip = MinimalZipWriter()
         zip.addFile(path: "[Content_Types].xml", data: Data(contentTypesXML.utf8))
         zip.addFile(path: "_rels/.rels", data: Data(relsXML.utf8))
@@ -54,7 +54,7 @@ nonisolated enum ThreeMFExporter {
     /// `pindex` give the body's material and a triangle's `pid` / `p1` a
     /// painted face's. A design without materials has no group and no
     /// property attributes, as before.
-    static func modelXML(bodies: [Body], yUp: Bool = true) -> String {
+    static func modelXML(bodies: [Body], yUp: Bool = false) -> String {
         let palette = ExportAppearance.palette(for: bodies)
         // Objects are 1…n, so the group takes n + 1. It is written first:
         // a resource has to appear before whatever refers to it.

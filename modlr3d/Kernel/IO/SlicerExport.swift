@@ -14,15 +14,10 @@ import simd
 
 nonisolated enum SlicerExport {
 
-    /// Copies of `bodies` placed for a print bed (see the file comment).
+    /// Copies of `bodies` placed for a print bed (already Z-up: centred on
+    /// the origin in x and y, lowest point on z = 0).
     static func placedOnBed(_ bodies: [Body]) -> [Body] {
-        var upright = Transform3D()
-        upright.rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(1, 0, 0))
-        var turned = bodies.map { body -> Body in
-            var copy = body
-            copy.transform = upright.composed(onto: body.transform)
-            return copy
-        }
+        var turned = bodies
         guard let bounds = worldBounds(turned) else { return turned }
         let shift = SIMD3(-(bounds.min.x + bounds.max.x) / 2,
                           -(bounds.min.y + bounds.max.y) / 2,

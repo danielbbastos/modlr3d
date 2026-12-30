@@ -37,7 +37,7 @@ final class SlicerExportTests: XCTestCase {
 
     func testSeveralBodiesKeepTheirArrangement() throws {
         let a = box(width: 4, depth: 4, height: 4, at: SIMD3(0, 0, 0))
-        let b = box(width: 4, depth: 4, height: 8, at: SIMD3(20, 2, 0))
+        let b = box(width: 4, depth: 4, height: 8, at: SIMD3(20, 0, 2))
         let placed = SlicerExport.placedOnBed([a, b])
         let both = try XCTUnwrap(SlicerExport.worldBounds(placed))
         let first = try XCTUnwrap(SlicerExport.worldBounds([placed[0]]))

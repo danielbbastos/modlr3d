@@ -34,7 +34,7 @@ final class SketchPlaneNavigationTests: XCTestCase {
     }
 
     func testTopDefinesTheGroundWithItsOwnAxes() throws {
-        let plane = try XCTUnwrap(Nav.originPlane(facing: SIMD3(0, 7, 0)))
+        let plane = try XCTUnwrap(Nav.originPlane(facing: SIMD3(0, 0, 7)))
         XCTAssertEqual(simd_distance(plane.xAxis, SketchPlane.ground.xAxis), 0, accuracy: 1e-9)
         XCTAssertEqual(simd_distance(plane.yAxis, SketchPlane.ground.yAxis), 0, accuracy: 1e-9)
     }

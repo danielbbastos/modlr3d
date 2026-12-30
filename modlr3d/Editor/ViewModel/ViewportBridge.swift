@@ -386,6 +386,9 @@ struct ViewportScene {
     /// Plane picker tiles (origin planes + construction planes) shown while a
     /// sketch tool waits for a plane; drawn in the overlay pass.
     var planePickers: [PlanePickerTile] = []
+    /// Camera side locked when origin plane pickers first appear, so they stay
+    /// in that octant while the camera orbits until dismissed.
+    var originPlaneSide: SIMD3<Double>? = nil
     /// Section view (spec §16.1); nil (or `enabled == false`) clips nothing.
     var sectionPlane: SectionPlaneState?
     /// Display mode (spec §16.4); `.shaded` matches the pre-mode output.

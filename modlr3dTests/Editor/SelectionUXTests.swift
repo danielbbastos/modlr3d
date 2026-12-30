@@ -217,7 +217,7 @@ final class SelectionUXTests: XCTestCase {
         let sketch = Sketch(name: "Base", plane: .ground,
                             entities: [.circle(id: UUID(), center: .zero, radius: 0.8)])
         vm.session.perform(AddSketchCommand(sketch: sketch))
-        let ray = Ray(origin: SIMD3(0.2, 20, 0.3), direction: SIMD3(0, -1, 0))
+        let ray = Ray(origin: SIMD3(0.2, 0.3, 20), direction: SIMD3(0, 0, -1))
         vm.presentSelectThrough(ray: ray)
         let choices = try XCTUnwrap(vm.selectThroughCandidates)
         let faces = choices.filter { if case .face = $0.target { return true }; return false }
@@ -226,7 +226,7 @@ final class SelectionUXTests: XCTestCase {
             vm.chooseSelectThrough(face)
             XCTAssertEqual(vm.mode, .faceSelected(body.id))
             XCTAssertEqual(vm.toolContext?.sourceBody, body.id)
-            XCTAssertEqual(try XCTUnwrap(vm.toolContext).plane.origin.y,
+            XCTAssertEqual(try XCTUnwrap(vm.toolContext).plane.origin.z,
                            index == 0 ? 2 : 0, accuracy: 1e-6)
         }
         let profile = try XCTUnwrap(choices.first { if case .profile = $0.target { return true }; return false })
@@ -384,30 +384,30 @@ final class SelectionUXTests: XCTestCase {
     func testNamedViewEndsSketchUnlessHeadOn() throws {
         let vm = try makeViewModel()
 
-        // Ground sketch: Top/Bottom keep it, Front/Isometric end it.
+        // Default XY sketch: Top/Bottom keep it, Front/Isometric end it.
         vm.startSketch(tool: .line)
-        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
-        XCTAssertEqual(vm.activeSketch?.plane, .ground)
+        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 50, 10), direction: SIMD3(0, 0, -1))))
+        XCTAssertEqual(vm.activeSketch?.plane, .worldXY)
         vm.applyStandardView(.top)
-        XCTAssertTrue(vm.mode.isSketching, "Top is the ground sketch's own view")
+        XCTAssertTrue(vm.mode.isSketching, "Top is the XY sketch's own view")
         vm.applyStandardView(.bottom)
-        XCTAssertTrue(vm.mode.isSketching, "Bottom looks at the ground sketch from beneath")
+        XCTAssertTrue(vm.mode.isSketching, "Bottom looks at the XY sketch from beneath")
         vm.applyStandardView(.front)
-        XCTAssertEqual(vm.mode, .idle, "Front is edge-on to a ground sketch: the sketch ends")
+        XCTAssertEqual(vm.mode, .idle, "Front is edge-on to an XY sketch: the sketch ends")
         XCTAssertTrue(vm.session.document.sketches.isEmpty, "The empty sketch is discarded")
 
         vm.startSketch(tool: .line)
-        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
+        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 50, 10), direction: SIMD3(0, 0, -1))))
         vm.applyStandardView(.isometric)
         XCTAssertEqual(vm.mode, .idle, "The oblique home view ends the sketch")
 
-        // Front-plane sketch: Front/Back keep it, Top ends it.
+        // Front-plane (ZX) sketch: Front/Back keep it, Top ends it.
         vm.session.perform(AddConstructionPlaneCommand(
-            plane: ConstructionPlane(plane: .worldXY, size: 20)))
+            plane: ConstructionPlane(plane: .worldZX, size: 20)))
         let planeID = try XCTUnwrap(vm.session.document.planes.first?.id)
         vm.selectItemPlane(planeID)
         vm.startSketch(tool: .line)
-        XCTAssertEqual(vm.activeSketch?.plane, .worldXY)
+        XCTAssertEqual(vm.activeSketch?.plane, .worldZX)
         vm.applyStandardView(.front)
         XCTAssertTrue(vm.mode.isSketching)
         vm.applyStandardView(.back)
@@ -435,34 +435,34 @@ final class SelectionUXTests: XCTestCase {
         XCTAssertFalse(vm.sketchOnHoveredPlane())
         XCTAssertEqual(vm.mode, .idle)
 
-        // Hover the flat cap: sketch on it.
-        vm.hoverRay = Ray(origin: SIMD3(0.5, Float(box.max.y) + 10, 0.5), direction: SIMD3(0, -1, 0))
+        // Hover the flat top cap (Z-up): sketch on it.
+        vm.hoverRay = Ray(origin: SIMD3(0.5, 0.5, Float(box.max.z) + 10), direction: SIMD3(0, 0, -1))
         XCTAssertTrue(vm.sketchOnHoveredPlane())
         XCTAssertTrue(vm.mode.isSketching)
         XCTAssertEqual(vm.mode.sketchTool, .line)
-        XCTAssertEqual(vm.activeSketch?.plane.origin.y ?? -1, Double(box.max.y), accuracy: 1e-3)
+        XCTAssertEqual(vm.activeSketch?.plane.origin.z ?? -1, Double(box.max.z), accuracy: 1e-3)
         // Already sketching: Space does nothing more.
         XCTAssertFalse(vm.sketchOnHoveredPlane())
         vm.finishSketch()
 
-        // Hover the bare grid: ground sketch.
-        vm.hoverRay = Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))
+        // Hover the bare grid: default XY sketch.
+        vm.hoverRay = Ray(origin: SIMD3(50, 50, 10), direction: SIMD3(0, 0, -1))
         XCTAssertTrue(vm.sketchOnHoveredPlane())
-        XCTAssertEqual(vm.activeSketch?.plane, .ground)
+        XCTAssertEqual(vm.activeSketch?.plane, .worldXY)
         vm.finishSketch()
 
         // Hover the curved wall: refused, and no picker left behind.
-        let midY = Float((box.min.y + box.max.y) / 2)
-        vm.hoverRay = Ray(origin: SIMD3(10, midY, 0.5), direction: SIMD3(-1, 0, 0))
+        let midZ = Float((box.min.z + box.max.z) / 2)
+        vm.hoverRay = Ray(origin: SIMD3(10, 0.5, midZ), direction: SIMD3(-1, 0, 0))
         XCTAssertFalse(vm.sketchOnHoveredPlane())
         XCTAssertEqual(vm.mode, .idle)
         XCTAssertTrue(vm.session.document.sketches.isEmpty)
 
         // The hovered plane beats one a named view defined earlier.
         vm.applyStandardView(.front)
-        vm.hoverRay = Ray(origin: SIMD3(0.5, Float(box.max.y) + 10, 0.5), direction: SIMD3(0, -1, 0))
+        vm.hoverRay = Ray(origin: SIMD3(0.5, 0.5, Float(box.max.z) + 10), direction: SIMD3(0, 0, -1))
         XCTAssertTrue(vm.sketchOnHoveredPlane())
-        XCTAssertEqual(vm.activeSketch?.plane.origin.y ?? -1, Double(box.max.y), accuracy: 1e-3)
+        XCTAssertEqual(vm.activeSketch?.plane.origin.z ?? -1, Double(box.max.z), accuracy: 1e-3)
         vm.finishSketch()
 
         // Tool first, then hover + Space: that tool, on the hovered plane.
@@ -470,10 +470,10 @@ final class SelectionUXTests: XCTestCase {
         // Sketch no longer opens the picker; drive the plane-pick mode directly.
         vm.mode = .pickingSketchPlane(tool: .circle)
         XCTAssertTrue(vm.isPickingSketchPlane)
-        vm.hoverRay = Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))
+        vm.hoverRay = Ray(origin: SIMD3(50, 50, 10), direction: SIMD3(0, 0, -1))
         XCTAssertTrue(vm.sketchOnHoveredPlane())
         XCTAssertEqual(vm.mode.sketchTool, .circle)
-        XCTAssertEqual(vm.activeSketch?.plane, .ground)
+        XCTAssertEqual(vm.activeSketch?.plane, .worldXY)
         vm.finishSketch()
     }
 
@@ -484,19 +484,19 @@ final class SelectionUXTests: XCTestCase {
         // Sketch no longer opens the picker; drive the plane-pick mode directly.
         vm.mode = .pickingSketchPlane(tool: .line)
         XCTAssertTrue(vm.isPickingSketchPlane)
-        // Straight at the XY rectangle (local 0.3…2.3 on X and Y).
-        XCTAssertTrue(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, 1, 10), direction: SIMD3(0, 0, -1))))
+        // Straight at the XY rectangle (local 0.3…2.3 on X and Y, turned to +X, -Y octant).
+        XCTAssertTrue(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, -1, 10), direction: SIMD3(0, 0, -1))))
         XCTAssertEqual(vm.scene.gridPlane, .worldXY)
-        XCTAssertFalse(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1.2, 1, 10), direction: SIMD3(0, 0, -1))),
+        XCTAssertFalse(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1.2, -1, 10), direction: SIMD3(0, 0, -1))),
                        "Still the same rectangle")
         // Off every rectangle: back to the plain grid.
-        XCTAssertTrue(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(40, 40, 10), direction: SIMD3(0, 0, -1))))
+        XCTAssertTrue(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(40, -40, 10), direction: SIMD3(0, 0, -1))))
         XCTAssertNil(vm.scene.gridPlane)
         // Outside the picker the pointer moves nothing.
-        _ = vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, 1, 10), direction: SIMD3(0, 0, -1)))
+        _ = vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, -1, 10), direction: SIMD3(0, 0, -1)))
         vm.cancelPlanePicking()
         XCTAssertNil(vm.hoveredSketchTile)
-        XCTAssertFalse(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, 1, 10), direction: SIMD3(0, 0, -1))))
+        XCTAssertFalse(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, -1, 10), direction: SIMD3(0, 0, -1))))
     }
 
     // MARK: - Sketch plane picker: face / curved face / miss (QA-01)
@@ -515,35 +515,32 @@ final class SelectionUXTests: XCTestCase {
         )
         vm.session.perform(AddBodyCommand(body: cylinder))
         let box = try XCTUnwrap(MeasureKit.boundingBox(bodies: [cylinder]))
-        let midY = Float((box.min.y + box.max.y) / 2)
+        let midZ = Float((box.min.z + box.max.z) / 2)
 
         // Curved wall: refused, picker stays armed, nothing created.
-        // Sketch no longer opens the picker; drive the (still supported)
-        // plane-pick mode directly.
         vm.mode = .pickingSketchPlane(tool: .line)
-        vm.handle(.tap(ray: Ray(origin: SIMD3(10, midY, -0.5), direction: SIMD3(-1, 0, 0))))
+        vm.handle(.tap(ray: Ray(origin: SIMD3(10, -0.5, midZ), direction: SIMD3(-1, 0, 0))))
         XCTAssertEqual(vm.mode, .pickingSketchPlane(tool: .line),
                        "A curved wall is not a sketch plane; the picker should stay up")
         XCTAssertTrue(vm.session.document.sketches.isEmpty)
 
-        // Planar top cap, clear of the ground rectangle under it (a rectangle
-        // wins over a body): sketch on it.
-        vm.handle(.tap(ray: Ray(origin: SIMD3(0.5, Float(box.max.y) + 10, -0.5), direction: SIMD3(0, -1, 0))))
+        // Planar top cap, clear of the XY rectangle (+X, -Y quadrant).
+        vm.handle(.tap(ray: Ray(origin: SIMD3(-0.5, 0.5, Float(box.max.z) + 10), direction: SIMD3(0, 0, -1))))
         guard case .sketching = vm.mode else {
             return XCTFail("Tapping the planar cap should start a sketch, got \(vm.mode)")
         }
         let cap = try XCTUnwrap(vm.activeSketch?.plane)
-        XCTAssertEqual(cap.origin.y, Double(box.max.y), accuracy: 1e-3)
-        XCTAssertEqual(abs(cap.normal.y), 1, accuracy: 1e-4)
+        XCTAssertEqual(cap.origin.z, Double(box.max.z), accuracy: 1e-3)
+        XCTAssertEqual(abs(cap.normal.z), 1, accuracy: 1e-4)
         vm.finishSketch()
 
-        // Bare-grid miss: ground fallback.
+        // Bare-grid miss: default XY plane fallback.
         vm.mode = .pickingSketchPlane(tool: .line)
-        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
+        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 50, 10), direction: SIMD3(0, 0, -1))))
         guard case .sketching = vm.mode else {
-            return XCTFail("A bare-grid tap should sketch on the ground, got \(vm.mode)")
+            return XCTFail("A bare-grid tap should sketch on the default plane, got \(vm.mode)")
         }
-        XCTAssertEqual(vm.activeSketch?.plane, .ground)
+        XCTAssertEqual(vm.activeSketch?.plane, .worldXY)
     }
 
     // MARK: - Measure: quick face distance, pins that follow
@@ -612,19 +609,173 @@ final class SelectionUXTests: XCTestCase {
 
         viewModel.toggleMeasure()
         viewModel.measureType = .pointToPoint
-        // Two top corners of A, straight down onto them.
-        viewModel.handle(.tap(ray: Ray(origin: SIMD3(-1, 10, -1), direction: SIMD3(0, -1, 0))))
-        viewModel.handle(.tap(ray: Ray(origin: SIMD3(1, 10, -1), direction: SIMD3(0, -1, 0))))
+        // Two top corners of A (Z-up), straight down onto them.
+        viewModel.handle(.tap(ray: Ray(origin: SIMD3(-1, -1, 10), direction: SIMD3(0, 0, -1))))
+        viewModel.handle(.tap(ray: Ray(origin: SIMD3(1, -1, 10), direction: SIMD3(0, 0, -1))))
         let distance = try XCTUnwrap(viewModel.measureRows.first)
         XCTAssertEqual(distance.value, 2, accuracy: 1e-6)
         viewModel.pinMeasurement(distance)
         let pin = try XCTUnwrap(viewModel.session.document.pinnedMeasurements.first)
 
         var moved = a.transform
-        moved.translation.y += 7
+        moved.translation.z += 7
         viewModel.session.perform(TransformBodiesCommand(before: [a.id: a.transform], after: [a.id: moved]))
         let live = viewModel.livePin(pin).pin
         XCTAssertEqual(live.value, 2, accuracy: 1e-6, "a rigid move keeps the length")
-        XCTAssertEqual(live.points.first?.y ?? 0, 9, accuracy: 1e-6, "and the span moves with the body")
+        XCTAssertEqual(live.points.first?.z ?? 0, 9, accuracy: 1e-6, "and the span moves with the body")
+    }
+
+    // MARK: - Items list selection, amber profile fill, locked origin octant
+
+    func testIsItemSelectedReflectsViewportSelection() throws {
+        let vm = try makeViewModel()
+        let body = addBox(to: vm, name: "Box", at: .zero)
+        let sketch = Sketch(
+            name: "S1", plane: .worldXY,
+            entities: [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))]
+        )
+        let plane = ConstructionPlane(plane: .worldXY, size: 10)
+        let image = InsertedImage(name: "Img", plane: .worldXY, width: 5, height: 5, opacity: 1, imageData: Data())
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        vm.session.perform(AddConstructionPlaneCommand(plane: plane))
+        vm.session.perform(AddImageCommand(image: image))
+
+        XCTAssertFalse(vm.isItemSelected(.body(body.id)))
+        XCTAssertFalse(vm.isItemSelected(.sketch(sketch.id)))
+        XCTAssertFalse(vm.isItemSelected(.plane(plane.id)))
+        XCTAssertFalse(vm.isItemSelected(.image(image.id)))
+
+        vm.selectItemBody(body.id)
+        XCTAssertTrue(vm.isItemSelected(.body(body.id)))
+
+        vm.selectItemPlane(plane.id)
+        XCTAssertFalse(vm.isItemSelected(.body(body.id)))
+        XCTAssertTrue(vm.isItemSelected(.plane(plane.id)))
+
+        vm.selectImageItem(image.id)
+        XCTAssertFalse(vm.isItemSelected(.plane(plane.id)))
+        XCTAssertTrue(vm.isItemSelected(.image(image.id)))
+
+        vm.selectItemSketch(sketch.id)
+        XCTAssertFalse(vm.isItemSelected(.image(image.id)))
+        XCTAssertTrue(vm.isItemSelected(.sketch(sketch.id)))
+    }
+
+    func testSelectedProfileFillUsesAmberWithoutDuplicatingUnselectedFill() throws {
+        let vm = try makeViewModel()
+        let sketch = Sketch(
+            name: "Rect", plane: .worldXY,
+            entities: [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(10, 10))]
+        )
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        let profile = try XCTUnwrap(ProfileDetector.detectProfiles(in: sketch).first)
+
+        vm.toolContext = EditorViewModel.ToolContext(
+            profile: profile, holes: [], plane: sketch.plane,
+            sketchID: sketch.id, kind: .extrude(distance: 5)
+        )
+        let fills = vm.scene.profileFills
+        XCTAssertEqual(fills.count, 1, "selected fill replaces the unselected blue fill instead of stacking")
+        XCTAssertEqual(fills[0].color, EditorViewModel.selectedProfileFillColor)
+        XCTAssertGreaterThan(fills[0].color.x, fills[0].color.z, "selected fill is warm amber, not blue")
+        XCTAssertLessThan(fills[0].color.w, 1.0, "selected fill is translucent")
+    }
+
+    func testOriginTileOctantLocksWhileShownAndRelatchesOnReactivate() throws {
+        final class FakeCamera: ViewportCameraControl {
+            var cameraSide: SIMD3<Double>? = SIMD3(-1, -1, 1)
+            var currentGridSpacing: Double { 1 }
+            var worldUnitsPerPoint: Double { 1 }
+            func fitScene() {}
+            func moveCameraHeadOn(to plane: SketchPlane) {}
+            func animateToStandardView(_ view: StandardView) {}
+            func rotateView(yawDegrees: Double, pitchDegrees: Double) {}
+            func animateToNearestOrthoView() {}
+            func setFieldOfView(degrees: Double) {}
+            func setProjection(orthographic: Bool) {}
+            func fitTo(bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) {}
+            func worldToScreenPoint(_ world: SIMD3<Double>) -> CGPoint? { nil }
+            func offAxisDegrees(to plane: SketchPlane) -> Double { 0 }
+            func orientationCubeLabels() -> [OrientationCube.FaceLabel] { [] }
+            func orientationCubeAxisLabels() -> [OrientationCube.FaceLabel] { [] }
+            func gizmoWorldScale(at origin: SIMD3<Float>) -> Float { 1 }
+        }
+        let vm = try makeViewModel()
+        let camera = FakeCamera()
+        vm.cameraControl = camera
+
+        vm.mode = .pickingSketchPlane(tool: .line)
+        XCTAssertEqual(vm.lockedOriginTileSide, SIMD3(-1, -1, 1))
+        XCTAssertEqual(PlanePicking.nearCorner(side: try XCTUnwrap(vm.lockedOriginTileSide)), SIMD3(-1, -1, 1))
+
+        // Orbiting while the tool stays active keeps the latched octant.
+        camera.cameraSide = SIMD3(1, 1, -1)
+        XCTAssertEqual(vm.lockedOriginTileSide, SIMD3(-1, -1, 1))
+        XCTAssertEqual(vm.scene.originPlaneSide, SIMD3(-1, -1, 1))
+
+        // Dismissing clears the latch; reactivating latches the new octant.
+        vm.cancelPlanePicking()
+        XCTAssertNil(vm.lockedOriginTileSide)
+
+        vm.mode = .pickingSketchPlane(tool: .line)
+        XCTAssertEqual(vm.lockedOriginTileSide, SIMD3(1, 1, -1))
+    }
+
+    func testDefaultGridPositionIsXYAndResetRestoresXY() throws {
+        let vm = try makeViewModel()
+        XCTAssertEqual(vm.gridPosition, .xy)
+        vm.gridPosition = .zx
+        vm.resetViewAndGrid()
+        XCTAssertEqual(vm.gridPosition, .xy)
+    }
+
+    func testOrthographicToggleAndFieldOfViewSliderStayInSync() throws {
+        let vm = try makeViewModel()
+
+        vm.setFieldOfView(55)
+        XCTAssertFalse(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 55, accuracy: 1e-9)
+
+        vm.setOrthographic(true)
+        XCTAssertTrue(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 0, accuracy: 1e-9)
+
+        vm.setOrthographic(false)
+        XCTAssertFalse(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 55, accuracy: 1e-9)
+
+        vm.setFieldOfView(0)
+        XCTAssertTrue(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 0, accuracy: 1e-9)
+
+        vm.setOrthographic(false)
+        XCTAssertFalse(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 55, accuracy: 1e-9)
+
+        vm.setOrthographic(true)
+        vm.setFieldOfView(30)
+        XCTAssertFalse(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 30, accuracy: 1e-9)
+    }
+
+    func testRepeatedOrthographicTogglePreservesCameraFraming() {
+        for fov in [28.0, 65.0] {
+            var camera = TurntableCamera()
+            camera.distance = 100
+            camera.setFieldOfView(degrees: fov)
+            let initialDistance = camera.distance
+            let initialViewHeight = camera.distance * tan(camera.fovY * 0.5)
+
+            for _ in 0..<10 {
+                camera.setFieldOfView(degrees: 0)
+                let orthoHeight = camera.distance * tan(camera.fovY * 0.5)
+                XCTAssertEqual(orthoHeight, initialViewHeight, accuracy: 1e-3)
+
+                camera.setFieldOfView(degrees: fov)
+                let perspHeight = camera.distance * tan(camera.fovY * 0.5)
+                XCTAssertEqual(perspHeight, initialViewHeight, accuracy: 1e-3)
+                XCTAssertEqual(camera.distance, initialDistance, accuracy: 1e-3)
+            }
+        }
     }
 }

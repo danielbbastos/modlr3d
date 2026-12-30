@@ -963,7 +963,7 @@ extension EditorViewModel {
     /// first, then the ground-plane grid.
     func translateSnapPoint(to ray: Ray) -> SIMD3<Double>? {
         if let notable = nearestNotablePoint(to: ray) { return notable }
-        guard let t = ray.intersect(planePoint: .zero, planeNormal: SIMD3(0, 1, 0)) else {
+        guard let t = ray.intersect(planePoint: .zero, planeNormal: SIMD3(0, 0, 1)) else {
             return nil
         }
         let world = ray.point(at: t)

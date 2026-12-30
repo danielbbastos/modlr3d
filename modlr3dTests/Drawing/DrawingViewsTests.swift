@@ -50,7 +50,7 @@ final class DrawingViewsTests: XCTestCase {
         XCTAssertEqual(cut.line.a.x, 0, accuracy: 1e-6)
         XCTAssertEqual(cut.line.b.y - cut.line.a.y, 10, accuracy: 1e-6)
         XCTAssertEqual(cut.sight, SIMD2(-1, 0))
-        XCTAssertEqual(simd_dot(cut.basis.right, SIMD3(0, 0, -1)), 1, accuracy: 1e-12, "seen like the Right view")
+        XCTAssertEqual(simd_dot(cut.basis.right, SIMD3(0, 1, 0)), 1, accuracy: 1e-12, "seen like the Right view")
 
         let view = DrawingViewKit.section([part], cut: cut)
         XCTAssertEqual(view.size.x, 10, accuracy: 0.01)

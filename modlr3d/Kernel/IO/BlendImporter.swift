@@ -463,10 +463,10 @@ nonisolated enum BlendImporter {
             let (positionsLocal, polygons, uvs) = geometry
             guard !polygons.isEmpty else { continue }
 
-            // World, then Z-up → Y-up, then metres → mm.
+            // World (already Z-up), then metres → mm.
             let positions: [SIMD3<Float>] = positionsLocal.map { p in
                 let w = world * SIMD4(Double(p.x), Double(p.y), Double(p.z), 1)
-                return SIMD3<Float>(Float(w.x * unitScale), Float(w.z * unitScale), Float(-w.y * unitScale))
+                return SIMD3<Float>(Float(w.x * unitScale), Float(w.y * unitScale), Float(w.z * unitScale))
             }
 
             // Materials by slot: the mesh's own list, else the object's.

@@ -95,12 +95,12 @@ nonisolated enum OrientationCube {
     /// `StandardView`: azimuth 0 / elevation 0 puts the eye on +Z, which is
     /// Front. Top and Bottom read upright from the Front side.
     static let faceNormals: [(name: String, normal: SIMD3<Float>, up: SIMD3<Float>)] = [
-        (StandardView.front.rawValue, SIMD3(0, 0, 1), SIMD3(0, 1, 0)),
-        (StandardView.back.rawValue, SIMD3(0, 0, -1), SIMD3(0, 1, 0)),
-        (StandardView.right.rawValue, SIMD3(1, 0, 0), SIMD3(0, 1, 0)),
-        (StandardView.left.rawValue, SIMD3(-1, 0, 0), SIMD3(0, 1, 0)),
-        (StandardView.top.rawValue, SIMD3(0, 1, 0), SIMD3(0, 0, -1)),
-        (StandardView.bottom.rawValue, SIMD3(0, -1, 0), SIMD3(0, 0, 1)),
+        (StandardView.front.rawValue, SIMD3(0, -1, 0), SIMD3(0, 0, 1)),
+        (StandardView.back.rawValue, SIMD3(0, 1, 0), SIMD3(0, 0, 1)),
+        (StandardView.right.rawValue, SIMD3(1, 0, 0), SIMD3(0, 0, 1)),
+        (StandardView.left.rawValue, SIMD3(-1, 0, 0), SIMD3(0, 0, 1)),
+        (StandardView.top.rawValue, SIMD3(0, 0, 1), SIMD3(0, 1, 0)),
+        (StandardView.bottom.rawValue, SIMD3(0, 0, -1), SIMD3(0, -1, 0)),
     ]
 
     /// A face must be turned at least this far toward the camera to be named.
@@ -288,11 +288,11 @@ nonisolated enum OrientationCube {
         var cam = camera
         cam.roll = 0
         cam.elevation = min(
-            max(asin(min(max(normal.y, -1), 1)), -TurntableCamera.elevationLimit),
+            max(asin(min(max(normal.z, -1), 1)), -TurntableCamera.elevationLimit),
             TurntableCamera.elevationLimit
         )
-        if abs(normal.x) + abs(normal.z) > 1e-5 {
-            cam.azimuth = atan2(normal.x, normal.z)
+        if abs(normal.x) + abs(normal.y) > 1e-5 {
+            cam.azimuth = atan2(normal.x, -normal.y)
         }
         return cam
     }

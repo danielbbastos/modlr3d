@@ -40,6 +40,8 @@ struct EditorView: View {
     @Environment(\.dismiss) var dismiss
     /// The toolbar's View & Appearance panel, and its last tab.
     @State var showViewPanel = false
+    /// The bottom-right Grid settings panel.
+    @State var showGridPanel = false
     @AppStorage("viewPopoverTab") var viewPanelTab: ViewPanelTab = .view
     /// Rename from the title beside the Home button.
     @State var showRenameDesign = false

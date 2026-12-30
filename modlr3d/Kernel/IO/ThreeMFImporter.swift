@@ -77,9 +77,11 @@ nonisolated enum ThreeMFImporter {
             items = root.objects.keys.sorted().map { Reference(path: nil, id: $0, transform: matrix_identity_double4x4) }
         }
 
-        // 3MF is Z-up, right-handed: (x, y, z) → (x, z, −y) is Y-up.
-        let toYUp = root.yUp ? matrix_identity_double4x4 : simd_double4x4(columns: (
-            SIMD4(1, 0, 0, 0), SIMD4(0, 0, -1, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 0, 1)))
+        // 3MF and the app are both Z-up. Legacy files tagged Y-up rotate
+        // right-handed (x, y, z) → (x, −z, y) into Z-up.
+        let toZUp = root.yUp ? simd_double4x4(columns: (
+            SIMD4(1, 0, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(0, -1, 0, 0), SIMD4(0, 0, 0, 1)))
+            : matrix_identity_double4x4
 
         let stem = ((fileName as NSString).lastPathComponent as NSString).deletingPathExtension
         var parts: [ImportedPart] = []
@@ -89,7 +91,7 @@ nonisolated enum ThreeMFImporter {
             var order: [MaterialKey] = []
             var name: String?
             var budget = 4096   // components visited, against cyclic or exploding references
-            collect(item, in: rootPath, world: toYUp * item.transform, model: model, depth: 0,
+            collect(item, in: rootPath, world: toZUp * item.transform, model: model, depth: 0,
                     budget: &budget, name: &name, groups: &groups, order: &order)
             let base = name ?? (items.count == 1 && !stem.isEmpty ? stem : "Part \(index + 1)")
             for key in order {
