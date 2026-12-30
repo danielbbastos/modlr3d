@@ -97,12 +97,11 @@ extension ReferenceIconScene {
             ])
         case .translate: translate
         case .rotate:
-            // A block turning about the axis through it.
-            modify(15.79, 22, 24.53, [
-                .axis(P(0.5, 0.5, -0.3), P(0.5, 0.5, 0)),
-                .box(min: P(0, 0, 0.02), max: P(1, 1, 0.72)),
-                .axis(P(0.5, 0.5, 0.72), P(0.5, 0.5, 1.8)),
-                .turn(circle(0.5, 1.24, from: -40, to: 200)),
+            // A solid block turning around a visible axis line beside it.
+            modify(15.2, 20.8, 24.4, [
+                .axis(P(-0.22, 0.35, -0.35), P(-0.22, 0.35, 1.65)),
+                .box(min: P(0.18, 0.05, 0.0), max: P(1.02, 0.72, 0.72)),
+                .turn(circle(0.58, 1.18, x: -0.22, y: 0.35, from: -35, to: 195)),
             ])
         case .scale: scale
         case .mirror: mirror

@@ -73,7 +73,7 @@ nonisolated enum ToolGlyphs {
         case .moveFace: return .system(move)
         case .translate: return .system(move)
         case .scaleFace, .scale: return .system(scale)
-        case .rotateFace: return .system(rotate)
+        case .rotateFace, .rotateAroundAxis: return .system(rotate)
         case let .pushPull(_, _, mode): return .system(mode == .cylinderRadial ? diameter : extrude)
         case let .transform(_, delta):
             if abs(delta.scale - 1) > 1e-9 { return .system(scale) }

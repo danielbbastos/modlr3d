@@ -349,19 +349,160 @@ struct BodyToolOptionsForm: View {
         }
     }
 
-    /// Rotate Around Axis (spec §5.3): the angle once the axis is set; drags
-    /// scrub in 5° steps, typed values are exact.
+    /// Rotate Around Axis: picked items (bodies, faces, edges), axis picker,
+    /// angle with steppers, Copy toggle, and legacy fallback for sketches/planes.
+    @ViewBuilder
     private var rotateOptions: some View {
-        OptionGroup {
-            OptionRow(L("Angle")) {
-                ExpressionValueField(
-                    placeholder: L("Angle"),
-                    value: Binding(get: { viewModel.rotateAxisState?.angleDegrees ?? 0 },
-                                   set: { viewModel.setRotateAngle($0) }),
-                    kind: .plain, clamp: nil, width: 90, identifier: "RotateAxisAngle",
-                    onSubmit: { viewModel.applyBodyTool() })
+        if let state = viewModel.rotateAroundAxisState {
+            VStack(alignment: .leading, spacing: 8) {
+                OptionGroup {
+                    VStack(alignment: .leading, spacing: 0) {
+                        OptionRow(L("To Rotate")) {
+                            if state.items.isEmpty {
+                                Text(L("Tap bodies, faces or edges"))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("RotateAxisItemsEmpty")
+                            }
+                        }
+
+                        let chips = rotateItemChips(state)
+                        if !chips.isEmpty {
+                            OptionChipList(
+                                names: chips.map(\.label),
+                                clear: L("Remove"),
+                                identifier: "RotateAxisItemChip"
+                            ) { index in
+                                guard chips.indices.contains(index) else { return }
+                                chips[index].remove()
+                            }
+                        }
+                    }
+
+                    OptionRow(L("Axis")) {
+                        HStack(spacing: 6) {
+                            if let axis = state.axis {
+                                OptionChip(
+                                    text: axis.label ?? (axis.edge != nil ? L("Edge") : L("Axis")),
+                                    clear: L("Clear axis"),
+                                    identifier: "RotateAxisClear"
+                                ) {
+                                    viewModel.clearRotateAroundAxis()
+                                }
+                            }
+                            Menu {
+                                Button(L("X axis")) { viewModel.setRotateAroundAxisWorld(.x) }
+                                    .accessibilityIdentifier("RotateAxisX")
+                                Button(L("Y axis")) { viewModel.setRotateAroundAxisWorld(.y) }
+                                    .accessibilityIdentifier("RotateAxisY")
+                                Button(L("Z axis")) { viewModel.setRotateAroundAxisWorld(.z) }
+                                    .accessibilityIdentifier("RotateAxisZ")
+                                let docAxes = viewModel.session.document.axes.filter { !$0.isHidden }
+                                if !docAxes.isEmpty {
+                                    Divider()
+                                    ForEach(docAxes) { docAxis in
+                                        Button(docAxis.name) {
+                                            viewModel.setRotateAroundAxisConstruction(docAxis.id)
+                                        }
+                                        .accessibilityIdentifier("RotateAxisConstruction-\(docAxis.name)")
+                                    }
+                                }
+                            } label: {
+                                OptionMenuLabel(
+                                    title: state.axis == nil ? L("Select axis") : L("Change"),
+                                    symbol: ToolGlyphs.rotate
+                                )
+                            }
+                            .accessibilityIdentifier("RotateAxisMenu")
+                        }
+                    }
+
+                    OptionRow(L("Angle")) {
+                        OptionStepper(
+                            prefix: "RotateAxisAngle",
+                            decrease: L("Decrease angle"),
+                            increase: L("Increase angle"),
+                            step: { up in
+                                let current = viewModel.rotateAroundAxisState?.angleDegrees ?? 0
+                                viewModel.setRotateAroundAxisAngle(
+                                    EditorViewModel.steppedRevolveElevation(
+                                        current, up: up, step: GridScale.rotationStepDegrees
+                                    )
+                                )
+                            }
+                        ) {
+                            ExpressionValueField(
+                                placeholder: "°",
+                                value: Binding(
+                                    get: { viewModel.rotateAroundAxisState?.angleDegrees ?? 0 },
+                                    set: { viewModel.setRotateAroundAxisAngle($0) }
+                                ),
+                                kind: .plain,
+                                clamp: -360...360,
+                                width: 64,
+                                identifier: "RotateAxisAngle",
+                                onSubmit: { viewModel.applyBodyTool() }
+                            )
+                        }
+                    }
+
+                    OptionRow(L("Copy")) {
+                        Toggle(L("Copy"), isOn: Binding(
+                            get: { state.canCopy ? state.copy : false },
+                            set: { viewModel.setRotateAroundAxisCopy($0) }
+                        ))
+                        .labelsHidden()
+                        .disabled(!state.canCopy)
+                        .accessibilityIdentifier("RotateAxisCopy")
+                    }
+                }
+                .disabled(state.isComputing)
+
+                if let failure = state.failureMessage {
+                    Text(failure)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 4)
+                        .accessibilityIdentifier("RotateAxisFailure")
+                }
+            }
+        } else if viewModel.rotateAxisState != nil {
+            OptionGroup {
+                OptionRow(L("Angle")) {
+                    ExpressionValueField(
+                        placeholder: L("Angle"),
+                        value: Binding(get: { viewModel.rotateAxisState?.angleDegrees ?? 0 },
+                                       set: { viewModel.setRotateAngle($0) }),
+                        kind: .plain, clamp: nil, width: 90, identifier: "RotateAxisAngle",
+                        onSubmit: { viewModel.applyBodyTool() })
+                }
             }
         }
+    }
+
+    private func rotateItemChips(_ state: RotateAroundAxisState) -> [(label: String, remove: () -> Void)] {
+        var chips: [(label: String, remove: () -> Void)] = []
+        if state.bodyCount > 0 {
+            let n = state.bodyCount
+            chips.append((
+                LCount(n, one: "\(n) body", other: "\(n) bodies"),
+                { viewModel.rotateAroundAxisState?.removeBodies() }
+            ))
+        }
+        if state.faceCount > 0 {
+            let n = state.faceCount
+            chips.append((
+                LCount(n, one: "\(n) face", other: "\(n) faces"),
+                { viewModel.rotateAroundAxisState?.removeFaces() }
+            ))
+        }
+        if state.edgeCount > 0 {
+            let n = state.edgeCount
+            chips.append((
+                LCount(n, one: "\(n) edge", other: "\(n) edges"),
+                { viewModel.rotateAroundAxisState?.removeEdges() }
+            ))
+        }
+        return chips
     }
 
     // MARK: Move step

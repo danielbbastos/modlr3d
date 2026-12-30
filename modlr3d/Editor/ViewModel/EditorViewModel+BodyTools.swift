@@ -35,7 +35,7 @@ extension EditorViewModel {
         case .deleteFace: canCommitDeleteFace
         case .axis: canCommitAxis
         case .plane: canCommitPlane
-        case .rotate: rotateAxisState?.hasAxis == true
+        case .rotate: isRotateAroundAxisOpen ? (rotateAroundAxisState?.canApply == true) : (rotateAxisState?.hasAxis == true)
         case .pattern:
             patternState.map {
                 if $0.linear != nil { return canApplyLinearPattern }

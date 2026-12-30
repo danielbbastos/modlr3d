@@ -634,6 +634,10 @@ extension EditorViewModel {
     }
 
     private func routeDoubleTap(ray: Ray) {
+        if isRotateAroundAxisOpen {
+            handleRotateAroundAxisDoubleTap(ray: ray)
+            return
+        }
         if case .translating = mode {
             handleTranslateToolDoubleTap(ray: ray)
             return

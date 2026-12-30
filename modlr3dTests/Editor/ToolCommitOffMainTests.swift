@@ -600,7 +600,7 @@ final class ToolCommitOffMainTests: XCTestCase {
             waitUntil("the boolean starts") { EditorViewModel.MeshCommitDebug.counts.all == 1 }
             let depth = undoCount(vm)
             vm.selection = [mesh]
-            vm.beginRotateAxisPick()
+            vm.beginRotateTool()
             vm.setRotateWorldAxis(.y)
             vm.setRotateAngle(90)
             waitUntil("the boolean ends") { EditorViewModel.MeshCommitDebug.ended == 1 }
@@ -613,6 +613,7 @@ final class ToolCommitOffMainTests: XCTestCase {
             }
             waitUntil("settled") { !vm.session.isRebuildPending }
             XCTAssertNil(vm.rotateAxisState)
+            XCTAssertNil(vm.rotateAroundAxisState)
             let transform = try XCTUnwrap(vm.session.document.body(with: mesh)).transform
             switch end {
             case .cancel:
@@ -650,14 +651,15 @@ final class ToolCommitOffMainTests: XCTestCase {
                 waitUntil("the boolean starts") { EditorViewModel.MeshCommitDebug.counts.all == 1 }
             }
             vm.selection = [mesh]
-            vm.beginRotateAxisPick()
+            vm.beginRotateTool()
             vm.setRotateWorldAxis(.y)
             vm.setRotateAngle(90)
             let turned = try XCTUnwrap(vm.session.document.body(with: mesh)).transform
-            XCTAssertNotEqual(turned, .identity, "previewed")
+            XCTAssertEqual(turned, .identity, "preview must not mutate the document")
             vm.session.save()
             vm.close {}
             XCTAssertNil(vm.rotateAxisState)
+            XCTAssertNil(vm.rotateAroundAxisState)
             waitUntil("closed") { vm.session.isReadOnly }
             XCTAssertEqual(try savedVolume(vm, mesh), computing ? 32 : 64, accuracy: 0.05)
             let saved = DocumentSession(project: vm.session.project,

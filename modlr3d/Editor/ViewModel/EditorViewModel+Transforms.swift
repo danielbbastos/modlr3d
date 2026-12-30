@@ -463,6 +463,10 @@ extension EditorViewModel {
     }
 
     func cancelRotateAxis() {
+        if isRotateAroundAxisOpen {
+            cancelRotateAroundAxis()
+            return
+        }
         var restorePlaneID: ConstructionPlaneID?
         if let state = rotateAxisState {
             if let baseline = state.planeBaseline {
@@ -499,6 +503,10 @@ extension EditorViewModel {
 
     /// World-axis button in the pill: the axis runs through the origin.
     func setRotateWorldAxis(_ axis: PatternState.Axis) {
+        if isRotateAroundAxisOpen {
+            setRotateAroundAxisWorld(axis)
+            return
+        }
         guard var state = rotateAxisState else { return }
         // A sketch line that was the axis turns with the rest again.
         if let old = state.axisEntityID {
@@ -515,6 +523,10 @@ extension EditorViewModel {
     }
 
     func setRotateAngle(_ degrees: Double) {
+        if isRotateAroundAxisOpen {
+            setRotateAroundAxisAngle(degrees)
+            return
+        }
         guard var state = rotateAxisState, state.hasAxis else { return }
         state.angleDegrees = degrees
         rotateAxisState = state
@@ -586,6 +598,14 @@ extension EditorViewModel {
     }
 
     func commitRotateAxis() {
+        if isRotateAroundAxisOpen {
+            if rotateAroundAxisState?.canApply == true {
+                applyRotateAroundAxis()
+            } else {
+                cancelRotateAroundAxis()
+            }
+            return
+        }
         guard let state = rotateAxisState,
               let point = state.axisPoint,
               let direction = state.axisDirection,
@@ -660,6 +680,10 @@ extension EditorViewModel {
     /// A rotation of sketch edges keeps re-picking: a tap on another line
     /// there moves the axis.
     func handleRotateAxisTap(ray: Ray) {
+        if isRotateAroundAxisOpen {
+            handleRotateAroundAxisTap(ray: ray)
+            return
+        }
         guard let state = rotateAxisState else {
             mode = .idle
             return
@@ -819,28 +843,14 @@ extension EditorViewModel {
         cancelScaleEntry()
     }
 
-    /// Transform-menu **Rotate**. On a selected FACE it arms the rotation rings
-    /// so a ring drag rotates the face about its centre (tilt/twist the solid);
-    /// on any other selection it falls back to the axis-pick body rotate.
+    /// Transform-menu **Rotate**.
     func beginRotateTool() {
         if isEditingOffsetFaceStep { return }
         if selectionIsCurvedFace {
             showNotice(L("Rotate needs a flat face — this one is curved"))
             return
         }
-        if case .faceSelected = mode {
-            axisEntryPart = nil
-            scaleEntryActive = false
-            faceMoveActive = false
-            faceScaleActive = false
-            faceRotateActive = true
-            return
-        }
-        if selection.isEmpty, hasModelSketchSelection {
-            beginModelSketchRotate()
-            return
-        }
-        beginRotateAxisPick()
+        openRotateAroundAxis()
     }
 
     /// Rotate Around Axis on the sketch entities picked in model mode. An axis
@@ -887,6 +897,10 @@ extension EditorViewModel {
     func cancelRotateTool() {
         if faceRotateActive {
             faceRotateActive = false
+            return
+        }
+        if isRotateAroundAxisOpen {
+            cancelRotateAroundAxis()
             return
         }
         cancelRotateAxis()

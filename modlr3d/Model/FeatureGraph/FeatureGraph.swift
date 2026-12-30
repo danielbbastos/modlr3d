@@ -310,6 +310,20 @@ nonisolated struct TranslateDesign: Codable, Hashable, Sendable {
     var delta: SIMD3<Double> { end - start }
 }
 
+/// Bodies, planar faces, or edges rotated about a world axis `(axisPoint,
+/// axisDirection)` by `angle` (degrees, supporting variable formulas).
+/// When `copy` is true (body-only), originals remain and rotated copies are
+/// emitted into `node.outputBodyIDs`.
+nonisolated struct RotateAroundAxisDesign: Codable, Hashable, Sendable {
+    var bodies: [BodyRef]
+    var faces: [FaceRef]
+    var edges: [EdgeRef]
+    var axisPoint: SIMD3<Double>
+    var axisDirection: SIMD3<Double>
+    var angle: Expr
+    var copy: Bool
+}
+
 /// One editable operation in the history. Tranche 1 records/evaluates
 /// `primitive`, `extrude`, `boolean`, `pushPull(.planarAxial)`; the rest are
 /// defined for schema stability and evaluated in tranche 2.
@@ -356,6 +370,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef], design: BooleanDesign? = nil)
     case transform(body: BodyRef, delta: Transform3D)
     case translate(design: TranslateDesign)
+    case rotateAroundAxis(design: RotateAroundAxisDesign)
     case scale(body: BodyRef, factors: PointWrapper, pivot: PointWrapper)
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
     /// `extraBodies` are further sources patterned alongside `body` (nil on
@@ -513,7 +528,7 @@ nonisolated extension FeatureNode {
             addPlane(plane)
         case let .imprint(_, sketches):
             ids.formUnion(sketches)
-        case .primitive, .boolean, .transform, .translate, .scale, .pattern, .pushPull, .moveFace,
+        case .primitive, .boolean, .transform, .translate, .rotateAroundAxis, .scale, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
              .deleteFace, .offsetFace, .blendRadius, .replaceFace, .deleteBody:
             break
@@ -533,7 +548,7 @@ nonisolated extension FeatureNode {
              let .revolve(_, plane, _, _, _, _), let .sweep(_, plane, _, _, _, _),
              let .mirror(_, plane, _):
             add(plane)
-        case .primitive, .loft, .boolean, .transform, .translate, .scale, .pattern, .pushPull, .moveFace,
+        case .primitive, .loft, .boolean, .transform, .translate, .rotateAroundAxis, .scale, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
              .deleteFace, .offsetFace, .blendRadius, .replaceFace, .imprint, .deleteBody:
             break
@@ -572,6 +587,15 @@ nonisolated extension FeatureNode {
             return [body.bodyID]
         case let .translate(design):
             return design.bodies.map(\.bodyID)
+        case let .rotateAroundAxis(design):
+            var ids: [BodyID] = []
+            var seen = Set<BodyID>()
+            for id in design.bodies.map(\.bodyID)
+                + design.faces.map(\.body.bodyID)
+                + design.edges.map(\.body.bodyID) where seen.insert(id).inserted {
+                ids.append(id)
+            }
+            return ids
         case let .pushPull(face, _, _), let .moveFace(face, _), let .scaleFace(face, _),
              let .rotateFace(face, _, _), let .draftFace(face, _, _, _),
              let .replaceFace(face, _, _, _):
@@ -953,6 +977,8 @@ nonisolated extension FeatureGraph {
             evalTransform(node, bodyRef: body, delta: delta, into: &state, next: nextRevision)
         case let .translate(design):
             evalTranslate(node, design: design, into: &state, next: nextRevision)
+        case let .rotateAroundAxis(design):
+            evalRotateAroundAxis(node, design: design, into: &state, next: nextRevision)
         case let .scale(body, factors, pivot):
             evalScale(node, bodyRef: body, factors: factors.point, pivot: pivot.point,
                       into: &state, next: nextRevision)

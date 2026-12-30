@@ -55,7 +55,7 @@ extension EditorViewModel {
     /// one follows. Not in a sketch, nor in Pattern – Linear / Circular / Along Path:
     /// there the first click of a double-click would apply the pattern or change its bodies.
     var prefersImmediatePointerClick: Bool {
-        !mode.isSketching && !isLinearPatternOpen && !isCircularPatternOpen && !isPathPatternOpen
+        !mode.isSketching && !isLinearPatternOpen && !isCircularPatternOpen && !isPathPatternOpen && !isRotateAroundAxisOpen
     }
 
     /// A source as the tool copies it: a reopened step's as before it,

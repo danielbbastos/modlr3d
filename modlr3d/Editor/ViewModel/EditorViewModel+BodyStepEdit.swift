@@ -170,6 +170,7 @@ struct BodyStepEdit {
         case mirror(MirrorStepState)
         case pattern(PatternStepState)
         case translate
+        case rotateAroundAxis
     }
 
     /// Its boolean is a placeholder: these steps record none.
@@ -189,6 +190,7 @@ struct BodyStepEdit {
         case .mirror: .editingMirrorStep(edit.featureID)
         case .pattern: .patterning
         case .translate: .translating
+        case .rotateAroundAxis: .rotatingAroundAxis
         }
     }
 }
@@ -253,6 +255,8 @@ extension EditorViewModel {
             translateRevealedFace = nil
             translatePreviewIDs.removeAll()
             translateBodyDotsCache.removeAll()
+        case .rotateAroundAxis:
+            clearRotateAroundAxisState()
         }
     }
 
@@ -382,6 +386,180 @@ extension EditorViewModel {
         mode = .translating
         showToolOptions = true
         return true
+    }
+
+    /// Open the Rotate Around Axis tool on a `.rotateAroundAxis` step: its
+    /// items (bodies, faces, edges), axis, angle (supporting variables), and
+    /// copy flag as recorded, with the options window up.
+    @discardableResult
+    func beginRotateAroundAxisStepEdit(_ id: FeatureID) -> Bool {
+        guard case let .rotateAroundAxis(design)? = session.document.features.node(id)?.kind else { return false }
+        if bodyStepEdit?.edit.featureID == id { return true }
+        guard let before = stepEditBefore(id) else { return false }
+
+        var operandIDs: [BodyID] = []
+        for id in design.bodies.map(\.bodyID)
+            + design.faces.map(\.body.bodyID)
+            + design.edges.map(\.body.bodyID) {
+            if !operandIDs.contains(id) { operandIDs.append(id) }
+        }
+        guard !operandIDs.isEmpty,
+              operandIDs.allSatisfy({ before.bodies[$0] != nil }) else {
+            return false
+        }
+
+        var items: [RotateAroundAxisState.Item] = []
+        for ref in design.bodies {
+            guard let source = before.bodies[ref.bodyID] else { return false }
+            let c = Self.worldBounds(of: source).center
+            items.append(RotateAroundAxisState.Item(
+                target: .body(ref.bodyID),
+                anchor: SIMD3<Double>(c.x, c.y, c.z)
+            ))
+        }
+
+        for faceRef in design.faces {
+            guard let source = before.bodies[faceRef.body.bodyID],
+                  let resolved = before.naming.resolve(faceRef, in: source, table: before.faceTables[source.id]),
+                  let planar = resolved.planar,
+                  !planar.triangles.isEmpty else {
+                return false
+            }
+            let faceItem = MixedPick.FaceItem(
+                bodyID: source.id,
+                meshRevision: source.meshRevision,
+                triangles: planar.triangles
+            )
+            let anchor = rotateAroundAxisFaceCenter(body: source, triangles: planar.triangles)
+                ?? source.transform.applying(to: planar.origin)
+            items.append(RotateAroundAxisState.Item(target: .face(faceItem), anchor: anchor))
+        }
+
+        for edgeRef in design.edges {
+            guard let source = before.bodies[edgeRef.body.bodyID] else { return false }
+            let available = EdgeTopology.selectableEdges(from: source.render)
+            let aabb = source.render.localAABB
+            let scale = Double(simd_length(aabb.max - aabb.min))
+            var matched: [SelectableEdge]?
+            if let name = edgeRef.faceNames,
+               OCCTKernel.useOCCTAsSourceOfTruth,
+               let brep = source.brep,
+               let names = before.kernelNames[source.id], !names.isEmpty {
+                let edgeNames = ElementNaming.edgeNames(
+                    adjacency: OCCTKernel.edgeFaceAdjacency(brep),
+                    names: names
+                )
+                if let kernelIndex = edgeNames.first(where: { $0.value == name })?.key {
+                    let group = available.filter { $0.kernelEdge == kernelIndex }
+                    if !group.isEmpty { matched = group }
+                }
+            }
+            if matched == nil,
+               let resolvedEdge = EdgeTopology.resolve(edgeRef.signature, in: available, sizeScale: scale) {
+                if let k = resolvedEdge.kernelEdge {
+                    let group = available.filter { $0.kernelEdge == k }
+                    matched = group.isEmpty ? [resolvedEdge] : group
+                } else {
+                    matched = [resolvedEdge]
+                }
+            }
+            guard let pickedEdges = matched, !pickedEdges.isEmpty else { return false }
+            let edgeItem = MixedPick.EdgeItem(
+                bodyID: source.id,
+                meshRevision: source.meshRevision,
+                edges: pickedEdges
+            )
+            guard let info = rotateAroundAxisEdgeInfo(body: source, edgeItem: edgeItem) else {
+                return false
+            }
+            items.append(RotateAroundAxisState.Item(
+                target: .edge(edgeItem),
+                anchor: info.anchor,
+                hasBeenAxis: false,
+                straightPoint: info.straightLine?.point,
+                straightDirection: info.straightLine?.direction,
+                source: info.source
+            ))
+        }
+
+        guard let firstBodyID = operandIDs.first,
+              let firstSource = before.bodies[firstBodyID] else { return false }
+        let firstRef = design.bodies.first
+            ?? design.faces.first?.body
+            ?? design.edges.first?.body
+            ?? BodyRef(producer: before.faceTables[firstBodyID]?.entries.first.map { _ in id } ?? FeatureID(),
+                       bodyID: firstBodyID)
+
+        closeForStepEdit()
+        bodyStepEdit = BodyStepEdit(
+            edit: bodyHistoryStepEdit(id, before: before, operands: operandIDs),
+            body: firstRef,
+            source: firstSource,
+            kind: .rotateAroundAxis
+        )
+
+        var state = RotateAroundAxisState()
+        state.items = items
+        state.axis = rotateAroundAxisAxis(point: design.axisPoint, direction: design.axisDirection)
+        state.angleDegrees = design.angle.value
+        state.copy = state.canCopy ? design.copy : false
+        rotateAroundAxisState = state
+        mode = .rotatingAroundAxis
+        showToolOptions = true
+        return true
+    }
+
+    private func rotateAroundAxisAxis(
+        point: SIMD3<Double>,
+        direction: SIMD3<Double>
+    ) -> RotateAroundAxisState.Axis? {
+        let len = simd_length(direction)
+        guard len > 1e-12 else { return nil }
+        let unit = direction / len
+        func pointOnLine(_ candidate: SIMD3<Double>) -> Bool {
+            let rel = candidate - point
+            return simd_length(rel - unit * simd_dot(rel, unit)) < 1e-6
+        }
+        let worldMatches: [(PatternState.Axis, String)] = [
+            (.x, L("X axis")),
+            (.y, L("Y axis")),
+            (.z, L("Z axis")),
+        ]
+        for (world, label) in worldMatches {
+            if simd_distance(unit, world.direction) < 1e-9, pointOnLine(.zero) {
+                return RotateAroundAxisState.Axis(
+                    source: .worldAxis(world.direction),
+                    point: .zero,
+                    direction: world.direction,
+                    edge: nil,
+                    anchor: .zero,
+                    label: label
+                )
+            }
+        }
+        for docAxis in session.document.axes where !docAxis.isHidden {
+            let docLen = simd_length(docAxis.direction)
+            guard docLen > 1e-12 else { continue }
+            let docDir = docAxis.direction / docLen
+            if simd_distance(unit, docDir) < 1e-9, pointOnLine(docAxis.origin) {
+                return RotateAroundAxisState.Axis(
+                    source: .constructionAxis(docAxis.id),
+                    point: docAxis.origin,
+                    direction: docDir,
+                    edge: nil,
+                    anchor: docAxis.origin,
+                    label: docAxis.name
+                )
+            }
+        }
+        return RotateAroundAxisState.Axis(
+            source: .point(point, snapped: true),
+            point: point,
+            direction: unit,
+            edge: nil,
+            anchor: point,
+            label: L("Axis")
+        )
     }
 
     enum PatternAxisMatch: Equatable {
@@ -696,6 +874,126 @@ extension EditorViewModel {
         }
     }
 
+    /// Apply on an open Rotate Around Axis step: write the updated design
+    /// (preserving variable formulas when the angle is unchanged) and
+    /// reconciled output body IDs as one undoable edit.
+    func commitRotateAroundAxisStepEdit() {
+        guard let step = bodyStepEdit, case .rotateAroundAxis = step.kind,
+              let state = rotateAroundAxisState, state.canApply,
+              let axis = state.axis,
+              let node = session.document.features.node(step.edit.featureID),
+              case let .rotateAroundAxis(recordedDesign) = node.kind else { return }
+
+        let beforeBodies = step.edit.before.bodies
+        let filtered = RotateAroundAxisBuild.filterRedundantItems(state.items, in: beforeBodies)
+
+        func bodyRef(for id: BodyID) -> BodyRef? {
+            if let existing = recordedDesign.bodies.first(where: { $0.bodyID == id }) { return existing }
+            if let existing = recordedDesign.faces.first(where: { $0.body.bodyID == id }) { return existing.body }
+            if let existing = recordedDesign.edges.first(where: { $0.body.bodyID == id }) { return existing.body }
+            return booleanProducer(of: id, before: step.edit.featureID).map {
+                BodyRef(producer: $0, bodyID: id)
+            }
+        }
+
+        let bodyRefs = filtered.bodies.compactMap(bodyRef(for:))
+        guard bodyRefs.count == filtered.bodies.count else {
+            rotateAroundAxisState?.failureMessage = L("Only parametric bodies can be edited in this step.")
+            return
+        }
+
+        var faceRefs: [FaceRef] = []
+        for (bodyID, faceItems) in filtered.facesByBody.sorted(by: { $0.key.raw.uuidString < $1.key.raw.uuidString }) {
+            guard let source = beforeBodies[bodyID], let bRef = bodyRef(for: bodyID) else {
+                rotateAroundAxisState?.failureMessage = L("Only parametric bodies can be edited in this step.")
+                return
+            }
+            let table = step.edit.before.faceTables[bodyID]
+            let existingOnBody: [(ref: FaceRef, triangles: Set<Int>)] = recordedDesign.faces
+                .filter { $0.body.bodyID == bodyID }
+                .compactMap { face in
+                    guard let hit = step.edit.before.naming.resolve(face, in: source, table: table),
+                          let triangles = hit.planar?.triangles else { return nil }
+                    return (face, Set(triangles))
+                }
+            for item in faceItems {
+                let picked = Set(item.triangles)
+                if let kept = existingOnBody.first(where: { !$0.triangles.isDisjoint(with: picked) }) {
+                    faceRefs.append(kept.ref)
+                    continue
+                }
+                guard let seed = item.triangles.first,
+                      let ref = rotateAroundAxisFaceRef(
+                          on: source, seedTriangle: seed, bodyRef: bRef, faceTable: table) else {
+                    rotateAroundAxisState?.failureMessage = L("Could not record the selected face.")
+                    return
+                }
+                faceRefs.append(ref)
+            }
+        }
+
+        var edgeRefs: [EdgeRef] = []
+        for (bodyID, edgeItems) in filtered.edgesByBody.sorted(by: { $0.key.raw.uuidString < $1.key.raw.uuidString }) {
+            guard let source = beforeBodies[bodyID], let bRef = bodyRef(for: bodyID) else {
+                rotateAroundAxisState?.failureMessage = L("Only parametric bodies can be edited in this step.")
+                return
+            }
+            let available = EdgeTopology.selectableEdges(from: source.render)
+            let aabb = source.render.localAABB
+            let scale = Double(simd_length(aabb.max - aabb.min))
+            let existingOnBody: [(ref: EdgeRef, edge: SelectableEdge)] = recordedDesign.edges
+                .filter { $0.body.bodyID == bodyID }
+                .compactMap { edgeRef in
+                    guard let resolved = EdgeTopology.resolve(
+                        edgeRef.signature, in: available, sizeScale: scale
+                    ) else { return nil }
+                    return (edgeRef, resolved)
+                }
+            var remainingItems: [MixedPick.EdgeItem] = []
+            for item in edgeItems {
+                if let kept = existingOnBody.first(where: { MixedPick.overlaps([$0.edge], item.edges) }) {
+                    edgeRefs.append(kept.ref)
+                } else {
+                    remainingItems.append(item)
+                }
+            }
+            if !remainingItems.isEmpty {
+                edgeRefs.append(contentsOf: rotateAroundAxisEdgeRefs(
+                    for: remainingItems,
+                    on: source,
+                    bodyRef: bRef,
+                    kernelNames: step.edit.before.kernelNames[bodyID]
+                ))
+            }
+        }
+
+        let finalCopy = faceRefs.isEmpty && edgeRefs.isEmpty && state.copy
+        let after = FeatureKind.rotateAroundAxis(
+            design: RotateAroundAxisDesign(
+                bodies: bodyRefs,
+                faces: faceRefs,
+                edges: edgeRefs,
+                axisPoint: axis.point,
+                axisDirection: axis.direction,
+                angle: recordedDesign.angle.setting(state.angleDegrees),
+                copy: finalCopy
+            )
+        )
+        let outputs = TranslateToolState.reconciledOutputBodyIDs(
+            recordedBodies: recordedDesign.bodies.map(\.bodyID),
+            recordedOutputs: node.outputBodyIDs,
+            recordedCopy: recordedDesign.copy,
+            newBodies: filtered.bodies,
+            newCopy: finalCopy
+        )
+        cancelBodyStepEdit()
+        guard !Self.sameKind(after, node.kind) || outputs != node.outputBodyIDs else { return }
+        prepareForHistoryChange()
+        session.editFeature(step.edit.featureID, to: after, outputs: outputs) { [weak self] in
+            self?.session.save()
+        }
+    }
+
     // MARK: Apply and Cancel
 
     /// The pill's Apply for an open Move or Mirror step.
@@ -705,6 +1003,7 @@ extension EditorViewModel {
         case .mirror: commitMirrorStepEdit()
         case .pattern: commitPattern()
         case .translate: commitTranslateStepEdit()
+        case .rotateAroundAxis: commitRotateAroundAxisStepEdit()
         case nil: break
         }
     }
@@ -755,7 +1054,7 @@ extension EditorViewModel {
             appendPlaneQuad(plane, size: max(extent * 1.5, 10),
                             fill: SIMD4(0.0, 0.52, 1.0, 0.18), border: SIMD4(0.0, 0.52, 1.0, 1),
                             into: &scene)
-        case .pattern, .translate:
+        case .pattern, .translate, .rotateAroundAxis:
             break
         }
     }

@@ -295,11 +295,12 @@ nonisolated enum BodyTool: Equatable, Sendable {
 
     /// The tool has something for the options window. Delete Face and
     /// Replace Face have no parameter (Replace Face's Flip sits in the pill);
-    /// Rotate has its angle once the axis is set.
-    func hasOptions(rotateHasAxis: Bool) -> Bool {
+    /// legacy Rotate has its angle once the axis is set, while Rotate Around
+    /// Axis always shows its options.
+    func hasOptions(rotateHasAxis: Bool, rotateAroundAxisOpen: Bool = false) -> Bool {
         switch self {
         case .deleteFace, .replaceFace, .imprint: false
-        case .rotate: rotateHasAxis
+        case .rotate: rotateAroundAxisOpen || rotateHasAxis
         default: true
         }
     }
@@ -408,13 +409,15 @@ nonisolated enum BodyToolText {
     static func moveStepName(_ title: MoveStepTitle) -> String {
         switch title {
         case .move: L("Move")
-        case .rotate: L("Rotate")
+        case .rotate: L("Rotate Around Axis")
         case .scale: L("Scale")
         }
     }
 
     static var moveStepInstruction: String { L("Drag the arrows or rings, or set the values") }
     static var mirrorStepInstruction: String { L("Tap a face or plane to mirror across") }
+
+    static var rotateAroundAxisTitle: String { L("Rotate Around Axis") }
 
     static func rotateInstruction(hasAxis: Bool) -> String {
         hasAxis ? L("Drag to rotate (5° steps), or type an angle") : L("Tap a sketch line, or pick a world axis")

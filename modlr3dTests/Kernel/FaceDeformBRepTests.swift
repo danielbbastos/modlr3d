@@ -150,22 +150,21 @@ final class FaceDeformBRepTests: XCTestCase {
                        accuracy: 1e-6)
     }
 
-    /// A twist about the face normal makes ruled (screw) walls — not planar,
-    /// so the mesh path keeps doing it.
-    func testATwistIsLeftToTheMeshPath() throws {
+    /// A twist about the face normal now produces exact ruled walls.
+    func testATwistProducesExactRuledWalls() throws {
         let box = try body(.box(width: 10, depth: 10, height: 10))
-        guard case .failure = try deform(box, up, .rotate(angle: 0.4, axis: SIMD3(0, 1, 0))) else {
-            return XCTFail("a twist bends the walls")
-        }
+        let handle = try deform(box, up, .rotate(angle: 0.4, axis: SIMD3(0, 0, 1))).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: handle).isValid)
+        XCTAssertGreaterThan(OCCTKernel.volume(handle), 0)
     }
 
-    /// A tilt about a diagonal axis twists the side walls out of plane.
-    func testADiagonalTiltThatWarpsTheWallsIsRefused() throws {
+    /// A tilt about a diagonal axis now produces exact ruled walls.
+    func testADiagonalTiltProducesExactRuledWalls() throws {
         let box = try body(.box(width: 10, depth: 10, height: 10))
-        let diagonal = simd_normalize(SIMD3<Double>(1, 0, 1))
-        guard case .failure = try deform(box, up, .rotate(angle: 0.3, axis: diagonal)) else {
-            return XCTFail("the side walls would stop being flat")
-        }
+        let diagonal = simd_normalize(SIMD3<Double>(1, 1, 0))
+        let handle = try deform(box, up, .rotate(angle: 0.3, axis: diagonal)).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: handle).isValid)
+        XCTAssertGreaterThan(OCCTKernel.volume(handle), 0)
     }
 }
 

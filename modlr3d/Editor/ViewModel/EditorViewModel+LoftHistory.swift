@@ -133,6 +133,7 @@ extension EditorViewModel {
         case .pattern: opened = beginPatternStepEdit(id)
         case .offsetFace, .blendRadius: opened = beginOffsetFaceEdit(id)
         case .translate: opened = beginTranslateStepEdit(id)
+        case .rotateAroundAxis: opened = beginRotateAroundAxisStepEdit(id)
         default: opened = false
         }
         guard opened else {

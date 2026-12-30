@@ -57,6 +57,13 @@ nonisolated enum LoftSection: Sendable, Equatable {
     case face(body: BodyID, face: Int)
 }
 
+/// One target face or edge for `feature.rotateAroundAxis`: body plus 1-based
+/// kernel face/edge index from `/v1/faces` or `/v1/edges`.
+nonisolated struct RotateAroundAxisTarget: Sendable, Equatable {
+    var bodyID: BodyID
+    var index: Int
+}
+
 nonisolated enum AgentExecOp: Sendable, Equatable {
     /// `name` nil: the document's next free "Sketch N".
     case createSketch(name: String?, plane: SketchPlane)
@@ -92,6 +99,11 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     case pattern(body: BodyID, spec: PatternSpec, extraBodies: [BodyID] = [],
                  boolean: BooleanIntent.Op = .newBody, targets: [BodyID] = [])
     case mirror(body: BodyID, plane: SketchPlane, keepOriginal: Bool)
+    /// Rotate bodies (in place or copied), planar faces, or edges around a
+    /// world axis `(axisPoint, axisDirection)` by `angleDegrees`.
+    case rotateAroundAxis(bodyIDs: [BodyID], faces: [RotateAroundAxisTarget],
+                          edges: [RotateAroundAxisTarget], axisPoint: SIMD3<Double>,
+                          axisDirection: SIMD3<Double>, angleDegrees: Double, copy: Bool)
     /// Move a body in place (same id): a rigid delta, rotation already folded
     /// about its centre. Scale is never set here.
     case transform(body: BodyID, delta: Transform3D)
@@ -230,7 +242,7 @@ nonisolated enum AgentExec {
     static let opNames = [
         "sketch.create", "sketch.addEntities",
         "feature.extrude", "feature.revolve",
-        "feature.pattern", "feature.mirror", "feature.transform", "feature.boolean",
+        "feature.pattern", "feature.mirror", "feature.transform", "feature.rotateAroundAxis", "feature.boolean",
         "feature.fillet", "feature.chamfer", "feature.shell",
         "feature.sweep", "feature.loft", "feature.pushPull",
         "feature.moveFace", "feature.scaleFace", "feature.rotateFace",
@@ -262,6 +274,7 @@ nonisolated enum AgentExec {
         case "feature.pattern":    return parsePattern(args)
         case "feature.mirror":     return parseMirror(args)
         case "feature.transform":  return parseTransform(args)
+        case "feature.rotateAroundAxis": return parseRotateAroundAxis(args)
         case "feature.boolean":    return parseBoolean(args)
         case "feature.fillet":     return parseBlend(args, isFillet: true)
         case "feature.chamfer":    return parseBlend(args, isFillet: false)
@@ -693,6 +706,111 @@ nonisolated enum AgentExec {
             }
             return .success(.transform(body: body, delta: delta))
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
+    }
+
+    private static func parseRotateAroundAxis(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {
+        do {
+            var bodyIDs: [BodyID] = []
+            if let rawBodies = a["bodyIDs"] {
+                guard let list = rawBodies as? [String] else {
+                    return .failure(.init(code: "bad_bodyIDs",
+                                          message: "args.bodyIDs must be an array of body id strings."))
+                }
+                for s in list {
+                    guard let u = UUID(uuidString: s) else {
+                        return .failure(.init(code: "bad_uuid",
+                                              message: "args.bodyIDs entry '\(s)' is not a UUID. Ids come from /v1/state."))
+                    }
+                    let id = BodyID(raw: u)
+                    guard !bodyIDs.contains(id) else {
+                        return .failure(.init(code: "bad_bodyIDs",
+                                              message: "args.bodyIDs lists '\(s)' twice."))
+                    }
+                    bodyIDs.append(id)
+                }
+            }
+
+            let faces = try parseRotateAroundAxisTargets(a["faces"], field: "faces", altIndexKey: "face")
+            let edges = try parseRotateAroundAxisTargets(a["edges"], field: "edges", altIndexKey: "edge")
+            guard !bodyIDs.isEmpty || !faces.isEmpty || !edges.isEmpty else {
+                return .failure(.init(code: "missing_targets",
+                                      message: "args must include at least one of \"bodyIDs\", \"faces\", or \"edges\"."))
+            }
+
+            let copy: Bool
+            if let rawCopy = a["copy"] {
+                guard let flag = rawCopy as? Bool else {
+                    return .failure(.init(code: "bad_copy", message: "args.copy must be true or false."))
+                }
+                copy = flag
+            } else {
+                copy = false
+            }
+            if copy && (!faces.isEmpty || !edges.isEmpty) {
+                return .failure(.init(code: "copy_requires_bodies_only",
+                                      message: "\"copy\" is only supported for whole bodies (no \"faces\" or \"edges\")."))
+            }
+
+            let axisPoint = try vector3(a, "axisPoint", default: .zero)
+            guard a["axisDirection"] != nil else {
+                return .failure(.init(code: "missing_axisDirection",
+                                      message: "args.axisDirection must be a non-zero [x, y, z]."))
+            }
+            let axisDirection = try vector3(a, "axisDirection", default: .zero)
+            guard simd_length(axisDirection) > 1e-9 else {
+                return .failure(.init(code: "degenerate_axis",
+                                      message: "\"axisDirection\" must be non-zero."))
+            }
+
+            let angle = try angleDegrees(a, "angleDegrees", default: .nan)
+            guard angle.isFinite else {
+                return .failure(.init(code: "missing_angleDegrees",
+                                      message: "\"angleDegrees\" is required (±360)."))
+            }
+            guard !RotateAroundAxisBuild.isNoChangeAngle(angle) else {
+                return .failure(.init(code: "zero_angle",
+                                      message: "a zero rotation (or ±360°) does nothing."))
+            }
+
+            return .success(.rotateAroundAxis(
+                bodyIDs: bodyIDs,
+                faces: faces,
+                edges: edges,
+                axisPoint: axisPoint,
+                axisDirection: simd_normalize(axisDirection),
+                angleDegrees: angle,
+                copy: copy
+            ))
+        } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
+    }
+
+    private static func parseRotateAroundAxisTargets(
+        _ raw: Any?,
+        field: String,
+        altIndexKey: String
+    ) throws -> [RotateAroundAxisTarget] {
+        guard let raw else { return [] }
+        guard let list = raw as? [[String: Any]] else {
+            throw AgentExecError(
+                code: "bad_\(field)",
+                message: "args.\(field) must be an array of {\"bodyID\":…, \"index\":…} objects.")
+        }
+        return try list.enumerated().map { i, item in
+            let bodyKey = item["bodyID"] != nil ? "bodyID" : "body"
+            let bodyID = BodyID(raw: try uuid(item, bodyKey))
+            let rawIndex = item["index"] ?? item[altIndexKey]
+            guard let index = rawIndex as? Int else {
+                throw AgentExecError(
+                    code: "missing_index",
+                    message: "args.\(field)[\(i)].index must be a 1-based kernel index.")
+            }
+            guard index >= 1 else {
+                throw AgentExecError(
+                    code: "bad_index",
+                    message: "args.\(field)[\(i)].index is 1-based; 0 or negative is a typo.")
+            }
+            return RotateAroundAxisTarget(bodyID: bodyID, index: index)
+        }
     }
 
     private static func parseBoolean(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {

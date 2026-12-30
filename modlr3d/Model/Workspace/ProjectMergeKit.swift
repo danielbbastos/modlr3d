@@ -297,6 +297,15 @@ nonisolated enum ProjectMergeKit {
                     start: design.start + t,
                     end: design.end + t,
                     copy: design.copy))
+            case let .rotateAroundAxis(design):
+                return .rotateAroundAxis(design: RotateAroundAxisDesign(
+                    bodies: design.bodies.map(remap),
+                    faces: design.faces.map { remap($0, translation: t) },
+                    edges: design.edges.map { remap($0, translation: t) },
+                    axisPoint: design.axisPoint + t,
+                    axisDirection: design.axisDirection,
+                    angle: design.angle,
+                    copy: design.copy))
             case let .scale(body, factors, pivot):
                 return .scale(body: remap(body), factors: factors, pivot: PointWrapper(pivot.point + t))
             case let .mirror(body, plane, keepOriginal):

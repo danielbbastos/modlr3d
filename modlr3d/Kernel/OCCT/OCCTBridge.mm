@@ -5764,65 +5764,262 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
             newEdge.Bind(e, out);
             return out;
         };
-        auto rebuildFace = [&](const TopoDS_Face &old) -> TopoDS_Face {
-            const TopoDS_Face oldF = TopoDS::Face(old.Oriented(TopAbs_FORWARD));
-            BRepAdaptor_Surface surface(oldF, Standard_False);
-            if (surface.GetType() != GeomAbs_Plane) {
-                why = @"face deform: a curved face beside the moved one would have to bend";
-                return TopoDS_Face();
+        auto imageEdgeForRuled = [&](const TopoDS_Edge &e) -> TopoDS_Edge {
+            const TopoDS_Edge fwd = TopoDS::Edge(e.Oriented(TopAbs_FORWARD));
+            if (newEdge.IsBound(fwd)) return TopoDS::Edge(newEdge.Find(fwd));
+            TopoDS_Vertex v1, v2;
+            TopExp::Vertices(fwd, v1, v2);
+            const bool m1 = !v1.IsNull() && isMoved(v1);
+            const bool m2 = !v2.IsNull() && isMoved(v2);
+            if (!m1 && !m2) {
+                newEdge.Bind(fwd, fwd);
+                return fwd;
             }
-            const gp_Dir oldAxis = surface.Plane().Axis().Direction();
-            std::vector<gp_Pnt> oldLoop, newLoop;
-            const TopoDS_Wire outer = BRepTools::OuterWire(oldF);
-            for (BRepTools_WireExplorer wx(outer, oldF); wx.More(); wx.Next()) {
-                const TopoDS_Vertex v = wx.CurrentVertex();
-                oldLoop.push_back(BRep_Tool::Pnt(v));
-                newLoop.push_back(BRep_Tool::Pnt(imageVertex(v)));
+            if (BRep_Tool::Degenerated(fwd)) {
+                return TopoDS_Edge();
             }
-            const gp_XYZ before = M3DNewell(oldLoop), after = M3DNewell(newLoop);
-            if (oldLoop.size() < 3 || before.Modulus() < 1e-12 || after.Modulus() < 1e-12) {
-                why = @"face deform: a face beside the moved one has no plane to rebuild on";
-                return TopoDS_Face();
+            BRepAdaptor_Curve curve(fwd);
+            if (m1 && m2 && curve.GetType() != GeomAbs_Line) {
+                BRepBuilderAPI_Transform tr(fwd, trsf, Standard_True);
+                if (!tr.IsDone() || tr.Shape().IsNull()) {
+                    why = @"face deform: a curved edge could not be transformed";
+                    return TopoDS_Edge();
+                }
+                const TopoDS_Edge out = TopoDS::Edge(tr.Shape().Oriented(TopAbs_FORWARD));
+                newEdge.Bind(fwd, out);
+                return out;
             }
-            const double sense = before.Dot(oldAxis.XYZ()) >= 0 ? 1.0 : -1.0;
-            const gp_Dir axis(after * sense);
-            Handle(Geom_Plane) plane = new Geom_Plane(newLoop[0], axis);
-
-            TopoDS_Face nf;
-            builder.MakeFace(nf, plane, BRep_Tool::Tolerance(oldF));
+            if (curve.GetType() != GeomAbs_Line) {
+                why = @"face deform: a curved edge running off the face would have to bend";
+                return TopoDS_Edge();
+            }
+            const TopoDS_Vertex n1 = imageVertex(v1), n2 = imageVertex(v2);
+            if (BRep_Tool::Pnt(n1).Distance(BRep_Tool::Pnt(n2)) < 1e-7) {
+                why = @"face deform: an edge would shrink to nothing";
+                return TopoDS_Edge();
+            }
+            BRepBuilderAPI_MakeEdge mk(n1, n2);
+            if (!mk.IsDone()) {
+                why = @"face deform: an edge could not be rebuilt";
+                return TopoDS_Edge();
+            }
+            const TopoDS_Edge out = TopoDS::Edge(mk.Edge().Oriented(TopAbs_FORWARD));
+            newEdge.Bind(fwd, out);
+            return out;
+        };
+        auto orientToMatch = [](const TopoDS_Edge &refEdge, const TopoDS_Edge &otherEdge) -> TopoDS_Edge {
+            BRepAdaptor_Curve c1(refEdge), c2(otherEdge);
+            if (c1.IsClosed() && c2.IsClosed()) {
+                // Closed curves (e.g. full cylinder rims) keep their rigid-transform
+                // winding; reversing them at angles > 90° would create a pinched hourglass.
+                return otherEdge;
+            }
+            const gp_Pnt p1a = c1.Value(c1.FirstParameter());
+            const gp_Pnt p1b = c1.Value(c1.LastParameter());
+            const gp_Pnt p2a = c2.Value(c2.FirstParameter());
+            const gp_Pnt p2b = c2.Value(c2.LastParameter());
+            gp_Vec d1(p1a, p1b), d2(p2a, p2b);
+            if (d1.Magnitude() > 1e-9 && d2.Magnitude() > 1e-9 && d1.Dot(d2) < 0.0) {
+                return TopoDS::Edge(otherEdge.Reversed());
+            }
+            return otherEdge;
+        };
+        auto midNormal = [](const TopoDS_Face &face) -> gp_Vec {
+            Standard_Real u1, u2, v1, v2;
+            BRepTools::UVBounds(face, u1, u2, v1, v2);
+            if (!std::isfinite(u1) || !std::isfinite(u2) || !std::isfinite(v1) || !std::isfinite(v2)) {
+                return gp_Vec(0, 0, 0);
+            }
+            BRepGProp_Face gf(face);
+            gp_Pnt p;
+            gp_Vec n;
+            gf.Normal(0.5 * (u1 + u2), 0.5 * (v1 + v2), p, n);
+            return n;
+        };
+        auto rebuildRuledFace = [&](const TopoDS_Face &oldF) -> TopoDS_Face {
+            int wireCount = 0;
+            TopoDS_Wire outer;
             for (TopoDS_Iterator wi(oldF, Standard_False); wi.More(); wi.Next()) {
                 if (wi.Value().ShapeType() != TopAbs_WIRE) continue;
-                const TopoDS_Wire w = TopoDS::Wire(wi.Value());
-                TopoDS_Wire nw;
-                builder.MakeWire(nw);
-                for (TopoDS_Iterator ei(w, Standard_False); ei.More(); ei.Next()) {
-                    const TopoDS_Edge e = TopoDS::Edge(ei.Value());
-                    const TopoDS_Edge ne = imageEdge(e);
-                    if (ne.IsNull()) return TopoDS_Face();
-                    builder.Add(nw, ne.Oriented(e.Orientation()));
-                }
-                nw.Closed(w.Closed());
-                builder.Add(nf, nw.Oriented(w.Orientation()));
+                wireCount++;
+                if (wireCount == 1) outer = TopoDS::Wire(wi.Value());
             }
-            // Still flat? Every edge, curved ones included, must lie on the
-            // new plane — this is where a twisted wall is caught.
-            const gp_Pln pln = plane->Pln();
-            for (TopExp_Explorer ex(nf, TopAbs_EDGE); ex.More(); ex.Next()) {
-                const TopoDS_Edge e = TopoDS::Edge(ex.Current());
-                BRepAdaptor_Curve c(e);
-                for (int s = 0; s <= 4; s++) {
-                    const double t = c.FirstParameter()
-                        + (c.LastParameter() - c.FirstParameter()) * s / 4.0;
-                    if (pln.Distance(c.Value(t)) > planeTolerance) {
-                        why = @"face deform: a face beside the moved one would stop being flat";
-                        return TopoDS_Face();
+            if (wireCount != 1 || outer.IsNull()) {
+                why = @"face deform: a wall with holes cannot be bent exactly";
+                return TopoDS_Face();
+            }
+            // Collect non-degenerated edges in wire order.
+            std::vector<TopoDS_Edge> wireEdges;
+            for (BRepTools_WireExplorer wx(outer, oldF); wx.More(); wx.Next()) {
+                const TopoDS_Edge e = wx.Current();
+                if (BRep_Tool::Degenerated(e)) continue;
+                wireEdges.push_back(e);
+            }
+            if (wireEdges.size() < 2) {
+                why = @"face deform: a face beside the moved one could not be rebuilt";
+                return TopoDS_Face();
+            }
+            TopoDS_Face rf;
+            const gp_Vec oldN = midNormal(oldF);
+
+            // Rule 2: 4 straight edges (non-planar quad) -> ruled surface between opposite edges.
+            // Pair them using their original loop traversal order (e0: v0->v1, e2: v2->v3, so
+            // e0 and e2.Reversed() both run v0->v1 and v3->v2). Never compare world dot products,
+            // because twists past 90° reverse the dot product and would create a bow-tie surface.
+            if (wireEdges.size() == 4) {
+                bool allLines = true;
+                for (const TopoDS_Edge &e : wireEdges) {
+                    BRepAdaptor_Curve c(e);
+                    if (c.GetType() != GeomAbs_Line) { allLines = false; break; }
+                }
+                if (allLines) {
+                    auto orientedImage = [&](const TopoDS_Edge &orig) -> TopoDS_Edge {
+                        const TopoDS_Edge img = imageEdgeForRuled(orig);
+                        if (img.IsNull()) return img;
+                        return TopoDS::Edge(img.Oriented(orig.Orientation()));
+                    };
+                    const TopoDS_Edge ne0 = orientedImage(wireEdges[0]);
+                    const TopoDS_Edge ne2 = orientedImage(wireEdges[2]);
+                    if (!ne0.IsNull() && !ne2.IsNull()) {
+                        rf = BRepFill::Face(ne0, TopoDS::Edge(ne2.Reversed()));
                     }
                 }
             }
-            for (TopExp_Explorer ex(nf, TopAbs_EDGE); ex.More(); ex.Next()) {
-                BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(ex.Current()), nf);
+
+            // Rule 3: A moved edge or closed rim opposite a kept one, joined by straight sides
+            // (e.g. cylinder wall or arc wall).
+            if (rf.IsNull()) {
+                std::vector<TopoDS_Edge> movedEdges, keptEdges, sideEdges;
+                bool sideValid = true;
+                for (const TopoDS_Edge &e : wireEdges) {
+                    TopoDS_Vertex v1, v2;
+                    TopExp::Vertices(TopoDS::Edge(e.Oriented(TopAbs_FORWARD)), v1, v2);
+                    const bool m1 = !v1.IsNull() && isMoved(v1);
+                    const bool m2 = !v2.IsNull() && isMoved(v2);
+                    if (m1 && m2) movedEdges.push_back(e);
+                    else if (!m1 && !m2) keptEdges.push_back(e);
+                    else {
+                        BRepAdaptor_Curve c(e);
+                        if (c.GetType() != GeomAbs_Line) sideValid = false;
+                        sideEdges.push_back(e);
+                    }
+                }
+                if (sideValid && movedEdges.size() == 1 && keptEdges.size() == 1 &&
+                    (sideEdges.size() == 1 || sideEdges.size() == 2)) {
+                    const TopoDS_Edge mE = imageEdgeForRuled(movedEdges[0]);
+                    const TopoDS_Edge kE = imageEdgeForRuled(keptEdges[0]);
+                    if (!mE.IsNull() && !kE.IsNull()) {
+                        const TopoDS_Edge mAligned = orientToMatch(kE, mE);
+                        rf = BRepFill::Face(kE, mAligned);
+                    }
+                }
             }
-            return nf;
+
+            // Rule 4: Anything else (more sides, curved sides, no holes) via BRepFill_Filling.
+            if (rf.IsNull()) {
+                std::vector<TopoDS_Edge> imgEdges;
+                imgEdges.reserve(wireEdges.size());
+                bool ok = true;
+                for (const TopoDS_Edge &e : wireEdges) {
+                    const TopoDS_Edge ne = imageEdgeForRuled(e);
+                    if (ne.IsNull()) { ok = false; break; }
+                    imgEdges.push_back(ne);
+                }
+                if (ok && imgEdges.size() >= 2) {
+                    BRepFill_Filling fill(3, 15, 2, Standard_False, 0.0001, 0.001, 0.01, 0.1, 8, 9);
+                    for (const TopoDS_Edge &ne : imgEdges) {
+                        fill.Add(ne, GeomAbs_C0);
+                    }
+                    fill.Build();
+                    const double maxErr = std::max(tolerance, 1e-3);
+                    if (fill.IsDone() && fill.G0Error() <= maxErr) {
+                        rf = fill.Face();
+                    }
+                }
+            }
+
+            if (rf.IsNull()) {
+                why = why ?: @"face deform: a bent wall could not be built exactly";
+                return TopoDS_Face();
+            }
+            const gp_Vec newN = midNormal(rf);
+            if (oldN.Magnitude() > 1e-9 && newN.Magnitude() > 1e-9 && oldN.Dot(newN) < 0.0) {
+                rf.Reverse();
+            }
+            return rf;
+        };
+
+        bool usedRuled = false;
+        auto rebuildFace = [&](const TopoDS_Face &old) -> TopoDS_Face {
+            const TopoDS_Face oldF = TopoDS::Face(old.Oriented(TopAbs_FORWARD));
+            BRepAdaptor_Surface surface(oldF, Standard_False);
+            if (surface.GetType() == GeomAbs_Plane) {
+                const gp_Dir oldAxis = surface.Plane().Axis().Direction();
+                std::vector<gp_Pnt> oldLoop, newLoop;
+                const TopoDS_Wire outer = BRepTools::OuterWire(oldF);
+                for (BRepTools_WireExplorer wx(outer, oldF); wx.More(); wx.Next()) {
+                    const TopoDS_Vertex v = wx.CurrentVertex();
+                    oldLoop.push_back(BRep_Tool::Pnt(v));
+                    newLoop.push_back(BRep_Tool::Pnt(imageVertex(v)));
+                }
+                const gp_XYZ before = M3DNewell(oldLoop), after = M3DNewell(newLoop);
+                if (oldLoop.size() >= 3 && before.Modulus() >= 1e-12 && after.Modulus() >= 1e-12) {
+                    const double sense = before.Dot(oldAxis.XYZ()) >= 0 ? 1.0 : -1.0;
+                    const gp_Dir axis(after * sense);
+                    Handle(Geom_Plane) plane = new Geom_Plane(newLoop[0], axis);
+
+                    TopoDS_Face nf;
+                    builder.MakeFace(nf, plane, BRep_Tool::Tolerance(oldF));
+                    bool edgesOk = true;
+                    for (TopoDS_Iterator wi(oldF, Standard_False); wi.More(); wi.Next()) {
+                        if (wi.Value().ShapeType() != TopAbs_WIRE) continue;
+                        const TopoDS_Wire w = TopoDS::Wire(wi.Value());
+                        TopoDS_Wire nw;
+                        builder.MakeWire(nw);
+                        for (TopoDS_Iterator ei(w, Standard_False); ei.More(); ei.Next()) {
+                            const TopoDS_Edge e = TopoDS::Edge(ei.Value());
+                            const TopoDS_Edge ne = imageEdge(e);
+                            if (ne.IsNull()) { edgesOk = false; break; }
+                            builder.Add(nw, ne.Oriented(e.Orientation()));
+                        }
+                        if (!edgesOk) break;
+                        nw.Closed(w.Closed());
+                        builder.Add(nf, nw.Oriented(w.Orientation()));
+                    }
+                    if (edgesOk) {
+                        // Still flat? Every edge, curved ones included, must lie on the
+                        // new plane — otherwise fall through to the exact ruled wall builder.
+                        const gp_Pln pln = plane->Pln();
+                        bool flat = true;
+                        for (TopExp_Explorer ex(nf, TopAbs_EDGE); ex.More(); ex.Next()) {
+                            const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+                            BRepAdaptor_Curve c(e);
+                            for (int s = 0; s <= 4; s++) {
+                                const double t = c.FirstParameter()
+                                    + (c.LastParameter() - c.FirstParameter()) * s / 4.0;
+                                if (pln.Distance(c.Value(t)) > planeTolerance) {
+                                    flat = false;
+                                    break;
+                                }
+                            }
+                            if (!flat) break;
+                        }
+                        if (flat) {
+                            for (TopExp_Explorer ex(nf, TopAbs_EDGE); ex.More(); ex.Next()) {
+                                BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(ex.Current()), nf);
+                            }
+                            return nf;
+                        }
+                    }
+                }
+            }
+            // Curved face or non-planar quad/wall: try exact ruled / filling surface.
+            why = nil;
+            const TopoDS_Face ruled = rebuildRuledFace(oldF);
+            if (!ruled.IsNull()) {
+                usedRuled = true;
+            }
+            return ruled;
         };
 
         for (Standard_Integer f = 1; f <= faceMap.Extent(); f++) {
@@ -5839,29 +6036,99 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
 
         // Same shells, same face order, images swapped in.
         TopoDS_Solid solid;
-        builder.MakeSolid(solid);
-        for (TopoDS_Iterator si(input, Standard_False); si.More(); si.Next()) {
-            if (si.Value().ShapeType() != TopAbs_SHELL) continue;
-            const TopoDS_Shape shell = si.Value();
-            TopoDS_Shell ns;
-            builder.MakeShell(ns);
-            for (TopoDS_Iterator fi(shell, Standard_False); fi.More(); fi.Next()) {
-                const TopoDS_Shape f = fi.Value();
-                builder.Add(ns, newFace.IsBound(f)
-                                    ? newFace.Find(f).Oriented(f.Orientation()) : f);
+        TopoDS_Shape sewnForFallback;
+        if (usedRuled) {
+            const double sewTol = std::max(1e-5, tolerance);
+            BRepBuilderAPI_Sewing sewing(sewTol);
+            std::vector<std::pair<TopoDS_Shape, TopAbs_Orientation>> orderedFaces;
+            for (TopoDS_Iterator si(input, Standard_False); si.More(); si.Next()) {
+                if (si.Value().ShapeType() != TopAbs_SHELL) continue;
+                for (TopoDS_Iterator fi(si.Value(), Standard_False); fi.More(); fi.Next()) {
+                    const TopoDS_Shape f = fi.Value();
+                    const TopoDS_Shape img = newFace.IsBound(f)
+                        ? newFace.Find(f).Oriented(f.Orientation()) : f;
+                    orderedFaces.push_back({img, f.Orientation()});
+                    sewing.Add(img);
+                }
             }
-            ns.Closed(shell.Closed());
-            builder.Add(solid, ns.Oriented(shell.Orientation()));
+            M3D_GUARDED(status, "face deform", sewing.Perform());
+            const TopoDS_Shape sewn = sewing.SewedShape();
+            sewnForFallback = sewn;
+            // Rebuild shell in the exact original face order using sewing images
+            // and the orientations sewing computed for the closed shell.
+            TopoDS_Shell orderedShell;
+            builder.MakeShell(orderedShell);
+            int addedFaces = 0;
+            for (const auto &entry : orderedFaces) {
+                TopoDS_Shape mapped = entry.first;
+                if (sewing.IsModifiedSubShape(entry.first)) {
+                    mapped = sewing.ModifiedSubShape(entry.first);
+                } else if (sewing.IsModified(entry.first)) {
+                    mapped = sewing.Modified(entry.first);
+                }
+                if (mapped.IsNull() || mapped.ShapeType() != TopAbs_FACE) {
+                    mapped = entry.first;
+                }
+                builder.Add(orderedShell, mapped.Oriented(entry.second));
+                addedFaces++;
+            }
+            orderedShell.Closed(Standard_True);
+            BRepBuilderAPI_MakeSolid mkSolid;
+            if (addedFaces > 0) {
+                mkSolid.Add(orderedShell);
+            } else {
+                for (TopExp_Explorer ex(sewn, TopAbs_SHELL); ex.More(); ex.Next()) {
+                    mkSolid.Add(TopoDS::Shell(ex.Current()));
+                }
+            }
+            if (!mkSolid.IsDone()) {
+                M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                              @"face deform: could not sew the bent walls into a closed solid");
+                return nil;
+            }
+            solid = mkSolid.Solid();
+            if (M3DVolume(solid) < -1e-9) {
+                solid.Reverse();
+            }
+        } else {
+            builder.MakeSolid(solid);
+            for (TopoDS_Iterator si(input, Standard_False); si.More(); si.Next()) {
+                if (si.Value().ShapeType() != TopAbs_SHELL) continue;
+                const TopoDS_Shape shell = si.Value();
+                TopoDS_Shell ns;
+                builder.MakeShell(ns);
+                for (TopoDS_Iterator fi(shell, Standard_False); fi.More(); fi.Next()) {
+                    const TopoDS_Shape f = fi.Value();
+                    builder.Add(ns, newFace.IsBound(f)
+                                        ? newFace.Find(f).Oriented(f.Orientation()) : f);
+                }
+                ns.Closed(shell.Closed());
+                builder.Add(solid, ns.Oriented(shell.Orientation()));
+            }
         }
 
-        const TopoDS_Shape valid = M3DHealAndValidate(solid);
+        TopoDS_Shape valid = M3DHealAndValidate(solid);
+        int outSolids = 0;
+        TopoDS_Shape single = valid.IsNull() ? TopoDS_Shape() : M3DExtractSingleSolid(valid, outSolids);
+        if (usedRuled && single.IsNull() && !sewnForFallback.IsNull()) {
+            // Fall back to the shell directly produced by BRepBuilderAPI_Sewing.
+            BRepBuilderAPI_MakeSolid mkSewn;
+            for (TopExp_Explorer ex(sewnForFallback, TopAbs_SHELL); ex.More(); ex.Next()) {
+                mkSewn.Add(TopoDS::Shell(ex.Current()));
+            }
+            if (mkSewn.IsDone()) {
+                TopoDS_Solid sewnSolid = mkSewn.Solid();
+                if (M3DVolume(sewnSolid) < -1e-9) sewnSolid.Reverse();
+                valid = M3DHealAndValidate(sewnSolid);
+                outSolids = 0;
+                single = valid.IsNull() ? TopoDS_Shape() : M3DExtractSingleSolid(valid, outSolids);
+            }
+        }
         if (valid.IsNull()) {
             M3DSetStatus(status, OCCTOpCodeInvalidResult,
                           @"face deform: the deformed solid failed validity checking");
             return nil;
         }
-        int outSolids = 0;
-        const TopoDS_Shape single = M3DExtractSingleSolid(valid, outSolids);
         if (single.IsNull()) {
             M3DSetStatus(status, OCCTOpCodeMultiSolid,
                           @"face deform: the result is not a single solid");
@@ -5871,6 +6138,117 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
             M3DSetStatus(status, OCCTOpCodeInvalidResult,
                           @"face deform: the deformed solid turned inside out");
             return nil;
+        }
+        // Check for self-intersection (both ruled and planar crossings).
+        // When self-intersection is detected, attempt strict orientation-based
+        // trimming via BOPAlgo_MakerVolume (never picking regions by size).
+        auto hasSelfIntersection = [](const TopoDS_Shape &candidate) -> bool {
+            try {
+                const TopoDS_Shape copy = BRepBuilderAPI_Copy(candidate).Shape();
+                BOPAlgo_ArgumentAnalyzer bop;
+                bop.SetShape1(copy);
+                bop.ArgumentTypeMode() = Standard_False;
+                bop.SelfInterMode() = Standard_True;
+                bop.SmallEdgeMode() = Standard_False;
+                bop.RebuildFaceMode() = Standard_False;
+                bop.ContinuityMode() = Standard_False;
+                bop.TangentMode() = Standard_False;
+                bop.MergeVertexMode() = Standard_False;
+                bop.MergeEdgeMode() = Standard_False;
+                bop.CurveOnSurfaceMode() = Standard_False;
+                bop.SetRunParallel(Standard_True);
+                M3DDeadlineProgress *deadline =
+                    new M3DDeadlineProgress(kM3DKernelDeadlineSeconds);
+                Handle(Message_ProgressIndicator) progress(deadline);
+                bop.Perform(progress->Start());
+                return !deadline->Fired() && bop.HasFaulty();
+            } catch (const Standard_Failure &) {
+                return false;
+            }
+        };
+
+        if (hasSelfIntersection(single)) {
+            TopoDS_Shape trimmed;
+            try {
+                TopTools_ListOfShape faceArgs;
+                std::vector<TopoDS_Face> sourceFaces;
+                for (TopExp_Explorer ex(single, TopAbs_FACE); ex.More(); ex.Next()) {
+                    const TopoDS_Face f = TopoDS::Face(ex.Current());
+                    faceArgs.Append(f);
+                    sourceFaces.push_back(f);
+                }
+                if (!faceArgs.IsEmpty()) {
+                    BOPAlgo_MakerVolume mv;
+                    mv.SetArguments(faceArgs);
+                    mv.SetIntersect(Standard_True);
+                    mv.SetRunParallel(Standard_True);
+                    mv.SetFuzzyValue(std::max(1e-6, tolerance * 0.5));
+                    M3DDeadlineProgress *deadline =
+                        new M3DDeadlineProgress(kM3DKernelDeadlineSeconds);
+                    Handle(Message_ProgressIndicator) progress(deadline);
+                    mv.Perform(progress->Start());
+                    if (!deadline->Fired() && !mv.HasErrors() && !mv.Shape().IsNull()) {
+                        std::vector<TopoDS_Shape> orientedMatches;
+                        for (TopExp_Explorer sx(mv.Shape(), TopAbs_SOLID); sx.More(); sx.Next()) {
+                            const TopoDS_Shape cand = sx.Current();
+                            if (M3DVolume(cand) <= 1e-6) continue;
+                            // Score outward face orientation against the source faces
+                            // this solid's faces lie on (never select by volume/size).
+                            int aligned = 0;
+                            int inverted = 0;
+                            for (const TopoDS_Face &src : sourceFaces) {
+                                const gp_Vec srcN = midNormal(src);
+                                if (srcN.Magnitude() < 1e-9) continue;
+                                gp_Vec srcUnit = srcN.Normalized();
+                                if (src.Orientation() == TopAbs_REVERSED) srcUnit.Reverse();
+                                for (const TopoDS_Shape &mf : mv.Modified(src)) {
+                                    if (mf.ShapeType() != TopAbs_FACE) continue;
+                                    // Check if `mf` belongs to `cand`.
+                                    bool inCand = false;
+                                    TopoDS_Face candFace;
+                                    for (TopExp_Explorer fx(cand, TopAbs_FACE); fx.More(); fx.Next()) {
+                                        if (fx.Current().IsSame(mf)) {
+                                            inCand = true;
+                                            candFace = TopoDS::Face(fx.Current());
+                                            break;
+                                        }
+                                    }
+                                    if (!inCand) continue;
+                                    const gp_Vec candN = midNormal(candFace);
+                                    if (candN.Magnitude() < 1e-9) continue;
+                                    gp_Vec candUnit = candN.Normalized();
+                                    if (candFace.Orientation() == TopAbs_REVERSED) candUnit.Reverse();
+                                    const double dot = srcUnit.Dot(candUnit);
+                                    if (dot > 0.5) aligned++;
+                                    else if (dot < -0.5) inverted++;
+                                }
+                            }
+                            if (aligned >= 2 && inverted == 0) {
+                                orientedMatches.push_back(cand);
+                            }
+                        }
+                        if (orientedMatches.size() == 1) {
+                            const TopoDS_Shape healed = M3DHealAndValidate(orientedMatches[0]);
+                            int trimSolids = 0;
+                            const TopoDS_Shape trimSingle = healed.IsNull()
+                                ? TopoDS_Shape() : M3DExtractSingleSolid(healed, trimSolids);
+                            if (!trimSingle.IsNull() &&
+                                M3DVolume(trimSingle) > 1e-9 &&
+                                !hasSelfIntersection(trimSingle)) {
+                                trimmed = trimSingle;
+                            }
+                        }
+                    }
+                }
+            } catch (const Standard_Failure &) {
+                trimmed.Nullify();
+            }
+            if (trimmed.IsNull()) {
+                M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                              @"The shape would pass through itself at this angle.");
+                return nil;
+            }
+            single = trimmed;
         }
         M3DSetStatus(status, OCCTOpCodeOK, nil);
         OCCTShape *out = [OCCTShape new];

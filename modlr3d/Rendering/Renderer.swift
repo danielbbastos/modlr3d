@@ -530,18 +530,21 @@ final class Renderer: NSObject, MTKViewDelegate {
         }) else { return }
         encoder.setRenderPipelineState(context.pipelines.axisLine)
         encoder.setVertexBuffer(buffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
+        let baseLineWidthPx = viewHeightPoints > 0 ? Float(viewportSize.height) / viewHeightPoints : 2
         var body = BodyUniforms()
         body.modelMatrix = matrix_identity_float4x4
-        body.baseColor = AxisDrawable.color
-        body.lineHalfWidthPx = viewHeightPoints > 0 ? Float(viewportSize.height) / viewHeightPoints : 2
         func draw(_ depth: MTLDepthStencilState, opacity: Float) {
-            body.baseColor.w = AxisDrawable.color.w * opacity
             encoder.setDepthStencilState(depth)
-            encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
-                                   index: Int(BufferIndexBodyUniforms.rawValue))
-            encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
-                                     index: Int(BufferIndexBodyUniforms.rawValue))
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: scene.axes.count * 6)
+            for (index, axis) in scene.axes.enumerated() {
+                body.baseColor = axis.color
+                body.baseColor.w = axis.color.w * opacity
+                body.lineHalfWidthPx = baseLineWidthPx * max(axis.lineWidthScale, 0.1)
+                encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
+                                       index: Int(BufferIndexBodyUniforms.rawValue))
+                encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
+                                         index: Int(BufferIndexBodyUniforms.rawValue))
+                encoder.drawPrimitives(type: .triangle, vertexStart: index * 6, vertexCount: 6)
+            }
         }
         draw(context.pipelines.depthGreaterReadOnly, opacity: AxisDrawable.hiddenOpacity)
         draw(context.pipelines.depthReadOnly, opacity: 1)

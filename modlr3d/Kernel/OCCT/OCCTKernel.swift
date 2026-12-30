@@ -1560,56 +1560,42 @@ nonisolated enum OCCTKernel {
     /// would have to bend (a twist, a curved wall, a non-prismatic wall), or
     /// the result does not validate.
     static func faceDeformResult(_ handle: BRepHandle, face: PlanarFace,
-                                 deform: FaceDeform) -> Result<BRepHandle, OCCTOpError> {
-        let normal = simd_normalize(SIMD3<Double>(
-            Double(face.normal.x), Double(face.normal.y), Double(face.normal.z)))
-        let center = KernelOps.faceCentroidPoint(face)
-        // Rows of the 3 × 3 linear part, and the translation.
-        var rows = [SIMD3<Double>(1, 0, 0), SIMD3<Double>(0, 1, 0), SIMD3<Double>(0, 0, 1)]
-        var translation = SIMD3<Double>.zero
+                                 deform: FaceDeform,
+                                 pivot: SIMD3<Double>? = nil) -> Result<BRepHandle, OCCTOpError> {
+        let center = pivot ?? KernelOps.faceCentroidPoint(face)
+        var matrix: [Double]
         switch deform {
         case let .move(delta):
             guard simd_length(delta) > 1e-9 else {
                 return .failure(.kernelRefused("nothing to move"))
             }
-            translation = delta
+            matrix = [
+                1, 0, 0, delta.x,
+                0, 1, 0, delta.y,
+                0, 0, 1, delta.z,
+            ]
         case let .scale(factor):
             guard factor > 1e-6, abs(factor - 1) > 1e-9 else {
                 return .failure(.kernelRefused("nothing to scale"))
             }
-            rows = rows.map { $0 * factor }
-            translation = center * (1 - factor)
+            let translation = center * (1 - factor)
+            matrix = [
+                factor, 0, 0, translation.x,
+                0, factor, 0, translation.y,
+                0, 0, factor, translation.z,
+            ]
         case let .rotate(angle, axis):
             guard abs(angle) > 1e-9, simd_length(axis) > 1e-9 else {
                 return .failure(.kernelRefused("nothing to rotate"))
             }
-            let a = simd_normalize(axis)
-            guard abs(simd_dot(a, normal)) <= 0.98 else {
-                return .failure(.kernelRefused("a twist bends the walls — mesh path"))
-            }
-            let r = simd_double3x3(simd_quatd(angle: angle, axis: a))
-            // simd matrices are column-major: row i is (c0[i], c1[i], c2[i]).
-            rows = (0..<3).map { SIMD3(r.columns.0[$0], r.columns.1[$0], r.columns.2[$0]) }
-            let rc = SIMD3(simd_dot(rows[0], center), simd_dot(rows[1], center),
-                           simd_dot(rows[2], center))
-            translation = center - rc
+            matrix = rotationTransformMatrix(
+                angleRadians: angle,
+                axisPoint: center,
+                axisDirection: simd_normalize(axis)
+            )
         }
-        let matrix: [Double] = [
-            rows[0].x, rows[0].y, rows[0].z, translation.x,
-            rows[1].x, rows[1].y, rows[1].z, translation.y,
-            rows[2].x, rows[2].y, rows[2].z, translation.z,
-        ]
 
-        let positions = OCCTBridge.vertexPositions(of: handle.shape)
-        let onFace = KernelOps.faceContains(face)
-        var moving = [Int]()
-        positions.withUnsafeBytes { raw in
-            let xyz = raw.bindMemory(to: Double.self)
-            for i in 0..<(xyz.count / 3)
-            where onFace(SIMD3(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])) {
-                moving.append(i)
-            }
-        }
+        let moving = vertexIndices(onFace: face, in: handle)
         guard !moving.isEmpty else {
             return .failure(.noTargetMatched("no kernel vertex lies on the face"))
         }
@@ -1627,6 +1613,129 @@ nonisolated enum OCCTKernel {
             return .failure(error)
         }
         return .success(BRepHandle(shape))
+    }
+
+    /// Rotates the named B-rep vertices about the body-local axis
+    /// `(axisPoint, axisDirection)` by `angleRadians` (right-handed),
+    /// rebuilding planar and ruled faces around them.
+    static func rotateVerticesResult(
+        _ handle: BRepHandle,
+        vertexIndices: [Int],
+        angleRadians: Double,
+        axisPoint: SIMD3<Double>,
+        axisDirection: SIMD3<Double>
+    ) -> Result<BRepHandle, OCCTOpError> {
+        guard angleRadians.isFinite,
+              abs(angleRadians) > 1e-9,
+              simd_length(axisDirection) > 1e-9,
+              !vertexIndices.isEmpty else {
+            return .failure(.kernelRefused(L("nothing to rotate")))
+        }
+        let uniqueIndices = Array(Set(vertexIndices)).sorted()
+        let matrix = rotationTransformMatrix(
+            angleRadians: angleRadians,
+            axisPoint: axisPoint,
+            axisDirection: simd_normalize(axisDirection)
+        )
+        let tolerance = matchTolerance(for: handle)
+        let status = OCCTOpStatus()
+        guard let shape = OCCTBridge.shape(
+            byTransformingVertices: handle.shape,
+            vertexIndices: packIndices(uniqueIndices),
+            matrix: matrix.withUnsafeBytes { Data($0) },
+            tolerance: tolerance,
+            status: status
+        ) else {
+            let error = OCCTOpError(status)
+            KernelCapture.recordFailure(
+                op: "rotateVertices", inputs: [("shape", handle)],
+                params: ["matrix": matrix, "tolerance": tolerance, "vertices": uniqueIndices],
+                error: error)
+            return .failure(error)
+        }
+        let outHandle = BRepHandle(shape)
+        // Catch planar-face crossings that bypass the ruled-face BOP check inside the bridge.
+        let health = healthReport(for: outHandle, runBOPCheck: true)
+        if health.bopCheckRan,
+           health.bopFindings.contains(where: { $0.status == "selfIntersect" }) {
+            return .failure(.invalidResult(L("The shape would pass through itself at this angle.")))
+        }
+        return .success(outHandle)
+    }
+
+    /// Deduplicated, sorted 0-based vertex indices in `handle` matching `face`.
+    static func vertexIndices(onFace face: PlanarFace, in handle: BRepHandle) -> [Int] {
+        let onFace = KernelOps.faceContains(face)
+        let positions = OCCTBridge.vertexPositions(of: handle.shape)
+        var moving = [Int]()
+        positions.withUnsafeBytes { raw in
+            let xyz = raw.bindMemory(to: Double.self)
+            for i in 0..<(xyz.count / 3)
+            where onFace(SIMD3(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])) {
+                moving.append(i)
+            }
+        }
+        return moving
+    }
+
+    /// Deduplicated, sorted 0-based vertex indices in `handle` matching any point
+    /// in `endpoints` within `max(matchTolerance(for: handle), 1e-3)`.
+    static func vertexIndices(ofEdge endpoints: [SIMD3<Double>], in handle: BRepHandle) -> [Int] {
+        guard !endpoints.isEmpty else { return [] }
+        let tolerance = max(matchTolerance(for: handle), 1e-3)
+        let tolSq = tolerance * tolerance
+        let positions = OCCTBridge.vertexPositions(of: handle.shape)
+        var matched = Set<Int>()
+        positions.withUnsafeBytes { raw in
+            let xyz = raw.bindMemory(to: Double.self)
+            let count = xyz.count / 3
+            for i in 0..<count {
+                let p = SIMD3<Double>(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2])
+                if endpoints.contains(where: { simd_length_squared(p - $0) <= tolSq }) {
+                    matched.insert(i)
+                }
+            }
+        }
+        return matched.sorted()
+    }
+
+    /// True when every point's perpendicular distance to the line
+    /// `(axisPoint, axisDirection)` is `< tolerance`.
+    static func isEdgeOnAxis(
+        points: [SIMD3<Double>],
+        axisPoint: SIMD3<Double>,
+        axisDirection: SIMD3<Double>,
+        tolerance: Double = 1e-4
+    ) -> Bool {
+        guard !points.isEmpty, tolerance > 0 else { return false }
+        let len = simd_length(axisDirection)
+        guard len > 1e-12 else { return false }
+        let u = axisDirection / len
+        return points.allSatisfy { p in
+            let rel = p - axisPoint
+            let perp = rel - u * simd_dot(rel, u)
+            return simd_length(perp) < tolerance
+        }
+    }
+
+    private static func rotationTransformMatrix(
+        angleRadians: Double,
+        axisPoint: SIMD3<Double>,
+        axisDirection unitAxis: SIMD3<Double>
+    ) -> [Double] {
+        let r = simd_double3x3(simd_quatd(angle: angleRadians, axis: unitAxis))
+        let rows = (0..<3).map { SIMD3(r.columns.0[$0], r.columns.1[$0], r.columns.2[$0]) }
+        let rc = SIMD3(
+            simd_dot(rows[0], axisPoint),
+            simd_dot(rows[1], axisPoint),
+            simd_dot(rows[2], axisPoint)
+        )
+        let translation = axisPoint - rc
+        return [
+            rows[0].x, rows[0].y, rows[0].z, translation.x,
+            rows[1].x, rows[1].y, rows[1].z, translation.y,
+            rows[2].x, rows[2].y, rows[2].z, translation.z,
+        ]
     }
 
     /// Imprint Edge (spec §4.17): split the faces of `handle` along
