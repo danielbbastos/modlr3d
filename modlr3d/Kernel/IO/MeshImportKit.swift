@@ -315,7 +315,7 @@ nonisolated enum MeshImportKit {
             let n = simd_cross(positions[b] - positions[a], positions[c] - positions[a])
             normals[a] += n; normals[b] += n; normals[c] += n
         }
-        return normals.map { simd_length($0) > 1e-12 ? simd_normalize($0) : SIMD3(0, 1, 0) }
+        return normals.map { simd_length($0) > 1e-12 ? simd_normalize($0) : SIMD3(0, 0, 1) }
     }
 
     /// PNG bytes for a CGImage (how ModelIO's decoded textures are stored).
@@ -656,7 +656,7 @@ nonisolated enum GLTFImporter {
                     normals = (0..<pcount).map { i in
                         let v = nm * SIMD3(Double(n[i * 3]), Double(n[i * 3 + 1]), Double(n[i * 3 + 2]))
                         let len = simd_length(v)
-                        return len > 1e-12 ? SIMD3<Float>(v / len) : SIMD3(0, 1, 0)
+                        return len > 1e-12 ? SIMD3<Float>(v / len) : SIMD3(0, 0, 1)
                     }
                 } else {
                     normals = MeshImportKit.computedNormals(positions: positions, indices: idx)
@@ -693,10 +693,17 @@ nonisolated enum GLTFImporter {
             for node in nodes { for c in (node["children"] as? [Int]) ?? [] { children.insert(c) } }
             roots = nodes.indices.filter { !children.contains($0) }
         }
-        for root in roots { try visit(root, parent: matrix_identity_double4x4, depth: 0) }
+        // glTF 2.0 is right-handed Y-up; rotate +90° about +X into Modlr's Z-up frame.
+        let yUpToZUp = simd_double4x4(columns: (
+            SIMD4(1, 0, 0, 0),
+            SIMD4(0, 0, 1, 0),
+            SIMD4(0, -1, 0, 0),
+            SIMD4(0, 0, 0, 1)
+        ))
+        for root in roots { try visit(root, parent: yUpToZUp, depth: 0) }
         if parts.isEmpty, !meshes.isEmpty {
             // Meshes but no nodes referencing them (rare, but legal).
-            for i in meshes.indices { try emit(meshIndex: i, world: matrix_identity_double4x4, nodeName: nil) }
+            for i in meshes.indices { try emit(meshIndex: i, world: yUpToZUp, nodeName: nil) }
         }
         guard !parts.isEmpty else { throw MeshImportError.empty }
         return parts

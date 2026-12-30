@@ -135,6 +135,37 @@ final class IO2Tests: XCTestCase {
         XCTAssertEqual(maxX, 11, accuracy: 1e-4)
     }
 
+    func testGLBConvertsZUpToGltfYUp() throws {
+        var transform = Transform3D.identity
+        transform.translation = SIMD3(1, 2, 0)
+        let body = Body(
+            name: "TallBox",
+            transform: transform,
+            primitive: .box(width: 2, depth: 4, height: 10),
+            euclidMesh: .primitive(.box(width: 2, depth: 4, height: 10)),
+            revision: 1
+        )
+        let glb = GLBExporter.glb(bodies: [body])
+        let jsonLength = Int(u32(glb, 12))
+        let json = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: glb.subdata(in: 20..<(20 + jsonLength)))
+                as? [String: Any]
+        )
+        let accessors = try XCTUnwrap(json["accessors"] as? [[String: Any]])
+        let position = try XCTUnwrap(
+            accessors.first { ($0["type"] as? String) == "VEC3" && $0["min"] != nil }
+        )
+        let minP = try XCTUnwrap(position["min"] as? [Double])
+        let maxP = try XCTUnwrap(position["max"] as? [Double])
+        // Modlr Z-up box [0..2] x [0..4] x [0..10] -> glTF Y-up (x, z, -y): [0..2] x [0..10] x [-4..0]
+        XCTAssertEqual(minP[0], 0, accuracy: 1e-4)
+        XCTAssertEqual(maxP[0], 2, accuracy: 1e-4)
+        XCTAssertEqual(minP[1], 0, accuracy: 1e-4)
+        XCTAssertEqual(maxP[1], 10, accuracy: 1e-4)
+        XCTAssertEqual(minP[2], -4, accuracy: 1e-4)
+        XCTAssertEqual(maxP[2], 0, accuracy: 1e-4)
+    }
+
     // MARK: - DXF round-trips
 
     private func roundTrip(_ entities: [SketchEntity]) -> [SketchEntity] {
