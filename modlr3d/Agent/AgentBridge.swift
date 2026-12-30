@@ -557,6 +557,18 @@ final class AgentBridge {
                             axis: PointWrapper(axis))
             }
 
+        case let .rotateAroundAxis(bodyIDs, faces, edges, axisPoint, axisDirection, angleDegrees, copy):
+            return await execRotateAroundAxis(
+                bodyIDs: bodyIDs,
+                faces: faces,
+                edges: edges,
+                axisPoint: axisPoint,
+                axisDirection: axisDirection,
+                angleDegrees: angleDegrees,
+                copy: copy,
+                on: viewModel
+            )
+
         case let .deleteFace(bodyID, faces):
             return await execDeleteFace(body: bodyID, faces: faces, on: viewModel)
 
@@ -707,7 +719,8 @@ final class AgentBridge {
     /// Append a node and evaluate it. Reports the eval errors rather than a bare
     /// success: a feature that lands in History but produces no body is exactly
     /// the "silent no-op" failure this bridge exists to make visible.
-    private func record(_ node: FeatureNode, on viewModel: EditorViewModel) async -> AgentResponse {
+    private func record(_ node: FeatureNode, extra: [DocumentCommand] = [],
+                        on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         // Revisions, not just ids. A boolean REPLACES its target in place, so it
         // adds no new body — reporting "produced nothing" on a subtract that had
@@ -723,7 +736,7 @@ final class AgentBridge {
         // before it (a reported bug, 2026-09-16). And one
         // undo of a feature that built reverted only its rebuild, leaving the
         // node in History over the old bodies.
-        await session.recordAndRebuild([node], title: node.name).landed()
+        await session.recordAndRebuild([node], extra: extra, title: node.name).landed()
 
         var produced: [BodyID] = []
         var changed: [BodyID] = []
@@ -1421,6 +1434,283 @@ final class AgentBridge {
                                targetNormal: PointWrapper(targetNormal),
                                flip: flip),
             outputBodyIDs: [bodyID]), on: viewModel)
+    }
+
+    /// feature.rotateAroundAxis: rotate whole bodies (or copies), planar faces,
+    /// or edges about a world axis. Parametric bodies record a
+    /// `.rotateAroundAxis(design:)` history step; imported bodies apply direct
+    /// commands in the same undo step.
+    private func execRotateAroundAxis(
+        bodyIDs: [BodyID],
+        faces: [RotateAroundAxisTarget],
+        edges: [RotateAroundAxisTarget],
+        axisPoint: SIMD3<Double>,
+        axisDirection: SIMD3<Double>,
+        angleDegrees: Double,
+        copy: Bool,
+        on viewModel: EditorViewModel
+    ) async -> AgentResponse {
+        let session = viewModel.session
+        var allBodyIDs: [BodyID] = []
+        for id in bodyIDs + faces.map(\.bodyID) + edges.map(\.bodyID) {
+            if !allBodyIDs.contains(id) { allBodyIDs.append(id) }
+        }
+        if let bad = missingBody(allBodyIDs, session) { return bad }
+
+        let bodySet = Set(bodyIDs)
+        let activeFaces = faces.filter { !bodySet.contains($0.bodyID) }
+        let activeEdges = edges.filter { !bodySet.contains($0.bodyID) }
+
+        var paramBodyRefs: [BodyRef] = []
+        var directBodyIDs: [BodyID] = []
+        for id in bodyIDs {
+            if session.producer(of: id) != nil {
+                paramBodyRefs.append(bodyRef(id, session))
+            } else {
+                directBodyIDs.append(id)
+            }
+        }
+
+        var paramFaceRefs: [FaceRef] = []
+        var directFacesByBody: [BodyID: [MixedPick.FaceItem]] = [:]
+        for target in activeFaces {
+            let context: (body: Body, brep: BRepHandle)
+            switch identityContext(target.bodyID, session) {
+            case let .ok(body, brep): context = (body, brep)
+            case let .reply(reply): return reply
+            }
+            let bRef = bodyRef(target.bodyID, session)
+            let minted: [FaceRef]
+            switch mintFaceRefs([target.index], context: context, bodyRef: bRef, session) {
+            case let .ok(refs): minted = refs
+            case let .reply(reply): return reply
+            }
+            guard minted[0].signature.kind == .planar else {
+                return .failure(409, "Conflict", error: "non_planar_face",
+                                message: "Kernel face \(target.index) on '\(context.body.name)' is not planar.")
+            }
+            if session.producer(of: target.bodyID) != nil {
+                paramFaceRefs.append(minted[0])
+            } else {
+                let channel = OCCTKernel.renderMeshFaceChannel(from: context.brep)
+                var triangles: [Int] = []
+                if channel.count == context.body.render.triangleCount {
+                    triangles = channel.enumerated().compactMap { $0.element == UInt32(target.index) ? $0.offset : nil }
+                }
+                if triangles.isEmpty {
+                    let planar = FaceTopology.enumerateFaces(in: context.body.render).planar
+                    let targetNormal = simd_normalize(minted[0].signature.normal)
+                    triangles = planar
+                        .filter { simd_dot(simd_normalize(SIMD3<Double>($0.normal)), targetNormal) > 0.9 }
+                        .min {
+                            simd_length_squared(KernelOps.faceCentroidPoint($0) - minted[0].signature.centroid)
+                                < simd_length_squared(KernelOps.faceCentroidPoint($1) - minted[0].signature.centroid)
+                        }?.triangles ?? []
+                }
+                guard !triangles.isEmpty else {
+                    return .failure(409, "Conflict", error: "unaddressable_face",
+                                    message: "Could not locate kernel face \(target.index) triangles on '\(context.body.name)'.")
+                }
+                directFacesByBody[target.bodyID, default: []].append(MixedPick.FaceItem(
+                    bodyID: context.body.id,
+                    meshRevision: context.body.meshRevision,
+                    triangles: triangles
+                ))
+            }
+        }
+
+        var paramEdgeRefs: [EdgeRef] = []
+        var directEdgesByBody: [BodyID: [MixedPick.EdgeItem]] = [:]
+        for target in activeEdges {
+            let context: (body: Body, brep: BRepHandle)
+            switch identityContext(target.bodyID, session) {
+            case let .ok(body, brep): context = (body, brep)
+            case let .reply(reply): return reply
+            }
+            let adjacency = OCCTKernel.edgeFaceAdjacency(context.brep)
+            let known = Set(adjacency.map(\.edge))
+            guard known.contains(target.index) else {
+                return .failure(404, "Not Found", error: "unknown_edge",
+                                message: "No kernel edge \(target.index) on '\(context.body.name)'. GET /v1/edges?body=… for the list.")
+            }
+            let available = EdgeTopology.selectableEdges(from: context.body.render)
+            let tolerance = OCCTKernel.matchTolerance(for: context.brep)
+            var matched = available.filter { $0.kernelEdge == target.index }
+            if matched.isEmpty {
+                for edge in available {
+                    let mid = edge.midpoint
+                    if OCCTKernel.nearestEdgeIndex(
+                        context.brep,
+                        to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
+                        tolerance: tolerance
+                    ) == target.index {
+                        matched.append(edge)
+                    }
+                }
+            }
+            guard let leadEdge = matched.first else {
+                return .failure(409, "Conflict", error: "unaddressable_edge",
+                                message: "Kernel edge \(target.index) has no mesh-side signature — pick a different edge from /v1/edges.")
+            }
+            if session.producer(of: target.bodyID) != nil {
+                let names = freshNames(for: context.body, session)
+                let edgeNames = ElementNaming.edgeNames(adjacency: adjacency, names: names)
+                let bRef = bodyRef(target.bodyID, session)
+                paramEdgeRefs.append(EdgeRef(
+                    body: bRef,
+                    signature: EdgeTopology.signature(of: leadEdge),
+                    faceNames: edgeNames[target.index]
+                ))
+            } else {
+                directEdgesByBody[target.bodyID, default: []].append(MixedPick.EdgeItem(
+                    bodyID: context.body.id,
+                    meshRevision: context.body.meshRevision,
+                    edges: matched
+                ))
+            }
+        }
+
+        let title = "Rotate Around Axis"
+        let hasParametric = !paramBodyRefs.isEmpty || !paramFaceRefs.isEmpty || !paramEdgeRefs.isEmpty
+        let paramCopy = copy && paramFaceRefs.isEmpty && paramEdgeRefs.isEmpty
+        let outputIDs: [BodyID] = hasParametric
+            ? (paramCopy ? paramBodyRefs.map { _ in BodyID() } : [BodyID()])
+            : []
+
+        var docForNames = session.document
+        if hasParametric && paramCopy, var placeholder = docForNames.bodies.first {
+            var taken = Set(docForNames.bodies.map(\.name))
+            if taken.insert(title).inserted {
+                placeholder.name = title
+                docForNames.bodies.append(placeholder)
+            }
+            for outID in outputIDs {
+                let paramName = docForNames.newBodyName(for: outID, taken: taken)
+                taken.insert(paramName)
+                placeholder.name = paramName
+                docForNames.bodies.append(placeholder)
+            }
+        }
+
+        var directCommands: [DocumentCommand] = []
+        var producedDirect: [BodyID] = []
+        var changedDirect: [BodyID] = []
+        var directWarning: String?
+
+        if copy {
+            for id in directBodyIDs {
+                guard let source = session.document.body(with: id) else { continue }
+                let payload = RotateAroundAxisBuild.BodyCopyPayload.make(
+                    from: source,
+                    copyName: docForNames.uniqueBodyName(base: source.name),
+                    revision: docForNames.nextRevision(),
+                    point: axisPoint,
+                    direction: axisDirection,
+                    angleDegrees: angleDegrees
+                )
+                docForNames.bodies.append(payload.body)
+                directCommands.append(AddBodyCommand(body: payload.body, title: title))
+                producedDirect.append(payload.body.id)
+            }
+        } else if !directBodyIDs.isEmpty {
+            var beforeTransforms: [BodyID: Transform3D] = [:]
+            var afterTransforms: [BodyID: Transform3D] = [:]
+            for id in directBodyIDs {
+                guard let body = session.document.body(with: id) else { continue }
+                beforeTransforms[id] = body.transform
+                afterTransforms[id] = RotateAroundAxisBuild.rotateTransform(
+                    body.transform,
+                    point: axisPoint,
+                    direction: axisDirection,
+                    angleDegrees: angleDegrees
+                )
+                changedDirect.append(id)
+            }
+            if !afterTransforms.isEmpty {
+                directCommands.append(TransformBodiesCommand(
+                    title: title,
+                    before: beforeTransforms,
+                    after: afterTransforms
+                ))
+            }
+        }
+
+        var directDeformIDs: [BodyID] = []
+        for id in Array(directFacesByBody.keys) + Array(directEdgesByBody.keys) {
+            if !directDeformIDs.contains(id) { directDeformIDs.append(id) }
+        }
+        for bodyID in directDeformIDs {
+            guard let beforeBody = session.document.body(with: bodyID) else { continue }
+            let result = RotateAroundAxisBuild.applyToBody(
+                body: beforeBody,
+                faces: directFacesByBody[bodyID] ?? [],
+                edges: directEdgesByBody[bodyID] ?? [],
+                axisPoint: axisPoint,
+                axisDirection: axisDirection,
+                angleDegrees: angleDegrees
+            )
+            switch result {
+            case .exact(let handle, let warning):
+                if let warning, directWarning == nil { directWarning = warning }
+                var afterBody = beforeBody
+                afterBody.primitive = nil
+                guard afterBody.adoptBRep(handle) else {
+                    return .failure(422, "Unprocessable Entity", error: "rotate_failed",
+                                    message: "Could not build the rotated geometry.")
+                }
+                directCommands.append(ReplaceBodyCommand(title: title, before: beforeBody, after: afterBody))
+                changedDirect.append(bodyID)
+            case .mesh(let mesh, let warning):
+                if let warning, directWarning == nil { directWarning = warning }
+                let afterBody = Body(
+                    id: beforeBody.id,
+                    name: beforeBody.name,
+                    transform: beforeBody.transform,
+                    primitive: nil,
+                    euclidMesh: mesh,
+                    revision: beforeBody.meshRevision
+                ).keepingAppearance(of: beforeBody)
+                directCommands.append(ReplaceBodyCommand(title: title, before: beforeBody, after: afterBody))
+                changedDirect.append(bodyID)
+            case .failure(let message):
+                return .failure(422, "Unprocessable Entity", error: "rotate_failed", message: message)
+            }
+        }
+
+        if hasParametric {
+            let design = RotateAroundAxisDesign(
+                bodies: paramBodyRefs,
+                faces: paramFaceRefs,
+                edges: paramEdgeRefs,
+                axisPoint: axisPoint,
+                axisDirection: axisDirection,
+                angle: Expr(value: angleDegrees),
+                copy: paramCopy
+            )
+            let node = FeatureNode(
+                name: title,
+                kind: .rotateAroundAxis(design: design),
+                outputBodyIDs: outputIDs
+            )
+            return await record(node, extra: directCommands, on: viewModel)
+        }
+
+        if !directCommands.isEmpty {
+            session.perform(directCommands.count == 1
+                ? directCommands[0]
+                : CompositeCommand(title: title, commands: directCommands))
+        }
+        var payload: [String: Any] = [
+            "feature": title,
+            "producedBodyIDs": producedDirect.map(\.raw.uuidString),
+            "changedBodyIDs": changedDirect.map(\.raw.uuidString),
+            "removedBodyIDs": [String](),
+            "undoSteps": directCommands.isEmpty ? 0 : 1,
+        ]
+        if let directWarning {
+            payload["warning"] = directWarning
+        }
+        return await execOK(viewModel, payload)
     }
 
     /// Mint real FaceRefs (signature + name) for kernel face indices — the

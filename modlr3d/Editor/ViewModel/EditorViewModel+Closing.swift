@@ -32,7 +32,7 @@ extension EditorViewModel {
     /// closes first: its angle was never applied, so it is neither saved nor
     /// what a landing result is computed against.
     func close(then recordVersion: @escaping @MainActor () -> Void) {
-        if rotateAxisState != nil {
+        if rotateAxisState != nil || rotateAroundAxisState != nil {
             cancelRotateAxis()
             session.save()
         }

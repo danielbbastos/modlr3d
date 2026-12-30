@@ -96,6 +96,7 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `feature.transform` | `bodyID`; `translation` `[x,y,z]` and/or `rotationDegrees` with `rotationAxis` (default +Z, the vertical) and `rotationCenter`, and/or `scale`. Moves in place, same id |
 | `feature.pushPull` | `bodyID`, `face`, `distance` (negative pushes in) |
 | `feature.moveFace` / `scaleFace` / `rotateFace` | `bodyID`, `face`; `delta` `[du,dv,dn]` in the face's basis / `factor` / `angleDegrees` (+ `axis`) |
+| `feature.rotateAroundAxis` | `axisPoint`, `axisDirection`, `angleDegrees`, plus `bodyIDs[]`, `faces[]` (`{bodyID, face}`), and/or `edges[]` (`{bodyID, edge}`); optional `copy` (body-only). Stores the axis as a frozen world line |
 | `feature.draftFace` | `bodyID`, `face`, `angleDegrees` (±89); the neutral plane defaults to the ground |
 | `feature.deleteFace` | `bodyID`, `faces[]` — the kernel heals over them (removes a fillet or a boss) |
 | `feature.replaceFace` | `bodyID`, `face`, `targetOrigin`, `targetNormal` (world plane) |

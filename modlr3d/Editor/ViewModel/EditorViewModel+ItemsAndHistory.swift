@@ -1183,6 +1183,9 @@ extension EditorViewModel {
         case let .rotateFace(_, angle, _):
             return [FeatureScalar(key: .rotateAngle, label: L("Angle"), unit: "°",
                                   value: angle.value * 180 / Double.pi)]
+        case let .rotateAroundAxis(design):
+            return [FeatureScalar(key: .primary, label: L("Angle"), unit: "°",
+                                  value: design.angle.value)]
         default:
             return []
         }
@@ -1702,6 +1705,10 @@ extension EditorViewModel {
                 taperAngle: taperAngle, symmetric: symmetric, boolean: boolean)
         case let .scaleFace(face, _):
             return .scaleFace(face: face, factor: expr)
+        case let .rotateAroundAxis(design):
+            var next = design
+            next.angle = expr
+            return .rotateAroundAxis(design: next)
         // `.rotateFace` is deliberately absent: its Expr is radians while every
         // caller here speaks the user's units — `editFeatureScalar(.rotateAngle)`
         // converts from degrees.
@@ -1829,6 +1836,8 @@ extension EditorViewModel {
         case .transform: return L("Move")
         case let .translate(design):
             return design.copy ? L("Translate Copy") : L("Translate")
+        case .rotateAroundAxis:
+            return L("Rotate Around Axis")
         case .scale: return L("Scale")
         case .mirror: return L("Mirror")
         case let .pattern(_, spec, _, _): return L("Pattern ×\(spec.instanceCount)")

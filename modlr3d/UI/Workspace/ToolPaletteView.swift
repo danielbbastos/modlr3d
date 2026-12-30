@@ -481,10 +481,9 @@ struct ToolPaletteView: View {
                        enabled: !viewModel.selection.isEmpty || viewModel.selectedPlane != nil,
                        begin: { viewModel.beginScaleTool() }, cancel: { viewModel.cancelScaleTool() })
         case .rotate:
-            toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
+            toggleItem(L("Rotate Around Axis"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
                        active: viewModel.isRotateToolActive,
-                       enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches
-                           || viewModel.selectedPlane != nil,
+                       enabled: true,
                        begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
         case .mirror:
             toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
@@ -633,8 +632,8 @@ struct ToolPaletteView: View {
                            active: viewModel.faceMoveActive, enabled: true,
                            begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() })
             case .rotate:
-                toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
-                           active: viewModel.faceRotateActive, enabled: true,
+                toggleItem(L("Rotate Around Axis"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
+                           active: viewModel.isRotateToolActive, enabled: true,
                            begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
             case .mirror:
                 toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton", glyph: .mirror,
@@ -988,9 +987,9 @@ struct ToolPaletteView: View {
     }
 
     private var rotateItem: ToolItem {
-        toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
+        toggleItem(L("Rotate Around Axis"), ToolGlyphs.rotate, "RotateAxisButton", glyph: .rotate,
                    active: viewModel.isRotateToolActive,
-                   enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
+                   enabled: true,
                    begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() })
     }
 

@@ -75,6 +75,11 @@ extension DocumentSession {
         case let .rotateFace(face, angle, axis):
             guard let a = updated(angle) else { return nil }
             return .rotateFace(face: face, angle: a, axis: axis)
+        case let .rotateAroundAxis(design):
+            guard let a = updated(design.angle) else { return nil }
+            var next = design
+            next.angle = a
+            return .rotateAroundAxis(design: next)
         case let .fillet(body, edges, radius):
             guard let r = updated(radius) else { return nil }
             return .fillet(body: body, edges: edges, radius: r)
@@ -113,6 +118,7 @@ extension DocumentSession {
         case let .pushPull(_, distance, _): exprs = [distance]
         case let .scaleFace(_, factor): exprs = [factor]
         case let .rotateFace(_, angle, _): exprs = [angle]
+        case let .rotateAroundAxis(design): exprs = [design.angle]
         case let .fillet(_, _, size), let .chamfer(_, _, size), let .shell(_, _, size, _),
              let .draftExtrude(_, _, size, _, _, _), let .offsetFace(_, _, size), let .blendRadius(_, _, size):
             exprs = [size]

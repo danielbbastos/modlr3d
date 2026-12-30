@@ -107,6 +107,8 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
+#include <BRepFill.hxx>
+#include <BRepFill_Filling.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <TopTools_DataMapOfShapeShape.hxx>
@@ -191,6 +193,7 @@
 #include <BRepCheck_Status.hxx>
 #include <NCollection_List.hxx>
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
+#include <BOPAlgo_MakerVolume.hxx>
 #include <BOPAlgo_CheckResult.hxx>
 #include <BOPAlgo_ListOfCheckResult.hxx>
 #include <BRepBuilderAPI_Copy.hxx>

@@ -34,18 +34,25 @@ final class SketchTransformUITests: XCTestCase {
         // Seeded box is selected: arm Rotate Around Axis.
         tapPaletteTool(app, group: "Transform", id: "RotateAxisButton")
         XCTAssertTrue(
-            app.staticTexts["Tap a sketch line, or pick a world axis"].waitForExistence(timeout: 3),
-            "Rotate Axis should prompt for an axis"
+            app.staticTexts["Tap an edge or axis to rotate around"].waitForExistence(timeout: 3),
+            "Rotate Around Axis should prompt for an axis"
         )
 
-        // World X axis → the angle field (in the options popover).
-        app.buttons["RotateAxisX"].tap()
-        // The angle lives in the tool options popover.
+        // Open tool options to pick World X axis and type the angle.
         XCTAssertTrue(app.buttons["ToolOptionsButton"].firstMatch.waitForExistence(timeout: 3))
         app.buttons["ToolOptionsButton"].firstMatch.tap()
+        let axisMenu = app.buttons["RotateAxisMenu"]
+        XCTAssertTrue(axisMenu.waitForExistence(timeout: 3))
+        axisMenu.tap()
+        let xAxis = app.buttons["RotateAxisX"]
+        if xAxis.waitForExistence(timeout: 1) {
+            xAxis.tap()
+        } else {
+            app.buttons["X axis"].tap()
+        }
         let angleField = app.textFields["RotateAxisAngle"]
         XCTAssertTrue(angleField.waitForExistence(timeout: 3),
-                      "Choosing an axis should open the angle field")
+                      "Choosing an axis should show the angle field")
 
         // Type an exact 45° and commit. The angle field opens the number pad,
         // not the keyboard; `replaceText` drives whichever is in front.

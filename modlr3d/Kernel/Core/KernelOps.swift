@@ -1317,7 +1317,8 @@ nonisolated extension KernelOps {
         mesh: Euclid.Mesh,
         face: FaceTopology.PlanarFace,
         angle: Double,
-        axis: SIMD3<Double>
+        axis: SIMD3<Double>,
+        pivot: SIMD3<Double>? = nil
     ) -> Euclid.Mesh {
         let axisLen = simd_length(axis)
         guard abs(angle) > 1e-9, axisLen > 1e-9 else { return mesh }
@@ -1327,12 +1328,17 @@ nonisolated extension KernelOps {
         )
         let normal = simd_normalize(plane.normal)
 
-        // Rotate about the face centroid (average of its outline), in world.
-        var c2 = SIMD2<Double>.zero
-        for p in face.outline { c2 += p }
-        c2 /= Double(max(face.outline.count, 1))
-        let cw = plane.toWorld(c2)
-        let center = Vector(cw.x, cw.y, cw.z)
+        // Rotate about the given pivot (defaulting to the face centroid), in world.
+        let center: Vector
+        if let pivot {
+            center = Vector(pivot.x, pivot.y, pivot.z)
+        } else {
+            var c2 = SIMD2<Double>.zero
+            for p in face.outline { c2 += p }
+            c2 /= Double(max(face.outline.count, 1))
+            let cw = plane.toWorld(c2)
+            center = Vector(cw.x, cw.y, cw.z)
+        }
 
         let av = Vector(a.x, a.y, a.z)
         // Rodrigues rotation of `v` about unit `av` by an arbitrary angle — the

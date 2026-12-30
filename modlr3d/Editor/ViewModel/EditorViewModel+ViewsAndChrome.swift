@@ -215,7 +215,7 @@ extension EditorViewModel {
     /// A Done waits for Rotate around Axis to close, and an undo or redo
     /// waits for the Done: close the tool now, not in the undo's turn.
     private func cancelRotateAxisHoldingADone() {
-        if rotateAxisState != nil, session.isRebuildPending { cancelRotateAxis() }
+        if (rotateAxisState != nil || rotateAroundAxisState != nil), session.isRebuildPending { cancelRotateAxis() }
     }
 
     func redo() {
@@ -362,7 +362,7 @@ extension EditorViewModel {
     /// image, even if a lift is missed.
     var isDraggingDocument: Bool {
         guard !isClosing else { return false }
-        return moveBefore != nil || modelSketchMove != nil || rotateAxisState != nil
+        return moveBefore != nil || modelSketchMove != nil || rotateAxisState != nil || rotateAroundAxisState != nil
             || faceMoveSession != nil || faceScaleSession != nil || faceRotateSession != nil
             || sketchEntityDrag?.pushed == true || sketchGizmoDrag?.pushed == true
             || (mode.isSketching && (rectangleEdgeDrag?.pushed == true || sketchRadialDrag?.pushed == true))
@@ -515,6 +515,7 @@ extension EditorViewModel {
             // state WITHOUT writing the baseline back — post-change it is
             // stale, and re-applying it would corrupt the document (C3).
             rotateAxisState = nil
+            clearRotateAroundAxisState()
             mode = .idle
         case .translating:
             pruneTranslateTool(live: liveIDs)

@@ -60,6 +60,7 @@ struct ToolPillContent {
     var descriptionID = "ToolPillDescription"
     var showsOptions: Bool
     var showsCancel = true
+    var showsApply = true
     /// With no Cancel button, Escape still runs `cancel` (primitive editing).
     var escapeEnds = false
     var applyTitle = L("Apply")
@@ -270,18 +271,28 @@ struct ToolPillContent {
             content.cancelID = "ScaleCancel"
             content.applyID = "ScaleApply"
         case .rotate:
-            let hasAxis = vm.rotateAxisState?.hasAxis == true
-            content.title = L("Rotate")
-            content.description = BodyToolText.rotateInstruction(hasAxis: hasAxis)
+            content.title = L("Rotate Around Axis")
+            if let state = vm.rotateAroundAxisState {
+                content.description = state.instruction
+                if let failure = state.failureMessage {
+                    content.status = failure
+                    content.statusIsFailure = true
+                    content.statusID = "RotateAxisFailureHint"
+                }
+                content.showsApply = state.canApply
+            } else {
+                let hasAxis = vm.rotateAxisState?.hasAxis == true
+                content.description = BodyToolText.rotateInstruction(hasAxis: hasAxis)
+                if !hasAxis {
+                    content.extras = [
+                        ToolPillExtra(id: "RotateAxisX", title: "X", action: { vm.setRotateWorldAxis(.x) }),
+                        ToolPillExtra(id: "RotateAxisY", title: "Y", action: { vm.setRotateWorldAxis(.y) }),
+                        ToolPillExtra(id: "RotateAxisZ", title: "Z", action: { vm.setRotateWorldAxis(.z) }),
+                    ]
+                }
+            }
             content.cancelID = "RotateAxisCancel"
             content.applyID = "RotateAxisApply"
-            if !hasAxis {
-                content.extras = [
-                    ToolPillExtra(id: "RotateAxisX", title: "X", action: { vm.setRotateWorldAxis(.x) }),
-                    ToolPillExtra(id: "RotateAxisY", title: "Y", action: { vm.setRotateWorldAxis(.y) }),
-                    ToolPillExtra(id: "RotateAxisZ", title: "Z", action: { vm.setRotateWorldAxis(.z) }),
-                ]
-            }
         case .pattern:
             if vm.linearPattern != nil {
                 content.title = LinearPatternText.title
@@ -490,16 +501,18 @@ struct ToolPill: View {
                     .keyboardShortcut(measuring ? nil : .cancelAction)
                     .accessibilityIdentifier(measuring ? "" : content.cancelID)
             }
-            Button(content.applyTitle, action: content.apply)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!content.applyEnabled)
-                // Not while a field in the options window is being typed
-                // into: there Return must only commit the typed value, never
-                // Apply a stale one.
-                .keyboardShortcut(!measuring && content.applyIsDefaultAction && !viewModel.toolOptionsEntryActive
-                                  ? .defaultAction : nil)
-                .accessibilityIdentifier(measuring ? "" : content.applyID)
+            if content.showsApply {
+                Button(content.applyTitle, action: content.apply)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(!content.applyEnabled)
+                    // Not while a field in the options window is being typed
+                    // into: there Return must only commit the typed value, never
+                    // Apply a stale one.
+                    .keyboardShortcut(!measuring && content.applyIsDefaultAction && !viewModel.toolOptionsEntryActive
+                                      ? .defaultAction : nil)
+                    .accessibilityIdentifier(measuring ? "" : content.applyID)
+            }
             if !measuring, !content.showsCancel, content.escapeEnds {
                 // Hidden: Escape ends the edit with no Cancel button drawn.
                 Button("", action: content.cancel)

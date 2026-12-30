@@ -100,6 +100,301 @@ nonisolated extension FeatureGraph {
         }
     }
 
+    /// Rotates bodies (in place or as copies), planar faces, or edges about
+    /// `(design.axisPoint, design.axisDirection)` by `design.angle` (degrees)
+    /// via `RotateAroundAxisBuild`. Re-resolves every persisted `FaceRef` and
+    /// `EdgeRef` against the updated solid and fails with a step error if any
+    /// target cannot be located.
+    func evalRotateAroundAxis(
+        _ node: FeatureNode,
+        design: RotateAroundAxisDesign,
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        let degrees = design.angle.value
+        guard degrees.isFinite else {
+            state.errors[node.id] = .kernelFailure("rotateAroundAxis: invalid angle")
+            return
+        }
+        guard simd_length(design.axisDirection) > 1e-12 else {
+            state.errors[node.id] = .kernelFailure("rotateAroundAxis: degenerate axis direction")
+            return
+        }
+        if design.copy && (!design.faces.isEmpty || !design.edges.isEmpty) {
+            state.errors[node.id] = .kernelFailure("rotateAroundAxis: copy is only supported for whole bodies")
+            return
+        }
+
+        // Deduplicated whole-body refs (preserving order).
+        var wholeBodyRefs: [BodyRef] = []
+        var wholeBodySet = Set<BodyID>()
+        for ref in design.bodies where wholeBodySet.insert(ref.bodyID).inserted {
+            wholeBodyRefs.append(ref)
+        }
+
+        // Verify every referenced body exists before mutating anything.
+        var allBodyIDs: [BodyID] = wholeBodyRefs.map(\.bodyID)
+        for ref in design.faces where !allBodyIDs.contains(ref.body.bodyID) {
+            allBodyIDs.append(ref.body.bodyID)
+        }
+        for ref in design.edges where !allBodyIDs.contains(ref.body.bodyID) {
+            allBodyIDs.append(ref.body.bodyID)
+        }
+        guard allBodyIDs.allSatisfy({ state.bodies[$0] != nil }) else {
+            state.errors[node.id] = .brokenRef("rotateAroundAxis body unresolved")
+            return
+        }
+        if design.copy && node.outputBodyIDs.count < wholeBodyRefs.count {
+            state.errors[node.id] = .brokenRef("rotateAroundAxis copy missing output BodyID")
+            return
+        }
+
+        // Group non-body-covered face and edge refs per body, preserving order.
+        var facesByBody: [BodyID: [FaceRef]] = [:]
+        var edgesByBody: [BodyID: [EdgeRef]] = [:]
+        var deformBodyIDs: [BodyID] = []
+        for ref in design.faces where !wholeBodySet.contains(ref.body.bodyID) {
+            if !deformBodyIDs.contains(ref.body.bodyID) { deformBodyIDs.append(ref.body.bodyID) }
+            facesByBody[ref.body.bodyID, default: []].append(ref)
+        }
+        for ref in design.edges where !wholeBodySet.contains(ref.body.bodyID) {
+            if !deformBodyIDs.contains(ref.body.bodyID) { deformBodyIDs.append(ref.body.bodyID) }
+            edgesByBody[ref.body.bodyID, default: []].append(ref)
+        }
+
+        // Resolve all face and edge references on the current solids first so
+        // missing references always surface as a step error rather than a silent skip.
+        var resolvedFacesByBody: [BodyID: [MixedPick.FaceItem]] = [:]
+        var resolvedEdgesByBody: [BodyID: [MixedPick.EdgeItem]] = [:]
+
+        for bodyID in deformBodyIDs {
+            guard let body = state.bodies[bodyID] else { continue }
+            let table = state.faceTables[bodyID]
+
+            if let faceRefs = facesByBody[bodyID], !faceRefs.isEmpty {
+                var items: [MixedPick.FaceItem] = []
+                items.reserveCapacity(faceRefs.count)
+                for faceRef in faceRefs {
+                    guard let resolved = state.naming.resolve(faceRef, in: body, table: table),
+                          let planar = resolved.planar,
+                          !planar.triangles.isEmpty else {
+                        state.errors[node.id] = .brokenRef("rotateAroundAxis face did not resolve")
+                        return
+                    }
+                    proposeUpgrade(node, ref: faceRef, resolved: resolved, into: &state)
+                    items.append(MixedPick.FaceItem(
+                        bodyID: body.id,
+                        meshRevision: body.meshRevision,
+                        triangles: planar.triangles
+                    ))
+                }
+                resolvedFacesByBody[bodyID] = items
+            }
+
+            if let edgeRefs = edgesByBody[bodyID], !edgeRefs.isEmpty {
+                let available = EdgeTopology.selectableEdges(from: body.render)
+                let aabb = body.render.localAABB
+                let scale = Double(simd_length(aabb.max - aabb.min))
+                let names = state.kernelNames[bodyID]
+                let edgeNames: [Int: EdgeName]? = {
+                    guard OCCTKernel.useOCCTAsSourceOfTruth,
+                          let brep = body.brep,
+                          let names, !names.isEmpty else { return nil }
+                    return ElementNaming.edgeNames(
+                        adjacency: OCCTKernel.edgeFaceAdjacency(brep),
+                        names: names
+                    )
+                }()
+                let tolerance = body.brep.map { OCCTKernel.matchTolerance(for: $0) } ?? 0
+
+                var items: [MixedPick.EdgeItem] = []
+                items.reserveCapacity(edgeRefs.count)
+                for edgeRef in edgeRefs {
+                    var matchedEdges: [SelectableEdge]?
+                    if let name = edgeRef.faceNames, let edgeNames,
+                       let kernelIndex = edgeNames.first(where: { $0.value == name })?.key {
+                        let group = available.filter { $0.kernelEdge == kernelIndex }
+                        if !group.isEmpty {
+                            matchedEdges = group
+                        }
+                    }
+                    if matchedEdges == nil {
+                        guard let resolvedEdge = EdgeTopology.resolve(
+                            edgeRef.signature, in: available, sizeScale: scale
+                        ) else {
+                            state.errors[node.id] = .brokenRef("rotateAroundAxis edge did not resolve")
+                            return
+                        }
+                        if edgeRef.faceNames == nil,
+                           OCCTKernel.useOCCTAsSourceOfTruth,
+                           let brep = body.brep,
+                           let edgeNames {
+                            let mid = resolvedEdge.midpoint
+                            let mid3 = SIMD3<Double>(Double(mid.x), Double(mid.y), Double(mid.z))
+                            if let index = resolvedEdge.kernelEdge
+                                ?? OCCTKernel.nearestEdgeIndex(brep, to: mid3, tolerance: tolerance),
+                               let edgeName = edgeNames[index] {
+                                proposeEdgeUpgrade(node, ref: edgeRef, faceNames: edgeName, into: &state)
+                            }
+                        }
+                        if let k = resolvedEdge.kernelEdge {
+                            let group = available.filter { $0.kernelEdge == k }
+                            matchedEdges = group.isEmpty ? [resolvedEdge] : group
+                        } else {
+                            matchedEdges = [resolvedEdge]
+                        }
+                    }
+                    guard let pickedEdges = matchedEdges, !pickedEdges.isEmpty else {
+                        state.errors[node.id] = .brokenRef("rotateAroundAxis edge did not resolve")
+                        return
+                    }
+                    items.append(MixedPick.EdgeItem(
+                        bodyID: body.id,
+                        meshRevision: body.meshRevision,
+                        edges: pickedEdges
+                    ))
+                }
+                resolvedEdgesByBody[bodyID] = items
+            }
+        }
+
+        if !design.copy && RotateAroundAxisBuild.isNoChangeAngle(degrees) {
+            return
+        }
+
+        // Build all outputs before writing into `state` so multi-body failures are atomic.
+        struct PendingOutput {
+            var body: Body
+            var table: FaceTable
+            var kernelNames: [Int: ElementName]?
+        }
+        var pending: [PendingOutput] = []
+        var combinedWarning: String?
+
+        for (index, ref) in wholeBodyRefs.enumerated() {
+            guard let source = state.bodies[ref.bodyID] else { continue }
+            let rotated = RotateAroundAxisBuild.rotateTransform(
+                source.transform,
+                point: design.axisPoint,
+                direction: design.axisDirection,
+                angleDegrees: degrees
+            )
+            let sourceNames = state.kernelNames[source.id]
+            if !design.copy {
+                var body = source
+                body.transform = rotated
+                body.meshRevision = nextRevision()
+                var table = state.naming.faceTable(for: body, createdBy: node.id, scheme: .generic)
+                if let brep = body.brep, let sourceNames, !sourceNames.isEmpty {
+                    table = ElementNaming.attach(
+                        sourceNames, to: table,
+                        channel: OCCTKernel.renderMeshFaceChannel(from: brep))
+                }
+                pending.append(PendingOutput(
+                    body: body,
+                    table: table,
+                    kernelNames: (sourceNames?.isEmpty == false) ? sourceNames : nil
+                ))
+            } else {
+                var copy = Body(
+                    id: node.outputBodyIDs[index],
+                    name: node.name,
+                    transform: rotated,
+                    render: source.render,
+                    edges: source.edges,
+                    revision: nextRevision()
+                )
+                copy.primitive = source.primitive
+                copy.euclid = source.euclid
+                copy.brep = source.brep
+                copy.material = source.material
+                copy.faceMaterials = source.faceMaterials
+                var table = state.naming.faceTable(for: copy, createdBy: node.id, scheme: .generic)
+                if let brep = copy.brep, let sourceNames, !sourceNames.isEmpty {
+                    table = ElementNaming.attach(
+                        sourceNames, to: table,
+                        channel: OCCTKernel.renderMeshFaceChannel(from: brep))
+                }
+                pending.append(PendingOutput(
+                    body: copy,
+                    table: table,
+                    kernelNames: (sourceNames?.isEmpty == false) ? sourceNames : nil
+                ))
+            }
+        }
+
+        for bodyID in deformBodyIDs {
+            guard let source = state.bodies[bodyID] else { continue }
+            let result = RotateAroundAxisBuild.applyToBody(
+                body: source,
+                faces: resolvedFacesByBody[bodyID] ?? [],
+                edges: resolvedEdgesByBody[bodyID] ?? [],
+                axisPoint: design.axisPoint,
+                axisDirection: design.axisDirection,
+                angleDegrees: degrees
+            )
+            switch result {
+            case .exact(let handle, let warning):
+                if let warning, combinedWarning == nil { combinedWarning = warning }
+                var updated = Body(
+                    id: source.id,
+                    name: source.name,
+                    transform: source.transform,
+                    primitive: nil,
+                    euclidMesh: Euclid.Mesh([]),
+                    revision: nextRevision()
+                ).keepingAppearance(of: source)
+                guard updated.adoptBRep(handle) else {
+                    state.errors[node.id] = .emptyGeometry
+                    return
+                }
+                let table: FaceTable
+                if let existingTable = state.faceTables[source.id] {
+                    table = state.naming.propagate(inputs: [existingTable], output: updated, op: .pushPull)
+                } else {
+                    table = state.naming.faceTable(for: updated, createdBy: node.id, scheme: .generic)
+                }
+                pending.append(PendingOutput(body: updated, table: table, kernelNames: nil))
+
+            case .mesh(let mesh, let warning):
+                if let warning, combinedWarning == nil { combinedWarning = warning }
+                guard !mesh.polygons.isEmpty else {
+                    state.errors[node.id] = .emptyGeometry
+                    return
+                }
+                let updated = Body(
+                    id: source.id,
+                    name: source.name,
+                    transform: source.transform,
+                    primitive: nil,
+                    euclidMesh: mesh,
+                    revision: nextRevision()
+                ).keepingAppearance(of: source)
+                let table: FaceTable
+                if let existingTable = state.faceTables[source.id] {
+                    table = state.naming.propagate(inputs: [existingTable], output: updated, op: .pushPull)
+                } else {
+                    table = state.naming.faceTable(for: updated, createdBy: node.id, scheme: .generic)
+                }
+                pending.append(PendingOutput(body: updated, table: table, kernelNames: nil))
+
+            case .failure(let message):
+                state.errors[node.id] = .kernelFailure(message)
+                return
+            }
+        }
+
+        for entry in pending {
+            state.put(entry.body, table: entry.table)
+            if let names = entry.kernelNames, !names.isEmpty {
+                state.kernelNames[entry.body.id] = names
+            }
+        }
+        if let combinedWarning {
+            state.warnings[node.id] = combinedWarning
+        }
+    }
+
     /// Non-uniformly scale a body about `pivot` by `factors`, keeping the body
     /// id so downstream references stay valid.
     func evalScale(
@@ -594,6 +889,10 @@ nonisolated extension FeatureGraph {
             return .blendRadius(body: body,
                                 faces: faces.map { $0 == ref ? upgraded : $0 },
                                 radius: radius)
+        case let .rotateAroundAxis(design) where design.faces.contains(ref):
+            var next = design
+            next.faces = design.faces.map { $0 == ref ? upgraded : $0 }
+            return .rotateAroundAxis(design: next)
         default:
             return nil
         }
@@ -626,6 +925,10 @@ nonisolated extension FeatureGraph {
             return .chamfer(body: body,
                             edges: edges.map { $0 == ref ? upgraded : $0 },
                             setback: setback)
+        case let .rotateAroundAxis(design) where design.edges.contains(ref):
+            var next = design
+            next.edges = design.edges.map { $0 == ref ? upgraded : $0 }
+            return .rotateAroundAxis(design: next)
         default:
             return nil
         }

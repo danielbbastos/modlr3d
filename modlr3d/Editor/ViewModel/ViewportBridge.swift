@@ -160,6 +160,20 @@ struct SketchLineBatch {
 nonisolated struct AxisDrawable: Equatable {
     var start: SIMD3<Float>
     var end: SIMD3<Float>
+    var color: SIMD4<Float> = AxisDrawable.color
+    var lineWidthScale: Float = 1
+
+    init(
+        start: SIMD3<Float>,
+        end: SIMD3<Float>,
+        color: SIMD4<Float> = AxisDrawable.color,
+        lineWidthScale: Float = 1
+    ) {
+        self.start = start
+        self.end = end
+        self.color = color
+        self.lineWidthScale = lineWidthScale
+    }
 
     init(_ axis: ConstructionAxis) {
         let ends = axis.endpoints

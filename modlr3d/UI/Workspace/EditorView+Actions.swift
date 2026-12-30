@@ -877,6 +877,8 @@ extension EditorView {
                 BooleanBadgeOverlay(viewModel: viewModel)
                 // The armed Mirror tool's target & plane badges.
                 MirrorBadgeOverlay(viewModel: viewModel)
+                // Rotate Around Axis's target & axis badges.
+                RotateAxisBadgeOverlay(viewModel: viewModel)
             }
             .overlay {
                 // Pending measurements remain below opaque numeric editors.
@@ -927,6 +929,7 @@ extension EditorView {
                     PatternGizmoOverlay(viewModel: viewModel)
                     ScaleGizmoOverlay(viewModel: viewModel)
                     CircularPatternGizmoOverlay(viewModel: viewModel)
+                    RotateAxisGizmoOverlay(viewModel: viewModel)
                     PathPatternGizmoOverlay(viewModel: viewModel)
                     TranslateGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)

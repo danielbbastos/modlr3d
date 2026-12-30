@@ -19,7 +19,7 @@ extension EditorViewModel {
     nonisolated static func reopensInTool(_ kind: FeatureKind) -> Bool {
         switch kind {
         case .loft, .extrude, .revolve, .fillet, .chamfer, .shell, .deleteFace, .boolean: return true
-        case .transform, .mirror, .pattern, .offsetFace, .blendRadius, .translate: return true
+        case .transform, .mirror, .pattern, .offsetFace, .blendRadius, .translate, .rotateAroundAxis: return true
         // A helix, or a sweep with no recorded design, has no tool to open in;
         // a draft extrude has no interactive tool.
         case let .sweep(_, _, _, _, helix, design): return helix == nil && design != nil
@@ -31,7 +31,7 @@ extension EditorViewModel {
     /// picked again, so a separate "Edit Edges" would only repeat the tap.
     nonisolated static func toolRepicksReferences(_ kind: FeatureKind) -> Bool {
         switch kind {
-        case .fillet, .chamfer, .shell, .deleteFace, .boolean, .translate: return true
+        case .fillet, .chamfer, .shell, .deleteFace, .boolean, .translate, .rotateAroundAxis: return true
         default: return false
         }
     }
@@ -73,6 +73,21 @@ extension EditorViewModel {
                 return bodyName(only.bodyID) ?? L("1 body")
             }
             return LCount(design.bodies.count, one: "1 body", other: "\(design.bodies.count) bodies")
+        case let .rotateAroundAxis(design):
+            if design.faces.isEmpty && design.edges.isEmpty {
+                if design.bodies.count == 1, let only = design.bodies.first {
+                    return bodyName(only.bodyID) ?? L("1 body")
+                }
+                return LCount(design.bodies.count, one: "1 body", other: "\(design.bodies.count) bodies")
+            }
+            if design.bodies.isEmpty && design.edges.isEmpty {
+                return faceCount(design.faces.count)
+            }
+            if design.bodies.isEmpty && design.faces.isEmpty {
+                return edgeCount(design.edges.count)
+            }
+            let total = design.bodies.count + design.faces.count + design.edges.count
+            return LCount(total, one: "1 item", other: "\(total) items")
         case let .deleteBody(bodies):
             return LCount(bodies.count, one: "1 body", other: "\(bodies.count) bodies")
         case let .imprint(_, sketchIDs):
@@ -100,6 +115,7 @@ extension EditorViewModel {
         case let .revolve(_, _, _, angle, _, _): return degrees(angle.value)
         case let .draftFace(_, _, _, angle): return degrees(angle.value)
         case let .rotateFace(_, angle, _): return degrees(angle.value * 180 / .pi)
+        case let .rotateAroundAxis(design): return degrees(design.angle.value)
         case let .scaleFace(_, factor): return "×" + DisplayUnit.groupedNumber(factor.value, maxFractionDigits: 3)
         case let .pattern(_, spec, _, _): return "×\(spec.instanceCount)"
         case let .translate(design):

@@ -711,7 +711,9 @@ final class EditorViewModel {
         let highlighted: Set<BodyID> = isLinearPatternOpen
             ? Set(linearPattern?.sources ?? [])
             : isCircularPatternOpen ? Set(circularPattern?.sources ?? [])
-            : isPathPatternOpen ? Set(pathPattern?.sources ?? []) : selection
+            : isPathPatternOpen ? Set(pathPattern?.sources ?? [])
+            : isRotateAroundAxisOpen ? rotateAroundAxisBodyIDs
+            : selection
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -1581,6 +1583,7 @@ final class EditorViewModel {
         // Construction axes (spec §6.2), and the one being placed, all alike.
         scene.axes = (session.document.axes.filter { !$0.isHidden } + [pendingAxisPreview].compactMap { $0 })
             .map(AxisDrawable.init)
+        appendRotateAroundAxisDrawables(into: &scene)
 
         // Construct ▸ Plane preview, green so it reads apart from its picks
         // (highlighted in blue below).
@@ -2362,6 +2365,23 @@ final class EditorViewModel {
     var rotateAxisState: RotateAxisState?
     /// Angle when the current scrub drag began (5°-snapped drags, spec §5.3).
     var rotateDragStartDegrees: Double = 0
+    /// Interactive Rotate Around Axis state (bodies, faces, edges).
+    var rotateAroundAxisState: RotateAroundAxisState? {
+        didSet {
+            handleRotateAroundAxisStateChange(from: oldValue)
+        }
+    }
+    var rotateAroundAxisDrag: RevolveRingDrag?
+    var rotateAroundAxisEditingAngle: Bool = false
+    var rotateAroundAxisHandleStartDir: SIMD3<Double>?
+    var rotateAroundAxisLastHandle: RevolveHandleState?
+    var rotateAroundAxisDragStartPoint: CGPoint?
+    var rotateAroundAxisDragTangent = CGVector(dx: 1, dy: 0)
+    var rotateAroundAxisPreviewIDs: [BodyID: BodyID] = [:]
+    var rotateAroundAxisPreviewEntries: [BodyID: RotateAroundAxisPreviewEntry] = [:]
+    @ObservationIgnored var rotateAroundAxisPreviewJobs = PreviewJobQueue<RotateAroundAxisPreviewRequest>()
+    @ObservationIgnored var rotateAroundAxisPreviewGen: UInt64 = 0
+    @ObservationIgnored var rotateAroundAxisPreviewRevision: UInt64 = 0
 
     // MARK: - Translate (spec §5.2) & Align (spec §5.5 v1)
 
@@ -2412,9 +2432,9 @@ final class EditorViewModel {
     /// True while the Scale tool is armed (face-taper gizmo or body scale entry).
     var isScaleToolActive: Bool { faceScaleActive || scaleEntryActive }
 
-    /// True while the Rotate tool is armed (face-rotate rings or body axis rotate).
+    /// True while the Rotate tool is armed (face-rotate rings or axis rotate).
     var isRotateToolActive: Bool {
-        if faceRotateActive { return true }
+        if faceRotateActive || isRotateAroundAxisOpen { return true }
         if case .rotatingAroundAxis = mode { return true }
         return false
     }
@@ -4528,7 +4548,8 @@ final class EditorViewModel {
     /// The armed tool has options to show (the sliders button, the window).
     var toolHasOptions: Bool {
         if let tool = bodyToolPillTool {
-            return tool.hasOptions(rotateHasAxis: rotateAxisState?.hasAxis == true)
+            return tool.hasOptions(rotateHasAxis: rotateAxisState?.hasAxis == true,
+                                   rotateAroundAxisOpen: isRotateAroundAxisOpen)
         }
         guard let outline = toolOutline, !outline.spansSketches else { return false }
         return ToolRailRules.hasOptions(faceTransformActive: faceTransformActive,

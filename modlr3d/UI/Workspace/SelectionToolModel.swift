@@ -215,6 +215,9 @@ nonisolated enum SelectionToolRules {
                 }
                 if context.canMirror { add(.mirror) }
                 add(.rotate)
+            } else if hasPickedEdges {
+                add(.rotate)
+                if context.canLoftPickedFaces { add(.loft) }
             } else if context.canLoftPickedFaces {
                 add(.loft)
             }

@@ -175,8 +175,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     }
 
     private var pullActive = false
-    /// A drag scrubbing the Rotate-Around-Axis angle (5° steps).
+    /// A drag scrubbing the legacy Rotate-Around-Axis angle (5° steps).
     private var rotateAxisDragActive = false
+    /// A drag turning Rotate Around Axis's curved ring handle.
+    private var rotateAroundAxisHandleDragActive = false
     /// A drag moving the section plane along its normal (spec §16.1).
     private var sectionDragActive = false
     /// A drag scrubbing the chamfer/fillet size on the edge arrow (spec §4.3).
@@ -483,6 +485,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             .filter { $0.2 <= Self.pullHandleTouchRadius }
             .min { $0.2 < $1.2 }
             .map { ($0.0, $0.1) }
+    }
+
+    /// The Rotate Around Axis curved ring arrow under `point`, if within touch radius.
+    private func rotateAroundAxisHandle(at point: CGPoint) -> RevolveHandleState? {
+        guard let hit = RotateAxisGizmoOverlay.handleScreenPoint(viewModel, control: self) else { return nil }
+        return hypot(point.x - hit.point.x, point.y - hit.point.y) <= Self.pullHandleTouchRadius ? hit.handle : nil
     }
 
     /// The pattern arrow under `point`, nearest first, at the points
@@ -809,8 +817,19 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return true
         }
 
-        // Rotate Around Axis: once the axis is set, drags scrub the angle;
-        // before that (and for Translate/Align picks) drags orbit.
+        // Rotate Around Axis: drag the curved ring handle to scrub the angle;
+        // dragging anywhere else orbits the camera normally.
+        if viewModel.isRotateAroundAxisOpen {
+            guard let handle = rotateAroundAxisHandle(at: point),
+                  viewModel.beginRotateAroundAxisDrag(at: point, handle: handle) else {
+                return false
+            }
+            rotateAroundAxisHandleDragActive = true
+            sceneDidChange()
+            return true
+        }
+        // Legacy Rotate Around Axis (sketch/plane): once the axis is set,
+        // drags scrub the angle; before that (and for Translate/Align picks) drags orbit.
         if case .rotatingAroundAxis = viewModel.mode {
             rotateAxisDragActive = viewModel.beginRotateAxisDrag()
             return rotateAxisDragActive
@@ -1170,6 +1189,11 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if rotateAroundAxisHandleDragActive {
+            viewModel.updateRotateAroundAxisDrag(to: point)
+            sceneDidChange()
+            return
+        }
         if pathPatternDragActive {
             let along = Double((point.x - dragStartPoint.x) * pathPatternDragAxis.dx
                                + (point.y - dragStartPoint.y) * pathPatternDragAxis.dy) * worldPerPoint
@@ -1340,6 +1364,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if rotateAroundAxisHandleDragActive {
+            rotateAroundAxisHandleDragActive = false
+            viewModel.endRotateAroundAxisDrag()
+            sceneDidChange()
+            return
+        }
         if pathPatternDragActive {
             pathPatternDragActive = false
             viewModel.endPathPatternDrag()
@@ -1402,6 +1432,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if viewModel.isLinearPatternOpen, linearPatternArrow(at: point) != nil { return true }
         if viewModel.isCircularPatternOpen,
            hitsCircularPatternCenter(at: point) || circularPatternRing(at: point) != nil { return true }
+        if viewModel.isRotateAroundAxisOpen, rotateAroundAxisHandle(at: point) != nil { return true }
         if viewModel.isPathPatternOpen, hitsPathPatternArrow(at: point) { return true }
         return false
     }
