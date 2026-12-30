@@ -963,13 +963,18 @@ extension EditorViewModel {
     /// first, then the ground-plane grid.
     func translateSnapPoint(to ray: Ray) -> SIMD3<Double>? {
         if let notable = nearestNotablePoint(to: ray) { return notable }
-        guard let t = ray.intersect(planePoint: .zero, planeNormal: SIMD3(0, 0, 1)) else {
+        let plane = workPlane ?? gridPosition.plane
+        guard let t = ray.intersect(planePoint: SIMD3<Float>(plane.origin),
+                                    planeNormal: SIMD3<Float>(plane.normal)) else {
             return nil
         }
         let world = ray.point(at: t)
+        let local = plane.toLocal(SIMD3<Double>(world))
         let g = gridSpacingMM
-        return SIMD3(GridScale.snap(Double(world.x), step: g), 0,
-                     GridScale.snap(Double(world.z), step: g))
+        return plane.toWorld(SIMD2<Double>(
+            GridScale.snap(local.x, step: g),
+            GridScale.snap(local.y, step: g)
+        ))
     }
 
     /// Align: tap a snap point on the body that moves, then the destination
