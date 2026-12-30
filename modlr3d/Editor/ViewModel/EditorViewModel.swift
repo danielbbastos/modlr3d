@@ -54,8 +54,6 @@ protocol ViewportCameraControl: AnyObject {
     func setFieldOfView(degrees: Double)
     /// The grid's minor spacing at the current zoom (Lock Grid Size).
     var currentGridSpacing: Double { get }
-    /// Switch between perspective and orthographic projection.
-    func setProjection(orthographic: Bool)
     /// Animate to frame a world-space AABB (Items Manager "Zoom to").
     func fitTo(bounds: (min: SIMD3<Float>, max: SIMD3<Float>))
     /// World units per screen point at the camera target depth — converts

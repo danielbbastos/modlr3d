@@ -293,9 +293,9 @@ MCP: `document.export` with `format: "stl"` (or `"3mf"`), **`up: "z"`**,
 the file lands in the person's Downloads folder and the reply gives
 `fileName`, `path`, `sizeMM` (width × depth × height as written — check it
 against what was asked) and `triangles`. Over curl:
-`GET "/v1/export?format=stl&up=z&body=<id>" -o part.stl`. Slicers are Z-up,
-the app is Y-up, and `up:"z"` stands the part on the bed exactly as it
-stands on the ground plane here. Units are millimetres. `format: "step"`
+`GET "/v1/export?format=stl&up=z&body=<id>" -o part.stl`. Slicers and the
+app are both Z-up, so the part exports standing on the XY ground plane as
+modelled. Units are millimetres. `format: "step"`
 hands the exact B-rep to another CAD tool; STL carries no colour.
 
 Design for the printer while modelling, not after: walls ≥ 1.2 mm (three

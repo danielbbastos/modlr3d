@@ -2,8 +2,8 @@
 //  Camera.swift
 //  modlr3d
 //
-//  Turntable camera (stable Y-up, the CAD convention): orbit azimuth/elevation
-//  around a target, dolly by distance, pan moves the target in the view plane.
+//  Turntable camera (stable Z-up): orbit azimuth/elevation around a target,
+//  dolly by distance, pan moves the target in the view plane.
 //
 
 import Foundation
@@ -29,7 +29,7 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
 
     var target: SIMD3<Float> = .zero
     var distance: Float = TurntableCamera.defaultDistance
-    var azimuth: Float = .pi / 5      // radians around +Y, 0 looks down -Z
+    var azimuth: Float = .pi / 5      // radians around +Z, 0 looks from -Y toward +Y
     var elevation: Float = .pi / 7    // radians above the ground plane
     var projection: CameraProjection = .perspective(fovY: TurntableCamera.defaultFovY)
     /// Turn of the picture about the line of sight, radians; positive turns
@@ -44,7 +44,7 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
     static let defaultDistance: Float = Float(2 * GridScale.cellsPerView) / (2 * tan(defaultFovY * 0.5))
     /// A true plan view: the view matrix takes its up vector from the
     /// orbit angles (`up`), so ±90° no longer degenerates the way a fixed
-    /// Y-up look-at did — and Top / Bottom / a horizontal face read as flat.
+    /// Z-up look-at did — and Top / Bottom / a horizontal face read as flat.
     static let elevationLimit: Float = .pi / 2
     /// Farthest a pinch can dolly out, mm (100 m: a room scan still fits).
     static let maxZoomDistance: Float = 100_000

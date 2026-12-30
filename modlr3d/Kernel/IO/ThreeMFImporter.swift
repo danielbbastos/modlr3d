@@ -25,9 +25,9 @@
 //  colour, as the .blend reader splits by material. Textures, multi-
 //  properties and beam lattices are ignored.
 //
-//  3MF is Z-up; parts come out Y-up like every other importer's. The app's
-//  own plain export writes the design as modelled (Y-up) and says so in a
-//  metadata entry, so that file comes back exactly as it left.
+//  Both 3MF and the app are Z-up, so standard files import as written.
+//  Legacy exports tagged with the `mdlr:UpAxis` metadata entry (`Y`) are
+//  rotated into Z-up so they come back as modelled.
 //
 //  The XML is scanned by hand: Foundation's XMLParser is not available to
 //  the WebAssembly build that shares this file, and a model is nothing but
@@ -39,8 +39,8 @@ import simd
 
 nonisolated enum ThreeMFImporter {
 
-    /// The metadata entry the app's own exporter writes when the mesh is in
-    /// the design's Y-up frame instead of 3MF's Z-up.
+    /// The metadata entry written by legacy exports when the mesh is in
+    /// Y-up instead of standard 3MF Z-up.
     static let upAxisMetadataName = "mdlr:UpAxis"
 
     /// Parts in the FILE's units, and millimetres per file unit.

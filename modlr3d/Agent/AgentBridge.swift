@@ -1018,9 +1018,8 @@ final class AgentBridge {
     /// `DocumentCommand`; it calls the same exporters `EditorViewModel` does,
     /// but reports failures as typed replies instead of a user-facing alert
     /// an agent cannot see. `bodyIDs` empty = the whole design (hidden bodies
-    /// included, as in the menu). `zUp` turns the app's Y-up world a quarter
-    /// turn about X, (x, y, z) → (x, −z, y), so a part modelled standing on
-    /// the ground plane also stands on a slicer's bed.
+    /// included, as in the menu). The app's world is already Z-up, so `zUp`
+    /// keeps the design oriented as modelled (matching a slicer's bed frame).
     private func export(_ format: AgentExportFormat, bodyIDs: [String], zUp: Bool, materialLibrary: String?,
                         from viewModel: EditorViewModel) -> AgentResponse {
         var bodies = viewModel.session.document.bodies
@@ -1043,15 +1042,6 @@ final class AgentBridge {
             return .failure(409, "Conflict", error: "nothing_to_export",
                             message: "The design has no solid bodies to export.")
         }
-        if zUp {
-            var upright = Transform3D()
-            upright.rotation = simd_quatd(angle: .pi / 2, axis: SIMD3(1, 0, 0))
-            bodies = bodies.map { body in
-                var turned = body
-                turned.transform = upright.composed(onto: body.transform)
-                return turned
-            }
-        }
         let data: Data
         switch format {
         case .stl: data = STLExporter.binarySTL(bodies: bodies)
@@ -1063,7 +1053,7 @@ final class AgentBridge {
                                        + "The .obj is complete on its own.")
             }
             data = Data(library.utf8)
-        case .threeMF: data = ThreeMFExporter.threeMF(bodies: bodies, yUp: !zUp)
+        case .threeMF: data = ThreeMFExporter.threeMF(bodies: bodies, yUp: false)
         case .glb: data = GLBExporter.glb(bodies: bodies)
         case .step:
             switch STEPKit.export(bodies: bodies) {

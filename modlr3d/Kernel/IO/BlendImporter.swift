@@ -17,7 +17,7 @@
 //  where the material has one (2.8+), else the viewport colour; a
 //  base-colour image from a 2.7x texture slot or a 2.8+ Image Texture
 //  node, packed in the file or beside it. Blender is Z-up and metres; parts
-//  come out Y-up in millimetres.
+//  come out Z-up in millimetres.
 //
 //  Blender 5 changed three things, all found by reading files it wrote
 //  (5.3, 2026-11-26):

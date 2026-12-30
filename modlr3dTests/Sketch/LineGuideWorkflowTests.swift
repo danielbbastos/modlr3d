@@ -12,7 +12,6 @@ final class LineGuideWorkflowTests: XCTestCase {
         func fitScene() {}
         func moveCameraHeadOn(to plane: SketchPlane) {}
         func animateToStandardView(_ view: StandardView) {}
-        func setProjection(orthographic: Bool) {}
         func fitTo(bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) {}
         func worldToScreenPoint(_ world: SIMD3<Double>) -> CGPoint? { nil }
         func offAxisDegrees(to plane: SketchPlane) -> Double { 0 }

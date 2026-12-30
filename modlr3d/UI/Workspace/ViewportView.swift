@@ -1633,14 +1633,6 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         renderer?.camera.gridMinorSpacing(imperial: AppSettings.shared.unit.isImperial) ?? 1
     }
 
-    func setProjection(orthographic: Bool) {
-        guard let renderer else { return }
-        renderer.camera.projection = orthographic
-            ? .orthographic
-            : .perspective(fovY: TurntableCamera.defaultFovY)
-        view?.setNeedsDisplay()
-    }
-
     /// Degrees between the camera eye-line and the plane normal (either side).
     private func offAngleDegrees(to plane: SketchPlane) -> Double {
         guard let renderer else { return 0 }

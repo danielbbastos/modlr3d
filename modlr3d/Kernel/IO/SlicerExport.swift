@@ -3,9 +3,8 @@
 //  modlr3d
 //
 //  File ▸ Export to Slicer (spec §12): the design as a 3MF a slicer can
-//  print straight away. The app's world is Y-up; printers are Z-up, so the
-//  bodies turn a quarter turn about X, (x, y, z) → (x, −z, y), then drop
-//  onto the bed — lowest point on z = 0, centred on the origin in x and y.
+//  print straight away. Both the app and printers are Z-up, so bodies drop
+//  directly onto the bed — lowest point on z = 0, centred on the origin in x and y.
 //  The design itself is not touched.
 //
 

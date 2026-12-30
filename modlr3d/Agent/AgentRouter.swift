@@ -127,7 +127,7 @@ nonisolated enum AgentRoute: Sendable, Equatable {
     /// The design (or the named bodies) in a fabrication format — what the
     /// Export menu writes, as bytes. The route an agent finishes a
     /// "make me a printable X" request with.
-    /// `zUp` stands the Y-up model on its base for a slicer (Z-up world).
+    /// `zUp` exports in the app's native Z-up slicer frame (no rotation needed).
     case export(format: AgentExportFormat, bodyIDs: [String], zUp: Bool, materialLibrary: String? = nil)
     /// World points → viewport points (pt, the coordinate space a touch
     /// lands in), so a driver can aim a tap at a known edge midpoint or face
@@ -352,7 +352,7 @@ nonisolated enum AgentRouter {
                               message: "/v1/export?format= takes one of "
                                      + AgentExportFormat.allCases.map(\.rawValue).joined(separator: ", ")
                                      + " (default stl); optional body=<uuid>[,<uuid>…] from /v1/state, "
-                                     + "up=z to stand the Y-up model upright for a slicer, "
+                                     + "up=z to export in Z-up for a slicer, "
                                      + "mtllib=<name>.mtl for an obj that names its materials.")
             }
             // An OBJ's materials live in a file beside it, which the OBJ
