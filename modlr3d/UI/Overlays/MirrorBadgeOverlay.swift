@@ -18,14 +18,19 @@ struct MirrorBadgeOverlay: View {
         let _ = viewModel.session.changeCount
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
-            if viewModel.armedMirrorTool != nil {
+            if let state = viewModel.armedMirrorTool {
                 ForEach(viewModel.mirrorBadges()) { badge in
-                    MirrorBadgeButton(badge: badge) {
+                    MirrorBadgeButton(
+                        badge: badge,
+                        canConvertPlane: state.canConvertMirrorPlaneToTarget
+                    ) {
                         switch badge.kind {
-                        case .target(let id):
+                        case .targetBody(let id):
                             viewModel.removeMirrorToolBody(id)
+                        case .targetPlane(let id):
+                            viewModel.removeMirrorToolPlaneTarget(id)
                         case .plane:
-                            viewModel.clearMirrorToolPlane()
+                            viewModel.tapMirrorPlaneBadge()
                         }
                     }
                     .position(badge.center)
@@ -38,20 +43,48 @@ struct MirrorBadgeOverlay: View {
 
 private struct MirrorBadgeButton: View {
     let badge: EditorViewModel.MirrorBadge
+    let canConvertPlane: Bool
     let action: () -> Void
 
-    private var isPlane: Bool {
-        if case .plane = badge.kind { return true }
-        return false
+    private var iconName: String {
+        switch badge.kind {
+        case .plane: return ToolGlyphs.mirror
+        case .targetBody: return "cube.fill"
+        case .targetPlane: return "square.3.layers.3d"
+        }
+    }
+
+    private var fillColor: Color {
+        switch badge.kind {
+        case .plane: return Color.purple
+        case .targetBody, .targetPlane: return Color.indigo
+        }
+    }
+
+    private var accessibilityHintText: String {
+        switch badge.kind {
+        case .plane:
+            return canConvertPlane ? L("Converts to item to mirror") : L("Clears the mirror plane")
+        case .targetBody, .targetPlane:
+            return L("Removes from mirror")
+        }
+    }
+
+    private var accessibilityID: String {
+        switch badge.kind {
+        case .plane: return "MirrorPlaneBadge"
+        case .targetBody: return "MirrorBodyBadge-\(badge.label)"
+        case .targetPlane: return "MirrorPlaneTargetBadge-\(badge.label)"
+        }
     }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isPlane ? ToolGlyphs.mirror : "cube.fill")
+            Image(systemName: iconName)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: BooleanBadgeLayout.diameter, height: BooleanBadgeLayout.diameter)
-                .background(Circle().fill(isPlane ? Color.purple : Color.indigo))
+                .background(Circle().fill(fillColor))
                 .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1.5))
                 .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
                 .frame(width: 44, height: 44)
@@ -59,7 +92,7 @@ private struct MirrorBadgeButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(badge.label)
-        .accessibilityHint(isPlane ? L("Clears the mirror plane") : L("Removes from mirror"))
-        .accessibilityIdentifier(isPlane ? "MirrorPlaneBadge" : "MirrorBodyBadge-\(badge.label)")
+        .accessibilityHint(accessibilityHintText)
+        .accessibilityIdentifier(accessibilityID)
     }
 }
