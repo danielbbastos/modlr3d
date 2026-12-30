@@ -187,6 +187,13 @@ extension EditorViewModel {
 
     // MARK: - Snap dots & caching
 
+    nonisolated static func cylinderCenter(
+        of cyl: FaceTopology.CylindricalFace,
+        transform: Transform3D
+    ) -> SIMD3<Double> {
+        transform.applying(to: cyl.baseCenter + cyl.axisDir * (cyl.height * 0.5))
+    }
+
     func translateFlatFaceCenters(of body: Body) -> [SIMD3<Double>] {
         if let cached = translateFlatFaceCenterCache[body.id],
            cached.revision == body.meshRevision,
@@ -198,8 +205,7 @@ extension EditorViewModel {
             Self.bodyFaceReference(context: faceContext(body: body, face: face), body: body).origin
         }
         for cyl in faces.cylindrical {
-            let localCenter = cyl.baseCenter + cyl.axisDir * (cyl.height * 0.5)
-            centers.append(body.transform.applying(to: localCenter))
+            centers.append(Self.cylinderCenter(of: cyl, transform: body.transform))
         }
         translateFlatFaceCenterCache[body.id] = (body.meshRevision, body.transform, centers)
         return centers
@@ -334,7 +340,7 @@ extension EditorViewModel {
     private func translateRevealedHost(body: Body, triangle: Int) -> ConstructionPointHost {
         var host = constructionHost(body: body, triangle: triangle)
         if let cyl = FaceTopology.cylindricalFace(in: body.render, seedTriangle: triangle) {
-            let center = body.transform.applying(to: cyl.baseCenter + cyl.axisDir * (cyl.height * 0.5))
+            let center = Self.cylinderCenter(of: cyl, transform: body.transform)
             if !host.hints.contains(where: { simd_length($0 - center) <= 1e-3 }),
                host.hints.count < Self.maximumConstructionHints {
                 host.hints.append(center)
@@ -343,7 +349,7 @@ extension EditorViewModel {
         return host
     }
 
-    private func translateNearestPoint<T>(
+    nonisolated static func translateNearestPoint<T>(
         ray: Ray,
         reach: Double,
         candidates: [(value: T, point: SIMD3<Double>)]
@@ -400,7 +406,7 @@ extension EditorViewModel {
         var pickedCandidates: [(TranslateToolState.Slot, SIMD3<Double>)] = []
         if let start = state.start { pickedCandidates.append((.start, start)) }
         if let end = state.end { pickedCandidates.append((.end, end)) }
-        if let tappedSlot = translateNearestPoint(
+        if let tappedSlot = Self.translateNearestPoint(
             ray: ray, reach: reach, candidates: pickedCandidates
         ) {
             state.tapPickedPoint(tappedSlot)
@@ -429,7 +435,7 @@ extension EditorViewModel {
         }
 
         let dotCandidates = translateCandidateDots(for: state).map { (value: $0, point: $0) }
-        if let dot = translateNearestPoint(
+        if let dot = Self.translateNearestPoint(
             ray: ray, reach: reach, candidates: dotCandidates
         ) {
             if state.active == .start || state.active == .end {
