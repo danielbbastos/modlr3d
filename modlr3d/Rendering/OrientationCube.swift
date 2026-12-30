@@ -92,7 +92,7 @@ nonisolated enum OrientationCube {
 
     /// Outward normal of each named face, and the up direction of its name
     /// within the face (text right = cross(up, normal)). Derived from
-    /// `StandardView`: azimuth 0 / elevation 0 puts the eye on +Z, which is
+    /// `StandardView`: azimuth 0 / elevation 0 puts the eye on -Y, which is
     /// Front. Top and Bottom read upright from the Front side.
     static let faceNormals: [(name: String, normal: SIMD3<Float>, up: SIMD3<Float>)] = [
         (StandardView.front.rawValue, SIMD3(0, -1, 0), SIMD3(0, 0, 1)),

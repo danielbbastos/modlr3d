@@ -84,7 +84,7 @@ final class USDZExportTests: XCTestCase {
         ]))
         XCTAssertTrue(layer.hasPrefix("#usda 1.0\n"))
         XCTAssertTrue(layer.contains("metersPerUnit = 0.001"), "millimetres, so AR shows true size")
-        XCTAssertTrue(layer.contains("upAxis = \"Y\""))
+        XCTAssertTrue(layer.contains("upAxis = \"Z\""))
         XCTAssertTrue(layer.contains("def Mesh \"Walls\""))
         XCTAssertTrue(layer.contains("def Mesh \"_2nd__Roof_\""), "a prim name is an identifier")
         XCTAssertTrue(layer.contains("displayName = \"2nd \\\"Roof\\\"\""), "the exact name rides along, escaped")
