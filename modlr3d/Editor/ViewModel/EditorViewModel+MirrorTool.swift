@@ -271,6 +271,32 @@ extension EditorViewModel {
             return
         }
 
+        if !state.hasTargets {
+            let shapeHit = profileHit(ray: ray).flatMap { $0.profile.sourceEntityIDs.isEmpty ? nil : $0 }
+            let shapeWins: Bool = {
+                guard let shapeHit else { return false }
+                guard let bodyHit else { return true }
+                let tolerance = max(Float(0.05), bodyHit.distance * 1e-3)
+                return shapeHit.distance <= bodyHit.distance + tolerance
+            }()
+
+            if shapeWins, let shapeHit {
+                state.bodies = []
+                state.planeTargets = []
+                state.failureMessage = nil
+                state.sketchTarget = .init(sketchID: shapeHit.sketchID, entityIDs: shapeHit.profile.sourceEntityIDs)
+                state.pickMode = .plane
+                armedMirrorTool = state
+                mirrorTargets = []
+                mirrorPlaneTargetID = nil
+                mirrorSketchTarget = (shapeHit.sketchID, shapeHit.profile.sourceEntityIDs)
+                selectedSketchEntityIDs = shapeHit.profile.sourceEntityIDs
+                mode = .pickingMirrorPlane
+                rebuildMirrorToolPreview()
+                return
+            }
+        }
+
         if let bodyHit {
             if let faceResult = mirrorToolFacePlane(bodyID: bodyHit.bodyID, triangleIndex: bodyHit.triangleIndex) {
                 let hitF = ray.point(at: bodyHit.distance)
@@ -292,22 +318,6 @@ extension EditorViewModel {
                 rebuildMirrorToolPreview()
             }
             return
-        }
-
-        if !state.hasTargets,
-           let shapeHit = profileHit(ray: ray).flatMap({ $0.profile.sourceEntityIDs.isEmpty ? nil : $0 }) {
-            state.bodies = []
-            state.planeTargets = []
-            state.failureMessage = nil
-            state.sketchTarget = .init(sketchID: shapeHit.sketchID, entityIDs: shapeHit.profile.sourceEntityIDs)
-            state.pickMode = .plane
-            armedMirrorTool = state
-            mirrorTargets = []
-            mirrorPlaneTargetID = nil
-            mirrorSketchTarget = (shapeHit.sketchID, shapeHit.profile.sourceEntityIDs)
-            selectedSketchEntityIDs = shapeHit.profile.sourceEntityIDs
-            mode = .pickingMirrorPlane
-            rebuildMirrorToolPreview()
         }
     }
 
@@ -415,6 +425,12 @@ extension EditorViewModel {
         if !targetBodies.isEmpty {
             let bodyBuilt = mirrorBodyCommands(
                 sources: targetBodies, across: plane, keepOriginals: state.keepOriginal)
+            if bodyBuilt.commands.isEmpty {
+                mirrorPlaneTargetID = nil
+                reportFailure(L("Mirror produced no geometry."))
+                mode = .idle
+                return
+            }
             commands.append(contentsOf: bodyBuilt.commands)
             resultingBodies = bodyBuilt.resultIDs
         }
