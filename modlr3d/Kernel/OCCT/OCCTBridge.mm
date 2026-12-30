@@ -6038,8 +6038,10 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                 if (si.Value().ShapeType() != TopAbs_SHELL) continue;
                 for (TopoDS_Iterator fi(si.Value(), Standard_False); fi.More(); fi.Next()) {
                     const TopoDS_Shape f = fi.Value();
+                    // Copy kept faces before sewing so `input`'s sub-shapes are never mutated.
                     const TopoDS_Shape img = newFace.IsBound(f)
-                        ? newFace.Find(f).Oriented(f.Orientation()) : f;
+                        ? newFace.Find(f).Oriented(f.Orientation())
+                        : BRepBuilderAPI_Copy(f).Shape().Oriented(f.Orientation());
                     orderedFaces.push_back({img, f.Orientation()});
                     sewing.Add(img);
                 }
@@ -6172,6 +6174,7 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                 }
                 if (!faceArgs.IsEmpty()) {
                     BOPAlgo_MakerVolume mv;
+                    mv.SetNonDestructive(Standard_True);
                     mv.SetArguments(faceArgs);
                     mv.SetIntersect(Standard_True);
                     mv.SetRunParallel(Standard_True);

@@ -441,8 +441,8 @@ final class RotateAroundAxisStateTests: XCTestCase {
         XCTAssertTrue(state.hasPreview)
         XCTAssertTrue(state.canApply)
 
-        // Zero and 360-multiple angles block apply
-        for noChange in [0.0, 360.0, -360.0, 720.0, -720.0] {
+        // Zero, 360-multiple, and non-finite angles block apply
+        for noChange in [0.0, 360.0, -360.0, 720.0, -720.0, .nan, .infinity, -.infinity] {
             state.angleDegrees = noChange
             XCTAssertTrue(state.isNoChangeAngle, "Expected no-change for \(noChange)")
             XCTAssertFalse(state.canApply, "Expected canApply false for \(noChange)")

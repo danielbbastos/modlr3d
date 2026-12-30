@@ -111,7 +111,8 @@ nonisolated struct RotateAroundAxisState: Equatable {
     }
 
     var isNoChangeAngle: Bool {
-        abs(angleDegrees.remainder(dividingBy: 360.0)) < 1e-6
+        guard angleDegrees.isFinite else { return true }
+        return abs(angleDegrees.remainder(dividingBy: 360.0)) < 1e-6
     }
 
     var canApply: Bool {

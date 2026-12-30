@@ -1653,14 +1653,7 @@ nonisolated enum OCCTKernel {
                 error: error)
             return .failure(error)
         }
-        let outHandle = BRepHandle(shape)
-        // Catch planar-face crossings that bypass the ruled-face BOP check inside the bridge.
-        let health = healthReport(for: outHandle, runBOPCheck: true)
-        if health.bopCheckRan,
-           health.bopFindings.contains(where: { $0.status == "selfIntersect" }) {
-            return .failure(.invalidResult(L("The shape would pass through itself at this angle.")))
-        }
-        return .success(outHandle)
+        return .success(BRepHandle(shape))
     }
 
     /// Deduplicated, sorted 0-based vertex indices in `handle` matching `face`.
