@@ -202,6 +202,10 @@ nonisolated struct PointMarker: Equatable {
     var style: Style = .picked
     /// Drawn over every body (a handle), not hidden behind them.
     var onTop = false
+    /// Drawn faintly where a body hides it (snap dots inside or behind a solid).
+    var showsThrough = false
+
+    static let hiddenOpacity: Float = 0.6
 }
 
 /// Viewport display mode (spec §16.4). `.shaded` is the pre-mode renderer

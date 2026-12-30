@@ -4,6 +4,8 @@
 //
 
 import XCTest
+import SwiftData
+import Euclid
 import simd
 @testable import modlr3d
 
@@ -481,5 +483,106 @@ final class TranslateToolStateTests: XCTestCase {
         XCTAssertNil(removed.faceBodyID)
         XCTAssertFalse(removed.hasTargets)
         XCTAssertEqual(removed.active, .bodies)
+    }
+}
+
+@MainActor
+final class TranslateToolDotVisibilityTests: XCTestCase {
+    private static var retained: [EditorViewModel] = []
+
+    private func makeViewModel() throws -> EditorViewModel {
+        let schema = Schema([
+            Project.self, PersistedBody.self, PersistedSketch.self,
+            PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
+        ])
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Translate Dots")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retained.append(vm)
+        return vm
+    }
+
+    private func makeCylinder(radius: Double = 10, height: Double = 20) throws -> Body {
+        let plane = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, 1))
+        let ids = [UUID(), UUID(), UUID(), UUID()]
+        let rect = Profile(loop: [SIMD2(0, 0), SIMD2(radius, 0), SIMD2(radius, height), SIMD2(0, height)],
+                           kind: .polygonal, sourceEntityIDs: Set(ids), edgeEntityIDs: ids)
+        let solid = try XCTUnwrap(OCCTKernel.revolveSolid(
+            outer: rect, holes: [], plane: plane,
+            axisOrigin: .zero, axisDirection: SIMD3(0, 0, 1), angleRadians: 2 * .pi))
+        var body = Body(id: BodyID(), name: "Cylinder", transform: .identity, primitive: nil,
+                        euclidMesh: Euclid.Mesh([]), revision: 0)
+        XCTAssertTrue(body.adoptBRep(solid))
+        return body
+    }
+
+    private func contains(_ points: [SIMD3<Double>], _ p: SIMD3<Double>, tol: Double = 1e-3) -> Bool {
+        points.contains { simd_length($0 - p) <= tol }
+    }
+
+    func testCylinderDotsIncludeCenterAndCapCentersAndBottomRimDots() throws {
+        let vm = try makeViewModel()
+        let cylinder = try makeCylinder(radius: 10, height: 20)
+        vm.session.document.bodies = [cylinder]
+
+        let dots = vm.translateDots(for: cylinder)
+        XCTAssertTrue(contains(dots, SIMD3(0, 0, 10)), "cylinder mid-axis center")
+        XCTAssertTrue(contains(dots, SIMD3(0, 0, 0)), "bottom cap center")
+        XCTAssertTrue(contains(dots, SIMD3(0, 0, 20)), "top cap center")
+        XCTAssertTrue(contains(dots, SIMD3(10, 0, 0)), "bottom rim start/seam dot")
+        XCTAssertTrue(contains(dots, SIMD3(-10, 0, 0)), "bottom rim midpoint dot")
+    }
+
+    func testTranslateHintMarkersShowThrough() throws {
+        let vm = try makeViewModel()
+        let cylinder = try makeCylinder(radius: 10, height: 20)
+        vm.session.document.bodies = [cylinder]
+        vm.selection = [cylinder.id]
+        vm.beginTranslatePick()
+
+        let hints = vm.translatePointMarkers.filter { $0.style == .hint }
+        XCTAssertFalse(hints.isEmpty)
+        XCTAssertTrue(hints.allSatisfy(\.showsThrough))
+    }
+
+    func testTranslateTapPicksOccludedDots() throws {
+        let vm = try makeViewModel()
+        let cylinder = try makeCylinder(radius: 10, height: 20)
+        vm.session.document.bodies = [cylinder]
+        vm.selection = [cylinder.id]
+        vm.beginTranslatePick()
+
+        // Ray from +Y pointing directly at the cylinder center (0, 0, 10),
+        // occluded by the cylinder's outer wall at y = 10 and clear of the +X seam midpoint (10, 0, 10).
+        let centerRay = Ray(origin: SIMD3<Float>(0, 50, 10), direction: SIMD3<Float>(0, -1, 0))
+        vm.handleTranslateToolTap(ray: centerRay)
+        let pickedCenter = try XCTUnwrap(vm.translateTool?.start)
+        XCTAssertEqual(simd_length(pickedCenter - SIMD3(0, 0, 10)), 0, accuracy: 1e-3)
+
+        // Clear start and pick the bottom cap center through the cylinder wall
+        // (off the X axis so it does not pass straight through the seam rim dot at (10, 0, 0)).
+        vm.clearTranslatePoint(.start)
+        let bottomRay = Ray(origin: SIMD3<Float>(0, 50, 0), direction: SIMD3<Float>(0, -1, 0))
+        vm.handleTranslateToolTap(ray: bottomRay)
+        let pickedBottom = try XCTUnwrap(vm.translateTool?.start)
+        XCTAssertEqual(simd_length(pickedBottom - SIMD3(0, 0, 0)), 0, accuracy: 1e-3)
+
+        // Clear start and pick a buried dot on a revealed face behind the cylinder.
+        vm.clearTranslatePoint(.start)
+        let buried = SIMD3<Double>(-4, 0, 6)
+        vm.translateRevealedFace = ConstructionPointHost(
+            bodyID: cylinder.id,
+            meshRevision: cylinder.meshRevision,
+            triangles: [0],
+            hints: [buried]
+        )
+        let buriedRay = Ray(origin: SIMD3<Float>(50, 0, 6), direction: SIMD3<Float>(-1, 0, 0))
+        vm.handleTranslateToolTap(ray: buriedRay)
+        let pickedBuried = try XCTUnwrap(vm.translateTool?.start)
+        XCTAssertEqual(simd_length(pickedBuried - buried), 0, accuracy: 1e-3)
     }
 }
