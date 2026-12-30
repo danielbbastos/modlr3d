@@ -269,7 +269,7 @@ final class EditorViewModel {
     /// Surface an unexpected failure (kernel produced nothing, rebuild or
     /// export broke) as an error alert.
     func reportFailure(_ message: String) {
-        errorMessage = message
+        errorMessage = Localization.sentenceCase(message)
     }
 
     /// Short, non-blocking explanation shown as a pill — e.g. why a tool is
@@ -283,7 +283,7 @@ final class EditorViewModel {
     var lastSTEPReadSummary: STEPReadSummary?
 
     func showNotice(_ text: String) {
-        notice = text
+        notice = Localization.sentenceCase(text)
         noticeToken &+= 1
         let token = noticeToken
         Task { [weak self] in

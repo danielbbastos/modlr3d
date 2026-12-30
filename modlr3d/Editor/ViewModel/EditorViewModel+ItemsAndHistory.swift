@@ -1864,7 +1864,7 @@ extension EditorViewModel {
         switch error {
         case let .brokenRef(message): return L("Broken reference: \(message)")
         case .emptyGeometry: return L("Empty geometry")
-        case let .kernelFailure(message): return message
+        case let .kernelFailure(message): return Localization.sentenceCase(message)
         }
     }
 }

@@ -336,6 +336,11 @@ nonisolated enum BodyToolText {
     struct Status: Equatable {
         var text: String
         var isFailure: Bool
+
+        init(text: String, isFailure: Bool) {
+            self.text = isFailure ? Localization.sentenceCase(text) : text
+            self.isFailure = isFailure
+        }
     }
 
     /// Chamfer / Fillet: the kernel's refusal while edges are picked, else
@@ -363,6 +368,12 @@ nonisolated enum BodyToolText {
                       isFailure: false)
     }
 
+    static func shellSelectionCount(hasBody: Bool, openFaces: Int) -> String? {
+        if openFaces > 0 { return SelectionCountText.text(edges: 0, faces: openFaces, bodies: 0) }
+        if hasBody { return SelectionCountText.text(edges: 0, faces: 0, bodies: 1) }
+        return nil
+    }
+
     static func shellInstruction(hasBody: Bool, openFaces: Int = 0) -> String {
         if !hasBody { return L("Tap a body to shell") }
         return openFaces > 0
@@ -374,7 +385,12 @@ nonisolated enum BodyToolText {
     /// refused.
     static func replaceFaceStatus(refusal: String?) -> Status? {
         guard let refusal, !refusal.isEmpty else { return nil }
-        return Status(text: refusal.prefix(1).uppercased() + refusal.dropFirst(), isFailure: true)
+        return Status(text: refusal, isFailure: true)
+    }
+
+    static func replaceFaceSelectionCount(hasSource: Bool, hasTarget: Bool) -> String? {
+        let count = (hasSource ? 1 : 0) + (hasTarget ? 1 : 0)
+        return SelectionCountText.text(edges: 0, faces: count, bodies: 0)
     }
 
     static func replaceFaceInstruction(hasSource: Bool, hasTarget: Bool) -> String {
@@ -389,6 +405,12 @@ nonisolated enum BodyToolText {
         if !hasPreview { return Status(text: L("The surrounding faces can't heal that"), isFailure: true) }
         return Status(text: LCount(count, one: "\(count) face to delete", other: "\(count) faces to delete"),
                       isFailure: false)
+    }
+
+    static func deleteFaceSelectionCount(hasBody: Bool, faceCount: Int) -> String? {
+        if faceCount > 0 { return SelectionCountText.text(edges: 0, faces: faceCount, bodies: 0) }
+        if hasBody { return SelectionCountText.text(edges: 0, faces: 0, bodies: 1) }
+        return nil
     }
 
     static func deleteFaceInstruction(hasBody: Bool) -> String {

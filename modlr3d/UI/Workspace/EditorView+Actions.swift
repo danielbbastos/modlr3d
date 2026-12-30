@@ -2427,7 +2427,7 @@ extension EditorView {
             ) {
                 Button("OK") { viewModel.errorMessage = nil }
             } message: {
-                Text(viewModel.errorMessage ?? "")
+                Text(Localization.sentenceCase(viewModel.errorMessage ?? ""))
             }
             .onChange(of: viewModel.session.lastSaveError) { _, saveError in
                 // A failed SwiftData save means recent work isn't reaching

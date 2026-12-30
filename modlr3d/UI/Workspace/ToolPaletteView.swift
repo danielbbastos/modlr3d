@@ -378,17 +378,29 @@ struct ToolPaletteView: View {
             profileCount: outline.spansSketches ? outline.pickedProfileCount : 1)
     }
 
-    /// The count under Cancel selection while a body tool is armed: the
-    /// blend counts its edges ("2 edges"), never its failure.
+    /// The count under Cancel selection while a body tool is armed: always
+    /// the items selected, never a failure message.
     private func bodyToolCountText(_ tool: BodyTool) -> String? {
         switch tool {
         case .chamfer, .fillet:
             let count = viewModel.blendSelectedEdges.isEmpty ? 0 : viewModel.blendSelectedEdgeCount
             return SelectionCountText.text(edges: count, faces: 0, bodies: 0)
+        case .shell:
+            return BodyToolText.shellSelectionCount(
+                hasBody: viewModel.shellBodyID != nil,
+                openFaces: viewModel.shellSelectedFaces.count)
+        case .deleteFace:
+            return BodyToolText.deleteFaceSelectionCount(
+                hasBody: viewModel.deleteFaceBodyID != nil,
+                faceCount: viewModel.deleteFaceTargets.count)
+        case .replaceFace:
+            return BodyToolText.replaceFaceSelectionCount(
+                hasSource: viewModel.replaceSourceFace != nil,
+                hasTarget: viewModel.replaceTargetPlane != nil)
         case .union, .subtract, .intersect:
             return viewModel.booleanToolCountText
         default:
-            return ToolPillContent.bodyStatus(tool, viewModel)?.text
+            return nil
         }
     }
 
