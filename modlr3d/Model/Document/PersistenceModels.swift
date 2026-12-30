@@ -62,6 +62,8 @@ final class Project {
     var formatVersion: Int = 1
 
     /// The newest store format this build reads AND writes.
+    /// Persisted coordinates are stored in the app's native Z-up world frame;
+    /// pre-release Y-up project files are intentionally unsupported.
     static let currentFormatVersion = 1
 
     /// The gallery folder this design sits in (`ProjectFolder.folderID`);

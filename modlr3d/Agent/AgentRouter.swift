@@ -352,7 +352,7 @@ nonisolated enum AgentRouter {
                               message: "/v1/export?format= takes one of "
                                      + AgentExportFormat.allCases.map(\.rawValue).joined(separator: ", ")
                                      + " (default stl); optional body=<uuid>[,<uuid>…] from /v1/state, "
-                                     + "up=z to export in Z-up for a slicer, "
+                                     + "up=z (native Z-up, accepted for compatibility), "
                                      + "mtllib=<name>.mtl for an obj that names its materials.")
             }
             // An OBJ's materials live in a file beside it, which the OBJ
@@ -366,7 +366,7 @@ nonisolated enum AgentRouter {
             let up = (request.query["up"] ?? "y").lowercased()
             guard up == "y" || up == "z" else {
                 return .reply(status: 400, error: "bad_up_axis",
-                              message: "up= is y (the app's world, default) or z (slicers, most CAD).")
+                              message: "up= is z (the app's native Z-up world) or y (legacy compatibility).")
             }
             let ids = (request.query["body"] ?? "").split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }

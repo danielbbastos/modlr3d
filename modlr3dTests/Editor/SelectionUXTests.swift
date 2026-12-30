@@ -777,4 +777,45 @@ final class SelectionUXTests: XCTestCase {
             }
         }
     }
+
+    func testFillBatchesExcludesArmedProfiles() throws {
+        let vm = try makeViewModel()
+        let sketch = Sketch(
+            name: "TwoCircles",
+            plane: .worldXY,
+            entities: [
+                .circle(id: UUID(), center: SIMD2(0, 0), radius: 5),
+                .circle(id: UUID(), center: SIMD2(20, 0), radius: 5),
+            ]
+        )
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        let profiles = ProfileDetector.detectProfiles(in: sketch)
+        XCTAssertEqual(profiles.count, 2)
+
+        XCTAssertEqual(vm.fillBatches(for: sketch).count, 2)
+        XCTAssertEqual(vm.fillBatches(for: sketch, excluding: [profiles[0]]).count, 1)
+        XCTAssertEqual(vm.fillBatches(for: sketch, excluding: profiles).count, 0)
+    }
+
+    func testNestedOrthographicModesRestoreOriginalPerspectiveFOV() throws {
+        let vm = try makeViewModel()
+        vm.setFieldOfView(28)
+        XCTAssertFalse(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 28, accuracy: 1e-9)
+
+        // Outer ortho mode: plane view enters ortho.
+        vm.beginPlaneView(.worldXY, standard: true, cut: false)
+        XCTAssertTrue(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 0, accuracy: 1e-9)
+
+        // Nested ortho mode: enter and exit sketch while already ortho.
+        vm.beginSketch(on: .worldXY, tool: .line)
+        XCTAssertTrue(vm.orthographicEnabled)
+        vm.finishSketch()
+
+        // Exiting the outer plane view restores the user's original 28° FOV.
+        vm.endPlaneView()
+        XCTAssertFalse(vm.orthographicEnabled)
+        XCTAssertEqual(vm.fieldOfViewDegrees, 28, accuracy: 1e-9)
+    }
 }

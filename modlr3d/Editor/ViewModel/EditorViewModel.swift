@@ -3490,7 +3490,7 @@ final class EditorViewModel {
 
     var fillCache: [SketchID: (
         entities: [SketchEntity], construction: Set<UUID>, seeds: [SIMD2<Double>],
-        entries: [(sourceEntityIDs: Set<UUID>, area: Double, centroid: SIMD2<Double>, batch: SketchFillBatch)],
+        entries: [(id: UUID, sourceEntityIDs: Set<UUID>, area: Double, centroid: SIMD2<Double>, batch: SketchFillBatch)],
         consumed: Set<UUID>
     )] = [:]
 

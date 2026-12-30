@@ -136,7 +136,7 @@ final class AgentMCPTests: XCTestCase {
         let result = object(reply(AgentMCP.plan(for: rpc("initialize", params: ["protocolVersion": "2025-03-26"]))))["result"] as? [String: Any]
         XCTAssertEqual(result?["protocolVersion"] as? String, "2025-03-26")
         XCTAssertEqual((result?["serverInfo"] as? [String: Any])?["name"] as? String, "modlr")
-        XCTAssertTrue((result?["instructions"] as? String ?? "").contains("Y is up"))
+        XCTAssertTrue((result?["instructions"] as? String ?? "").contains("Z is up"))
     }
 
     func testAnUnknownProtocolFallsBackToOurNewest() {
