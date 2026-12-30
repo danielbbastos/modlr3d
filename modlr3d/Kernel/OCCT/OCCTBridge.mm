@@ -5807,23 +5807,6 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
             newEdge.Bind(fwd, out);
             return out;
         };
-        auto orientToMatch = [](const TopoDS_Edge &refEdge, const TopoDS_Edge &otherEdge) -> TopoDS_Edge {
-            BRepAdaptor_Curve c1(refEdge), c2(otherEdge);
-            if (c1.IsClosed() && c2.IsClosed()) {
-                // Closed curves (e.g. full cylinder rims) keep their rigid-transform
-                // winding; reversing them at angles > 90° would create a pinched hourglass.
-                return otherEdge;
-            }
-            const gp_Pnt p1a = c1.Value(c1.FirstParameter());
-            const gp_Pnt p1b = c1.Value(c1.LastParameter());
-            const gp_Pnt p2a = c2.Value(c2.FirstParameter());
-            const gp_Pnt p2b = c2.Value(c2.LastParameter());
-            gp_Vec d1(p1a, p1b), d2(p2a, p2b);
-            if (d1.Magnitude() > 1e-9 && d2.Magnitude() > 1e-9 && d1.Dot(d2) < 0.0) {
-                return TopoDS::Edge(otherEdge.Reversed());
-            }
-            return otherEdge;
-        };
         auto midNormal = [](const TopoDS_Face &face) -> gp_Vec {
             Standard_Real u1, u2, v1, v2;
             BRepTools::UVBounds(face, u1, u2, v1, v2);
@@ -5909,8 +5892,18 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                     const TopoDS_Edge mE = imageEdgeForRuled(movedEdges[0]);
                     const TopoDS_Edge kE = imageEdgeForRuled(keptEdges[0]);
                     if (!mE.IsNull() && !kE.IsNull()) {
-                        const TopoDS_Edge mAligned = orientToMatch(kE, mE);
-                        rf = BRepFill::Face(kE, mAligned);
+                        BRepAdaptor_Curve ck(kE), cm(mE);
+                        if (ck.IsClosed() && cm.IsClosed()) {
+                            // Closed curves (e.g. full cylinder rims) keep their rigid-transform
+                            // winding; reversing them at angles > 90° would create a pinched hourglass.
+                            rf = BRepFill::Face(kE, mE);
+                        } else {
+                            // Open edges/arcs use their original loop-traversal order (with the
+                            // opposite edge reversed), avoiding world dot-product flips past 90°.
+                            const TopoDS_Edge kOriented = TopoDS::Edge(kE.Oriented(keptEdges[0].Orientation()));
+                            const TopoDS_Edge mOriented = TopoDS::Edge(mE.Oriented(movedEdges[0].Orientation()).Reversed());
+                            rf = BRepFill::Face(kOriented, mOriented);
+                        }
                     }
                 }
             }
@@ -6201,7 +6194,16 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                                 if (srcN.Magnitude() < 1e-9) continue;
                                 gp_Vec srcUnit = srcN.Normalized();
                                 if (src.Orientation() == TopAbs_REVERSED) srcUnit.Reverse();
-                                for (const TopoDS_Shape &mf : mv.Modified(src)) {
+                                const TopTools_ListOfShape &modified = mv.Modified(src);
+                                TopTools_ListOfShape images;
+                                if (modified.IsEmpty()) {
+                                    images.Append(src);
+                                } else {
+                                    for (const TopoDS_Shape &m : modified) {
+                                        images.Append(m);
+                                    }
+                                }
+                                for (const TopoDS_Shape &mf : images) {
                                     if (mf.ShapeType() != TopAbs_FACE) continue;
                                     // Check if `mf` belongs to `cand`.
                                     bool inCand = false;
