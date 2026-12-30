@@ -338,7 +338,7 @@ extension EditorViewModel {
               let body = session.document.body(with: id) else { return }
         let tapped = ray.flatMap { HitTester.pickBody(ray: $0, in: scene) }
         let side = ray.map { -simd_normalize(SIMD3<Double>($0.direction)) }
-            ?? cameraControl?.cameraSide ?? SIMD3(0, 1, 0)
+            ?? cameraControl?.cameraSide ?? SIMD3(0, 0, 1)
         var seen = Set<Int>()
         var best: (reference: PlaneOffsetReference, score: Double)?
         for triangle in Self.triangles(of: body, alongEdgeFrom: start, to: end) where !seen.contains(triangle) {

@@ -373,8 +373,8 @@ nonisolated struct SignatureNaming: TopoNaming {
     }
 
     private func rolesForCylinder(_ faces: [EnumeratedFace]) -> [FaceRole] {
-        // Axis from the fitted side surface, else the primitive's +Y build axis.
-        var axis = SIMD3<Double>(0, 1, 0)
+        // Axis from the fitted side surface, else the primitive's +Z build axis.
+        var axis = SIMD3<Double>(0, 0, 1)
         for face in faces {
             if let cyl = face.cylinder { axis = Self.unit(cyl.axisDir); break }
         }
@@ -403,7 +403,7 @@ nonisolated struct SignatureNaming: TopoNaming {
                                     areas: planar.map { faces[$0].signature.area },
                                     profileArea: profileArea).map { (planar[$0.0], planar[$0.1]) }
 
-        var axis = SIMD3<Double>(0, 1, 0)
+        var axis = SIMD3<Double>(0, 0, 1)
         var capCenter = SIMD3<Double>.zero
         if let (i, j) = bestPair {
             let ti = simd_dot(faces[i].signature.centroid, Self.unit(faces[i].signature.normal))
