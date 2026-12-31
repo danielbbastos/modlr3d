@@ -7092,6 +7092,7 @@ static bool M3DShellHasFoldedOffset(const TopoDS_Shape &shape) {
         if (std::fabs(d) <= 1.0e-9) continue;
         Handle(Geom_Surface) basis = off->BasisSurface();
         if (basis.IsNull()) continue;
+        if (!Handle(Geom_Plane)::DownCast(basis).IsNull()) continue;
 
         Standard_Real u0, u1, v0, v1;
         BRepTools::UVBounds(face, u0, u1, v0, v1);
@@ -7099,7 +7100,7 @@ static bool M3DShellHasFoldedOffset(const TopoDS_Shape &shape) {
             !std::isfinite(v0) || !std::isfinite(v1)) continue;
         if (u1 - u0 <= 1.0e-9 || v1 - v0 <= 1.0e-9) continue;
 
-        constexpr int kGrid = 24;
+        constexpr int kGrid = 12;
         GeomLProp_SLProps props(basis, 2, 1.0e-6);
         BRepClass_FaceClassifier fclass;
         for (int iu = 0; iu <= kGrid; ++iu) {

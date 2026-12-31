@@ -160,6 +160,9 @@ extension EditorViewModel {
                 await MainActor.run { [weak self] in
                     guard let self, self.shellInwardCapGeneration == generation else { return }
                     self.shellInwardCapPending = nil
+                    if !token.isCancelled, PreviewKernelGate.isCurrent(ticket) {
+                        self.shellInwardCapExhausted = key
+                    }
                 }
                 return
             }
