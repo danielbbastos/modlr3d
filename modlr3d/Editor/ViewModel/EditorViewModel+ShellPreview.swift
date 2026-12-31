@@ -126,6 +126,7 @@ extension EditorViewModel {
         shellInwardCapCancelToken?.cancel()
         shellInwardCapCancelToken = nil
         shellInwardCapPending = nil
+        shellInwardCapExhausted = nil
         shellInwardCap = nil
         shellInwardCapGeneration &+= 1
     }
@@ -140,7 +141,8 @@ extension EditorViewModel {
         guard shellIsAnalytic(source), let brep = source.brep,
               let key = currentShellCapKey else { return }
         if (shellInwardCap?.key == key && shellInwardCap?.isExact == true)
-            || shellInwardCapPending == key { return }
+            || shellInwardCapPending == key
+            || shellInwardCapExhausted == key { return }
         shellInwardCapCancelToken?.cancel()
         let token = OCCTCancelToken()
         shellInwardCapCancelToken = token
@@ -162,13 +164,14 @@ extension EditorViewModel {
                 }
                 return
             }
-            let tol = OCCTKernel.matchTolerance(for: copy)
             // Running on the private `deepCopy` outside `PreviewKernelGate` mirrors
             // `requestBlendDragCap` so live previews and commits are not blocked on the gate lock.
-            let est = await Task.detached(priority: .utility) {
-                OCCTKernel.withCancelToken(token) {
+            let (tol, est) = await Task.detached(priority: .utility) { () -> (Double, Double) in
+                let tol = OCCTKernel.matchTolerance(for: copy)
+                let est = OCCTKernel.withCancelToken(token) {
                     OCCTKernel.estimatedInwardShellCap(copy, openingAt: openPoints, tolerance: tol)
                 }
+                return (tol, est)
             }.value
             if est > 0, !token.isCancelled {
                 await MainActor.run { [weak self] in
@@ -199,10 +202,13 @@ extension EditorViewModel {
                 self.shellInwardCapPending = nil
                 guard self.currentShellCapKey == key else { return }
                 if exact > 0, !token.isCancelled {
+                    self.shellInwardCapExhausted = nil
                     self.shellInwardCap = ShellInwardCap(key: key, value: exact, isExact: true)
                     if self.isDraggingShellThickness || self.shellThickness > exact + 1e-6 {
                         self.updateShellPreview()
                     }
+                } else if !token.isCancelled {
+                    self.shellInwardCapExhausted = key
                 }
             }
         }

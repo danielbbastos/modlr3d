@@ -3071,6 +3071,7 @@ final class EditorViewModel {
     }
     var shellInwardCap: ShellInwardCap?
     var shellInwardCapPending: ShellCapKey?
+    var shellInwardCapExhausted: ShellCapKey?
     var shellInwardCapGeneration: UInt64 = 0
     var shellInwardCapCancelToken: OCCTCancelToken?
     #if DEBUG
