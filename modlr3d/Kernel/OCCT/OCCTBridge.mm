@@ -7620,9 +7620,11 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
 
         constexpr double kBudgetSeconds = 12.0;
         const CFAbsoluteTime budgetEnd = CFAbsoluteTimeGetCurrent() + kBudgetSeconds;
+        auto aborted = [&]() -> bool {
+            return M3DIsThreadCancelled() || CFAbsoluteTimeGetCurrent() >= budgetEnd;
+        };
         auto shellBuilds = [&](double t) -> bool {
-            if (!(t > 0.0) || M3DIsThreadCancelled()) return false;
-            if (CFAbsoluteTimeGetCurrent() >= budgetEnd) return false;
+            if (!(t > 0.0) || aborted()) return false;
             M3DSkipValidationScope skipVal;
             OCCTOpStatus *attempt = [[OCCTOpStatus alloc] init];
             OCCTShape *built = M3DShellPrepared(shape, input, openFaces, t,
@@ -7633,15 +7635,17 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
         double lo = 0.0;
         double hi = hiBox;
         if (est > 0.0 && est < hiBox * 0.99) {
-            if (shellBuilds(est)) {
+            const bool estOk = shellBuilds(est);
+            if (aborted()) return 0.0;
+            if (estOk) {
                 lo = est;
                 double probe = std::min(hiBox, est * 1.15);
                 bool foundUpper = false;
                 while (probe < hiBox - 1.0e-6) {
-                    if (M3DIsThreadCancelled() || CFAbsoluteTimeGetCurrent() >= budgetEnd) {
-                        return lo;
-                    }
-                    if (!shellBuilds(probe)) {
+                    if (aborted()) return 0.0;
+                    const bool probeOk = shellBuilds(probe);
+                    if (aborted()) return 0.0;
+                    if (!probeOk) {
                         hi = probe;
                         foundUpper = true;
                         break;
@@ -7650,24 +7654,32 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
                     probe = std::min(hiBox, probe * 1.15);
                 }
                 if (!foundUpper) {
-                    if (shellBuilds(hiBox)) return hiBox;
+                    const bool hiBoxOk = shellBuilds(hiBox);
+                    if (aborted()) return 0.0;
+                    if (hiBoxOk) return hiBox;
                     hi = hiBox;
                 }
             } else {
                 hi = est;
             }
         } else {
-            if (shellBuilds(hiBox)) return hiBox;
+            const bool hiBoxOk = shellBuilds(hiBox);
+            if (aborted()) return 0.0;
+            if (hiBoxOk) return hiBox;
         }
 
-        for (int step = 0; step < 7; ++step) {
-            if (M3DIsThreadCancelled() || CFAbsoluteTimeGetCurrent() >= budgetEnd) break;
+        for (int step = 0; step < 12; ++step) {
+            if (aborted()) return 0.0;
             if (hi - lo <= std::max(0.15, 0.004 * hi)) break;
             const double mid = 0.5 * (lo + hi);
-            if (shellBuilds(mid)) lo = mid;
+            const bool midOk = shellBuilds(mid);
+            if (aborted()) return 0.0;
+            if (midOk) lo = mid;
             else hi = mid;
         }
-        return lo > 0.0 ? lo : 0.0;
+        if (aborted()) return 0.0;
+        if (hi - lo > std::max(0.15, 0.004 * hi)) return 0.0;
+        return (hi > 0.0) ? hi : 0.0;
     } catch (...) {
         return 0.0;
     }

@@ -155,7 +155,7 @@ extension EditorViewModel {
                 guard !token.isCancelled else { return nil }
                 return PreviewKernelGate.run(ticket) { OCCTKernel.deepCopy(brep) } ?? nil
             }.value
-            guard let copy, !token.isCancelled else {
+            guard let copy, !token.isCancelled, PreviewKernelGate.isCurrent(ticket) else {
                 await MainActor.run { [weak self] in
                     guard let self, self.shellInwardCapGeneration == generation else { return }
                     self.shellInwardCapPending = nil
@@ -163,6 +163,8 @@ extension EditorViewModel {
                 return
             }
             let tol = OCCTKernel.matchTolerance(for: copy)
+            // Running on the private `deepCopy` outside `PreviewKernelGate` mirrors
+            // `requestBlendDragCap` so live previews and commits are not blocked on the gate lock.
             let est = await Task.detached(priority: .utility) {
                 OCCTKernel.withCancelToken(token) {
                     OCCTKernel.estimatedInwardShellCap(copy, openingAt: openPoints, tolerance: tol)
@@ -178,6 +180,13 @@ extension EditorViewModel {
                     self.shellInwardCap = ShellInwardCap(key: key, value: est, isExact: false)
                     if self.isDraggingShellThickness { self.updateShellPreview() }
                 }
+            }
+            guard !token.isCancelled, PreviewKernelGate.isCurrent(ticket) else {
+                await MainActor.run { [weak self] in
+                    guard let self, self.shellInwardCapGeneration == generation else { return }
+                    self.shellInwardCapPending = nil
+                }
+                return
             }
             let exact = await Task.detached(priority: .utility) {
                 OCCTKernel.withCancelToken(token) {
@@ -464,7 +473,8 @@ extension EditorViewModel {
         if isDraggingShellThickness {
             let sign = shellThickness > 0
             let refusedLimit = shellDragRefused[sign]
-            let capLimit = sign ? usableShellInwardCap?.value : nil
+            let capLimit: Double? = (sign && usableShellInwardCap?.isExact == true)
+                ? usableShellInwardCap?.value : nil
             let hitRefused = refusedLimit.map { abs(shellThickness) >= $0 - 1e-6 } ?? false
             let hitCap = capLimit.map { abs(shellThickness) > $0 + 1e-6 } ?? false
             if hitRefused || hitCap {

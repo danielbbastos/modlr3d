@@ -323,4 +323,16 @@ extension KernelShellTests {
             filleted, openingAt: [], tolerance: OCCTKernel.matchTolerance(for: filleted))
         XCTAssertGreaterThanOrEqual(boxEst, 9.0)
     }
+
+    func testMaxInwardShellThicknessReturnsZeroWhenCancelled() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let tol = OCCTKernel.matchTolerance(for: box)
+        let token = OCCTCancelToken()
+        token.cancel()
+        let result = OCCTKernel.withCancelToken(token) {
+            OCCTKernel.maxInwardShellThickness(box, openingAt: [], tolerance: tol, corner: .round)
+        }
+        XCTAssertEqual(result, 0.0)
+    }
 }

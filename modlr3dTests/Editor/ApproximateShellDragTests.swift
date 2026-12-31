@@ -267,6 +267,26 @@ final class ApproximateShellDragTests: XCTestCase {
         XCTAssertEqual(vm.pullArrowState?.isValid, true)
     }
 
+    func testNonExactShellCapDoesNotHardBlockDrag() throws {
+        EditorViewModel.exactShellDragBudget = 60
+        EditorViewModel.approxPauseDelay = 10
+        EditorViewModel.shellCapSearchEnabled = false
+        let (vm, _) = try armedBox()
+        let key = try XCTUnwrap(vm.currentShellCapKey)
+        vm.shellInwardCap = EditorViewModel.ShellInwardCap(key: key, value: 0.5, isExact: false)
+        XCTAssertTrue(vm.beginShellDrag())
+        EditorViewModel.ShellPreviewDebug.reset()
+        vm.shellThickness = 1.5
+        XCTAssertFalse(vm.shellDragPastLimit, "non-exact estimate must not hard-block drag")
+        waitUntil("exact tick past non-exact estimate") {
+            vm.shellPreviewJobs.isIdle && vm.shellLastBuilt.map { abs($0.thickness - 1.5) < 1e-9 } == true
+        }
+        XCTAssertGreaterThan(EditorViewModel.ShellPreviewDebug.counts.all, 0,
+                             "drag past non-exact estimate must still query OCCT")
+        vm.endShellDrag()
+        waitUntil("release settles") { self.settled(vm) }
+    }
+
     /// Dragging past the refusal limit and then back to 0 clears
     /// `shellDragPastLimit`, turns the arrow valid again, and releasing settles
     /// at 0 instead of snapping back to where the drag started.
