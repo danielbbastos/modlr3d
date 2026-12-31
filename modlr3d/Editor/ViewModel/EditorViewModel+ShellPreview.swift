@@ -131,9 +131,8 @@ extension EditorViewModel {
         shellInwardCapGeneration &+= 1
     }
 
-    /// Run the hybrid inward shell cap off the main actor:
-    ///   1. Fast (< 2 ms) open-axis + major-face curvature upper bound
-    ///   2. Exact OCCT bisection on a private copy (never blocks live previews)
+    /// Compute the conservative inward shell cap off the main actor via OCCT
+    /// bisection on a private copy (never blocks live previews).
     func requestShellInwardCap(source: Body) {
         #if DEBUG
         guard Self.shellCapSearchEnabled else { return }
@@ -166,33 +165,9 @@ extension EditorViewModel {
             }
             // Running on the private `deepCopy` outside `PreviewKernelGate` mirrors
             // `requestBlendDragCap` so live previews and commits are not blocked on the gate lock.
-            let (tol, est) = await Task.detached(priority: .utility) { () -> (Double, Double) in
+            let exact = await Task.detached(priority: .utility) { () -> Double in
                 let tol = OCCTKernel.matchTolerance(for: copy)
-                let est = OCCTKernel.withCancelToken(token) {
-                    OCCTKernel.estimatedInwardShellCap(copy, openingAt: openPoints, tolerance: tol)
-                }
-                return (tol, est)
-            }.value
-            if est > 0, !token.isCancelled {
-                await MainActor.run { [weak self] in
-                    guard let self, self.shellInwardCapGeneration == generation,
-                          self.currentShellCapKey == key else { return }
-                    if self.shellInwardCap?.key == key && self.shellInwardCap?.isExact == true {
-                        return
-                    }
-                    self.shellInwardCap = ShellInwardCap(key: key, value: est, isExact: false)
-                    if self.isDraggingShellThickness { self.updateShellPreview() }
-                }
-            }
-            guard !token.isCancelled, PreviewKernelGate.isCurrent(ticket) else {
-                await MainActor.run { [weak self] in
-                    guard let self, self.shellInwardCapGeneration == generation else { return }
-                    self.shellInwardCapPending = nil
-                }
-                return
-            }
-            let exact = await Task.detached(priority: .utility) {
-                OCCTKernel.withCancelToken(token) {
+                return OCCTKernel.withCancelToken(token) {
                     OCCTKernel.maxInwardShellThickness(copy, openingAt: openPoints,
                                                        tolerance: tol, corner: key.corner)
                 }
@@ -204,7 +179,7 @@ extension EditorViewModel {
                 if exact > 0, !token.isCancelled {
                     self.shellInwardCapExhausted = nil
                     self.shellInwardCap = ShellInwardCap(key: key, value: exact, isExact: true)
-                    if self.isDraggingShellThickness || self.shellThickness > exact + 1e-6 {
+                    if self.isDraggingShellThickness {
                         self.updateShellPreview()
                     }
                 } else if !token.isCancelled {
@@ -549,23 +524,7 @@ extension EditorViewModel {
             return
         }
         // A settled change (arming, a face, the stepper, a typed value, the
-        // corner): if the exact inward cap is already known and exceeded,
-        // refuse immediately without calling OCCT (prevents resurrection).
-        if shellThickness > 0, let cap = usableShellInwardCap, cap.isExact,
-           shellThickness > cap.value + 1e-6 {
-            clearApproximateShellPreview()
-            settleShellPreviewJobs()
-            if let current = currentShellSessionInput {
-                shellPreviewRefused = (current, source.meshRevision,
-                                       "the wall thickness is out of range for this shape")
-            }
-            shellPreview = nil
-            shellLastBuilt = nil
-            shellPreviewSourceRevision = nil
-            shellPreviewHeld = false
-            return
-        }
-        // Otherwise show the mesh at once, then run the validated exact build.
+        // corner): the mesh at once, then the validated exact build.
         if shellCurrentInputRefused {
             clearApproximateShellPreview()
         } else if let current = currentShellSessionInput,

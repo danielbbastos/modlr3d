@@ -354,5 +354,10 @@ extension KernelShellTests {
             filleted, openingAt: [SIMD3(0, 0, 20)], thickness: 1.5,
             tolerance: OCCTKernel.matchTolerance(for: filleted), corner: .round).get()
         XCTAssertGreaterThan(OCCTKernel.volume(boxShelled), 0)
+
+        let sharpShelled = try OCCTKernel.shellResult(
+            filleted, openingAt: [SIMD3(0, 0, 20)], thickness: 1.5,
+            tolerance: OCCTKernel.matchTolerance(for: filleted), corner: .sharp).get()
+        XCTAssertGreaterThan(OCCTKernel.volume(sharpShelled), 0)
     }
 }
