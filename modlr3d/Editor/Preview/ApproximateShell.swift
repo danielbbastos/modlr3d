@@ -215,7 +215,10 @@ nonisolated enum ApproximateShell {
                 let axisBound = (hasPosOpen || hasNegOpen) ? Double(span[a]) : Double(span[a]) / 2
                 if axisBound < bound { bound = axisBound }
             }
-            if bound.isFinite { limit = min(limit, bound) }
+            if !bound.isFinite || bound <= 0 {
+                bound = Double(simd_length(span)) / 2
+            }
+            if bound > 0 { limit = min(limit, bound) }
         }
         return limit.isFinite ? Float(limit) : .infinity
     }

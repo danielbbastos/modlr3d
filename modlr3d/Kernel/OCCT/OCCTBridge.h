@@ -671,15 +671,6 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                         sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status;
 
-/// Fast (< 2 ms) upper-bound estimate of the maximum inward shell thickness
-/// for `shape` with the given open faces: open-face-aware bounding box span
-/// tightened by the minimum inward principal radius of curvature on major
-/// curved faces (>= 10% of non-open area, so small fillets never falsely cap).
-/// Returns 0 when unknown.
-+ (double)estimatedInwardShellCapForShape:(OCCTShape *)shape
-                            atWorldPoints:(NSData *)worldPoints
-                                tolerance:(double)tolerance;
-
 /// Returns a conservative inward shell thickness upper bound (`hi`, confirmed
 /// failing via bisection over real `M3DShellPrepared` builds including
 /// `M3DShellHasFoldedOffset`) so callers never wrongly refuse a buildable

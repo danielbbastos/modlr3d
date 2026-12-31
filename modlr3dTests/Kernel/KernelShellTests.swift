@@ -303,25 +303,22 @@ extension KernelShellTests {
         let tol = OCCTKernel.matchTolerance(for: bowl)
         let top = [SIMD3<Double>(0, 85, 0)]
 
-        let est = OCCTKernel.estimatedInwardShellCap(bowl, openingAt: top, tolerance: tol)
-        XCTAssertGreaterThanOrEqual(est, 65.0)
-        XCTAssertLessThanOrEqual(est, 72.5)
-
         let exact = OCCTKernel.maxInwardShellThickness(
             bowl, openingAt: top, tolerance: tol, corner: .round)
         XCTAssertGreaterThanOrEqual(exact, 70.0)
         XCTAssertLessThanOrEqual(exact, 71.5)
 
-        // Small fillets on a 20×20×20 box must not falsely cap the estimate at R=1.
+        // Small fillets on a 20×20×20 box must not falsely cap the result at R=1.
         let block = try XCTUnwrap(OCCTKernel.primitiveShape(
             .box(width: 20, depth: 20, height: 20), placement: .identity))
         let filleted = try OCCTKernel.filletResult(
             block,
             at: [SIMD3(0, 10, 20), SIMD3(0, -10, 20), SIMD3(10, 0, 20), SIMD3(-10, 0, 20)],
             radius: 1, tolerance: OCCTKernel.matchTolerance(for: block)).get()
-        let boxEst = OCCTKernel.estimatedInwardShellCap(
-            filleted, openingAt: [], tolerance: OCCTKernel.matchTolerance(for: filleted))
-        XCTAssertGreaterThanOrEqual(boxEst, 9.0)
+        let boxCap = OCCTKernel.maxInwardShellThickness(
+            filleted, openingAt: [], tolerance: OCCTKernel.matchTolerance(for: filleted),
+            corner: .round)
+        XCTAssertGreaterThanOrEqual(boxCap, 9.0)
     }
 
     func testMaxInwardShellThicknessReturnsZeroWhenCancelled() throws {

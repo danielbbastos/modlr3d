@@ -7575,33 +7575,6 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
     return (std::isfinite(result) && result > 0.0) ? result : 0.0;
 }
 
-+ (double)estimatedInwardShellCapForShape:(OCCTShape *)shape
-                            atWorldPoints:(NSData *)worldPoints
-                                tolerance:(double)tolerance {
-    if (shape == nil || shape->_shape.IsNull()) return 0.0;
-    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
-    const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
-    M3DSignalScope _signalScope;
-    try {
-        OCC_CATCH_SIGNALS
-        if (!M3DCachedFiniteBounds(shape)) return 0.0;
-        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
-        TopTools_ListOfShape openFaces;
-        if (count > 0) {
-            const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
-            for (Standard_Integer i : M3DNearestFaces(faceMap, pts, count, tolerance)) {
-                openFaces.Append(TopoDS::Face(faceMap(i)));
-            }
-            if (openFaces.IsEmpty()) return 0.0;
-        }
-        return M3DEstimatedInwardShellCap(shape, input, openFaces);
-    } catch (Standard_Failure &) {
-        return 0.0;
-    } catch (...) {
-        return 0.0;
-    }
-}
-
 + (double)maxInwardShellThicknessForShape:(OCCTShape *)shape
                             atWorldPoints:(NSData *)worldPoints
                                 tolerance:(double)tolerance
