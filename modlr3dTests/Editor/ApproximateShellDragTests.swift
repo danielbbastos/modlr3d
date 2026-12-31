@@ -26,6 +26,7 @@ final class ApproximateShellDragTests: XCTestCase {
         }
         EditorViewModel.approxPauseDelay = 0.2
         EditorViewModel.exactShellDragBudget = 0.12
+        EditorViewModel.shellCapSearchEnabled = true
         EditorViewModel.ShellPreviewDebug.reset()
         ApproximateShell.Debug.reset()
         #endif
@@ -180,6 +181,7 @@ final class ApproximateShellDragTests: XCTestCase {
         EditorViewModel.exactShellDragBudget = 60
         EditorViewModel.approxPauseDelay = 10
         let (vm, _) = try armedBox()
+        let start = vm.shellThickness
         XCTAssertTrue(vm.beginShellDrag())
         vm.shellThickness = 1.0
         waitUntil("1 mm builds") {
@@ -191,8 +193,119 @@ final class ApproximateShellDragTests: XCTestCase {
         XCTAssertEqual(vm.pullArrowState?.isValid, false, "red arrow")
         vm.endShellDrag()
         waitUntil("snapped back") { self.settled(vm) && !vm.shellPreviewHeld }
-        XCTAssertEqual(vm.shellThickness, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(vm.shellThickness, start, accuracy: 1e-9,
+                       "releasing while red snaps back to the drag start")
         XCTAssertTrue(OCCTKernel.isKnownValid(try XCTUnwrap(vm.shellPreview?.brep)))
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+    }
+
+    /// Once a drag observes a refusal on a side, dragging further on that side
+    /// stays red without re-querying the kernel (so values past a dead zone
+    /// cannot resurrect). Dragging back below the limit recovers; releasing
+    /// while red snaps back to where the drag started.
+    func testDraggingFurtherPastRefusalStaysRedWithoutRequeryingKernel() throws {
+        EditorViewModel.exactShellDragBudget = 60
+        EditorViewModel.approxPauseDelay = 10
+        let (vm, _) = try armedBox()
+        let start = vm.shellThickness
+        XCTAssertTrue(vm.beginShellDrag())
+        vm.shellThickness = 50
+        waitUntil("refusal held") { vm.shellPreviewJobs.isIdle && vm.shellDragPastLimit }
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+
+        EditorViewModel.ShellPreviewDebug.reset()
+        for t in [60.0, 70.0, 82.0] {
+            vm.shellThickness = t
+            XCTAssertTrue(vm.shellDragPastLimit, "t=\(t) stays past limit")
+            XCTAssertEqual(vm.pullArrowState?.isValid, false, "t=\(t) stays red")
+        }
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 0,
+                       "dragging further past refusal must not re-query OCCT")
+
+        vm.shellThickness = 1.5
+        XCTAssertFalse(vm.shellDragPastLimit)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+
+        vm.shellThickness = 55
+        XCTAssertTrue(vm.shellDragPastLimit)
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+        vm.endShellDrag()
+        waitUntil("snapped back to start") { self.settled(vm) && !vm.shellDragPastLimit }
+        XCTAssertEqual(vm.shellThickness, start, accuracy: 1e-9)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+    }
+
+    /// Once the hybrid inward cap lands, dragging past it turns the arrow red
+    /// immediately with zero kernel calls; dragging back below recovers;
+    /// releasing while red snaps back to where the drag started.
+    func testHybridShellCapTurnsArrowRedImmediatelyWithoutQueryingKernel() throws {
+        EditorViewModel.exactShellDragBudget = 60
+        EditorViewModel.approxPauseDelay = 10
+        let (vm, _) = try armedBox()
+        waitUntil("exact hybrid cap lands") {
+            vm.usableShellInwardCap?.isExact == true
+        }
+        let start = vm.shellThickness
+        XCTAssertTrue(vm.beginShellDrag())
+        EditorViewModel.ShellPreviewDebug.reset()
+
+        vm.shellThickness = 50
+        XCTAssertTrue(vm.shellDragPastLimit, "past hybrid cap turns red immediately")
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 0,
+                       "dragging past known cap must not call OCCT")
+
+        vm.shellThickness = 1.5
+        XCTAssertFalse(vm.shellDragPastLimit)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+
+        vm.shellThickness = 50
+        XCTAssertTrue(vm.shellDragPastLimit)
+        vm.endShellDrag()
+        waitUntil("snapped back to start") { self.settled(vm) && !vm.shellDragPastLimit }
+        XCTAssertEqual(vm.shellThickness, start, accuracy: 1e-9)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+    }
+
+    func testNonExactShellCapDoesNotHardBlockDrag() throws {
+        EditorViewModel.exactShellDragBudget = 60
+        EditorViewModel.approxPauseDelay = 10
+        EditorViewModel.shellCapSearchEnabled = false
+        let (vm, _) = try armedBox()
+        let key = try XCTUnwrap(vm.currentShellCapKey)
+        vm.shellInwardCap = EditorViewModel.ShellInwardCap(key: key, value: 0.5, isExact: false)
+        XCTAssertTrue(vm.beginShellDrag())
+        EditorViewModel.ShellPreviewDebug.reset()
+        vm.shellThickness = 1.5
+        XCTAssertFalse(vm.shellDragPastLimit, "non-exact estimate must not hard-block drag")
+        waitUntil("exact tick past non-exact estimate") {
+            vm.shellPreviewJobs.isIdle && vm.shellLastBuilt.map { abs($0.thickness - 1.5) < 1e-9 } == true
+        }
+        XCTAssertGreaterThan(EditorViewModel.ShellPreviewDebug.counts.all, 0,
+                             "drag past non-exact estimate must still query OCCT")
+        vm.endShellDrag()
+        waitUntil("release settles") { self.settled(vm) }
+    }
+
+    /// Dragging past the refusal limit and then back to 0 clears
+    /// `shellDragPastLimit`, turns the arrow valid again, and releasing settles
+    /// at 0 instead of snapping back to where the drag started.
+    func testDraggingPastRefusalThenBackToZeroClearsPastLimitAndSettlesAtZero() throws {
+        EditorViewModel.exactShellDragBudget = 60
+        EditorViewModel.approxPauseDelay = 10
+        let (vm, _) = try armedBox()
+        XCTAssertTrue(vm.beginShellDrag())
+        vm.shellThickness = 50
+        waitUntil("refusal held") { vm.shellPreviewJobs.isIdle && vm.shellDragPastLimit }
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+
+        vm.shellThickness = 0
+        XCTAssertFalse(vm.shellDragPastLimit, "returning to 0 clears past-limit state")
+        XCTAssertEqual(vm.pullArrowState?.isValid, true, "arrow is valid at 0")
+
+        vm.endShellDrag()
+        waitUntil("settled at zero") { self.settled(vm) && !vm.shellDragPastLimit }
+        XCTAssertEqual(vm.shellThickness, 0, accuracy: 1e-9)
         XCTAssertEqual(vm.pullArrowState?.isValid, true)
     }
 
@@ -268,6 +381,28 @@ final class ApproximateShellDragTests: XCTestCase {
         vm.endShellDrag()
         waitUntil("release settles") { self.settled(vm) }
         XCTAssertEqual(vm.shellThickness, 1.8, accuracy: 1e-9)
+    }
+
+    /// On a slow body with a usable plan, dragging past `plan.maxInward`
+    /// debounces exact builds through the pause timer instead of firing an
+    /// exact kernel job on every tick.
+    func testASlowDragPastFoldLimitDebouncesExactBuilds() throws {
+        EditorViewModel.exactShellDragBudget = 0
+        EditorViewModel.approxPauseDelay = 0.08
+        EditorViewModel.shellCapSearchEnabled = false
+        let (vm, _) = try armedBox()
+        let plan = try XCTUnwrap(vm.usableShellPlan)
+        XCTAssertTrue(vm.beginShellDrag())
+        EditorViewModel.ShellPreviewDebug.reset()
+        vm.shellThickness = Double(plan.maxInward) + 1
+        vm.shellThickness = Double(plan.maxInward) + 2
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 0,
+                       "dragging past maxInward with a plan must debounce instead of submitting per tick")
+        waitUntil("pause build fires") {
+            EditorViewModel.ShellPreviewDebug.counts.all > 0 && vm.shellPreviewJobs.isIdle
+        }
+        vm.endShellDrag()
+        waitUntil("release settles") { self.settled(vm) }
     }
 
     /// The arrow's typed-value field goes with the last open face, however
@@ -541,6 +676,7 @@ final class ApproximateShellDragTests: XCTestCase {
         vm.toggleSelection(of: body.id)
         vm.beginShell()
         openTop(vm)
+        let start = vm.shellThickness
         XCTAssertTrue(vm.beginShellDrag())
         EditorViewModel.ShellPreviewDebug.reset()
         vm.shellThickness = 1.0
@@ -554,7 +690,8 @@ final class ApproximateShellDragTests: XCTestCase {
         XCTAssertEqual(vm.pullArrowState?.isValid, false)
         vm.endShellDrag()
         waitUntil("snapped back") { self.settled(vm) && !vm.shellPreviewHeld }
-        XCTAssertEqual(vm.shellThickness, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(vm.shellThickness, start, accuracy: 1e-9,
+                       "releasing while red snaps back to the drag start")
     }
 
     // MARK: Closed-body arrow

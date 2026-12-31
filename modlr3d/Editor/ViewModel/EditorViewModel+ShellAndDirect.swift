@@ -205,6 +205,8 @@ extension EditorViewModel {
         shellDragExactTooSlow = false
         shellDragShownExact = false
         shellPreviewHeld = false
+        clearShellDragLimitState()
+        cancelShellInwardCapSearch()
         shellLatestRequestSkippedValidation = false
         shellOpenPointsCache = nil
         shellArrowAnchorCache = nil
@@ -243,6 +245,8 @@ extension EditorViewModel {
             approxShellPlan = nil
             approxShellPlanPending = nil
             shellPreviewHeld = false
+            clearShellDragLimitState()
+            cancelShellInwardCapSearch()
             isDraggingShellThickness = false
             shellBodyID = hit.bodyID
             shellSelectedFaces = []

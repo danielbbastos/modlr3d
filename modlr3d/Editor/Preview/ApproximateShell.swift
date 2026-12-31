@@ -144,7 +144,7 @@ nonisolated enum ApproximateShell {
             rounded = true
         }
         return Plan(inward: mitre.inward, outward: outward, roundsOutside: rounded,
-                    maxInward: foldLimit(mitre.inward, sign: 1),
+                    maxInward: foldLimit(mitre.inward, sign: 1, openNormals: topo.openN),
                     maxOutward: foldLimit(outward, sign: -1))
     }
 
@@ -159,8 +159,10 @@ nonisolated enum ApproximateShell {
     /// skipped too: a wall thicker than a fillet's radius turns that fillet's
     /// thin strip over inside the wall, where it doesn't show, and must not
     /// cost the whole body its preview. The flat walls still bound the rest;
-    /// inward, half the body's smallest extent does where nothing flat folds.
-    static func foldLimit(_ layout: Layout, sign: Double) -> Float {
+    /// inward, each world axis bounds it by full span when one end is open
+    /// (only the opposite wall moves inward) or half span when closed.
+    static func foldLimit(_ layout: Layout, sign: Double,
+                          openNormals: [SIMD3<Double>] = []) -> Float {
         let idx = layout.indices
         guard idx.count >= 3 else { return .infinity }
         func d(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
@@ -202,7 +204,21 @@ nonisolated enum ApproximateShell {
         if hasCurved, sign > 0 {
             var lo = layout.base[0], hi = layout.base[0]
             for p in layout.base { lo = simd_min(lo, p); hi = simd_max(hi, p) }
-            limit = min(limit, Double((hi - lo).min()) / 2)
+            let span = hi - lo
+            let axes: [SIMD3<Double>] = [SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)]
+            var bound = Double.infinity
+            for a in 0..<3 {
+                let axis = axes[a]
+                let hasPosOpen = openNormals.contains { simd_dot($0, axis) > 0.99 }
+                let hasNegOpen = openNormals.contains { simd_dot($0, -axis) > 0.99 }
+                if hasPosOpen && hasNegOpen { continue }
+                let axisBound = (hasPosOpen || hasNegOpen) ? Double(span[a]) : Double(span[a]) / 2
+                if axisBound < bound { bound = axisBound }
+            }
+            if !bound.isFinite || bound <= 0 {
+                bound = Double(simd_length(span)) / 2
+            }
+            if bound > 0 { limit = min(limit, bound) }
         }
         return limit.isFinite ? Float(limit) : .infinity
     }

@@ -671,6 +671,16 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                         sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status;
 
+/// Returns a conservative inward shell thickness upper bound (`hi`, confirmed
+/// failing via bisection over real `M3DShellPrepared` builds including
+/// `M3DShellHasFoldedOffset`) so callers never wrongly refuse a buildable
+/// thickness. Respects thread cancellation (`OCCTCancelToken`) and a bounded
+/// wall-clock budget. Returns 0 when unknown, cancelled, or budget-exhausted.
++ (double)maxInwardShellThicknessForShape:(OCCTShape *)shape
+                            atWorldPoints:(NSData *)worldPoints
+                                tolerance:(double)tolerance
+                             sharpCorners:(BOOL)sharpCorners;
+
 /// The tool solid of a planar-face push/pull, for the caller to fuse or cut
 /// with the existing boolean (`FeatureGraph.evalPushPull`): the picked face's
 /// own prism, `distance` along its outward normal — exact, so a face bounded

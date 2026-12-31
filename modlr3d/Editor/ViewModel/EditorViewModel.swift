@@ -595,10 +595,11 @@ final class EditorViewModel {
             // The thickness is body-local: `scale` as far in the world.
             origin: base + dir * Float(shellThickness * body.transform.scale),
             direction: dir,
-            // Red while held at the last size that built, or refused; the
-            // mesh showing means this size is not known to fail.
-            isValid: approximateShellPreview != nil
-                || (!shellPreviewHeld && !shellCurrentInputRefused),
+            // Red while held at the last size that built, past the refused
+            // limit, or refused; the mesh showing means this size is not known
+            // to fail.
+            isValid: !shellDragPastLimit && (approximateShellPreview != nil
+                || (!shellPreviewHeld && !shellCurrentInputRefused)),
             base: base,
             handleSide: 0)
     }
@@ -3036,6 +3037,46 @@ final class EditorViewModel {
     /// A drag past what builds: `shellPreview` stays at the last thickness
     /// that built (`shellLastBuilt`) and the arrow turns red.
     var shellPreviewHeld = false
+    /// Trustworthy state captured at `beginShellDrag()`, restored when a drag
+    /// is released while red (matching Chamfer/Fillet).
+    struct ShellDragRestore {
+        let thickness: Double
+        let preview: Body?
+        let lastBuilt: ShellSessionInput?
+        let sourceRevision: UInt64?
+    }
+    /// Lowest refused |thickness| per sign (`thickness > 0`) observed during
+    /// the active drag: once a side refuses, dragging further on that side
+    /// stays red without re-querying the kernel (prevents resurrection past
+    /// a dead zone, e.g. 81.1 mm after 71.15 mm).
+    var shellDragRefused: [Bool: Double] = [:]
+    /// True while the current drag thickness is at or past `shellDragRefused`
+    /// on its side (or held after a refusal).
+    var shellDragPastLimit = false
+    /// The state captured when the current drag began, restored if the user
+    /// releases while the arrow is red (matching Chamfer/Fillet).
+    var shellDragRestore: ShellDragRestore?
+    /// Identity of a cached inward shell cap (fast curvature estimate or
+    /// exact background OCCT bisection).
+    struct ShellCapKey: Equatable, Sendable {
+        let bodyID: BodyID
+        let sourceRevision: UInt64
+        let facesGeneration: UInt64
+        let corner: ShellCorner
+    }
+    struct ShellInwardCap: Equatable, Sendable {
+        let key: ShellCapKey
+        let value: Double
+        let isExact: Bool
+    }
+    var shellInwardCap: ShellInwardCap?
+    var shellInwardCapPending: ShellCapKey?
+    var shellInwardCapExhausted: ShellCapKey?
+    var shellInwardCapGeneration: UInt64 = 0
+    var shellInwardCapCancelToken: OCCTCancelToken?
+    #if DEBUG
+    static var shellCapSearchEnabled = true
+    #endif
     var shellLatestRequestSkippedValidation = false
     #if DEBUG
     static var exactShellDragBudget: TimeInterval = 0.12

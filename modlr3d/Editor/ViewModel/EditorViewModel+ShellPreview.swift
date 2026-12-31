@@ -109,6 +109,89 @@ extension EditorViewModel {
         return landed.plan
     }
 
+    // MARK: Hybrid inward cap
+
+    var currentShellCapKey: ShellCapKey? {
+        guard shellBodyID != nil, let source = shellSourceBody else { return nil }
+        return ShellCapKey(bodyID: source.id, sourceRevision: source.meshRevision,
+                           facesGeneration: shellFacesGeneration, corner: shellCorner)
+    }
+
+    var usableShellInwardCap: ShellInwardCap? {
+        guard let cap = shellInwardCap, cap.key == currentShellCapKey else { return nil }
+        return cap
+    }
+
+    func cancelShellInwardCapSearch() {
+        shellInwardCapCancelToken?.cancel()
+        shellInwardCapCancelToken = nil
+        shellInwardCapPending = nil
+        shellInwardCapExhausted = nil
+        shellInwardCap = nil
+        shellInwardCapGeneration &+= 1
+    }
+
+    /// Compute the conservative inward shell cap off the main actor via OCCT
+    /// bisection on a private copy (never blocks live previews).
+    func requestShellInwardCap(source: Body) {
+        #if DEBUG
+        guard Self.shellCapSearchEnabled else { return }
+        #endif
+        guard shellIsAnalytic(source), let brep = source.brep,
+              let key = currentShellCapKey else { return }
+        if (shellInwardCap?.key == key && shellInwardCap?.isExact == true)
+            || shellInwardCapPending == key
+            || shellInwardCapExhausted == key { return }
+        shellInwardCapCancelToken?.cancel()
+        let token = OCCTCancelToken()
+        shellInwardCapCancelToken = token
+        shellInwardCapPending = key
+        shellInwardCapGeneration &+= 1
+        let generation = shellInwardCapGeneration
+        let inputs = shellInputs(source: source, skipValidation: true)
+        let openPoints = inputs.openPoints
+        let ticket = PreviewKernelGate.ticket()
+        Task { [weak self] in
+            let copy = await Task.detached(priority: .utility) { () -> BRepHandle? in
+                guard !token.isCancelled else { return nil }
+                return PreviewKernelGate.run(ticket) { OCCTKernel.deepCopy(brep) } ?? nil
+            }.value
+            guard let copy, !token.isCancelled, PreviewKernelGate.isCurrent(ticket) else {
+                await MainActor.run { [weak self] in
+                    guard let self, self.shellInwardCapGeneration == generation else { return }
+                    self.shellInwardCapPending = nil
+                    if !token.isCancelled, PreviewKernelGate.isCurrent(ticket) {
+                        self.shellInwardCapExhausted = key
+                    }
+                }
+                return
+            }
+            // Running on the private `deepCopy` outside `PreviewKernelGate` mirrors
+            // `requestBlendDragCap` so live previews and commits are not blocked on the gate lock.
+            let exact = await Task.detached(priority: .utility) { () -> Double in
+                let tol = OCCTKernel.matchTolerance(for: copy)
+                return OCCTKernel.withCancelToken(token) {
+                    OCCTKernel.maxInwardShellThickness(copy, openingAt: openPoints,
+                                                       tolerance: tol, corner: key.corner)
+                }
+            }.value
+            await MainActor.run { [weak self] in
+                guard let self, self.shellInwardCapGeneration == generation else { return }
+                self.shellInwardCapPending = nil
+                guard self.currentShellCapKey == key else { return }
+                if exact > 0, !token.isCancelled {
+                    self.shellInwardCapExhausted = nil
+                    self.shellInwardCap = ShellInwardCap(key: key, value: exact, isExact: true)
+                    if self.isDraggingShellThickness {
+                        self.updateShellPreview()
+                    }
+                } else if !token.isCancelled {
+                    self.shellInwardCapExhausted = key
+                }
+            }
+        }
+    }
+
     /// Prepare the approximation's plan off the main actor for the current
     /// key, unless it is ready or on its way. Latest wins.
     func requestShellPlan(source: Body) {
@@ -185,16 +268,20 @@ extension EditorViewModel {
                                    thickness: shellThickness, revision: approxShellRevision)
         approxShellPauseGeneration &+= 1
         guard armPauseTimer else { return true }
+        armApproxShellPauseTimer(expectedThickness: shellThickness)
+        return true
+    }
+
+    func armApproxShellPauseTimer(expectedThickness: Double) {
+        approxShellPauseGeneration &+= 1
         let generation = approxShellPauseGeneration
-        let expected = shellThickness
         let delay = Self.approxPauseDelay
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard let self, self.approxShellPauseGeneration == generation,
                   self.shellDragActive else { return }
-            self.submitPausedShellPreview(expectedThickness: expected)
+            self.submitPausedShellPreview(expectedThickness: expectedThickness)
         }
-        return true
     }
 
     func submitPausedShellPreview(expectedThickness: Double) {
@@ -272,6 +359,11 @@ extension EditorViewModel {
             shellPreviewRefused = built.isFinal
                 ? (sessionInput, request.source.meshRevision, built.failure ?? "")
                 : nil
+            if built.isFinal, isDraggingShellThickness {
+                noteShellDragRefusal(thickness: request.thickness,
+                                     message: built.failure ?? "",
+                                     sourceRevision: request.source.meshRevision)
+            }
         }
         showShellBuilt(body, input: sessionInput, sourceRevision: request.source.meshRevision)
         // A fast drag swaps its stopgap mesh for the first exact result and
@@ -343,11 +435,13 @@ extension EditorViewModel {
             return
         }
         requestShellPlan(source: source)
+        requestShellInwardCap(source: source)
         if isDraggingShellThickness, !shellDragActive {
             // Changed while a release was still settling: an ordinary change
             // now, so it gets its own validated build.
             shellPreviewSession.endSettlingDrag()
             isDraggingShellThickness = false
+            clearShellDragLimitState()
         }
         // Zero: nothing to do, the plain source shows.
         guard abs(shellThickness) > 1e-6 else {
@@ -356,10 +450,36 @@ extension EditorViewModel {
             shellPreview = nil
             shellPreviewRefused = nil
             shellPreviewHeld = false
+            shellDragPastLimit = false
             return
         }
         let analytic = shellIsAnalytic(source)
         if isDraggingShellThickness {
+            let sign = shellThickness > 0
+            let refusedLimit = shellDragRefused[sign]
+            let capLimit: Double? = (sign && usableShellInwardCap?.isExact == true)
+                ? usableShellInwardCap?.value : nil
+            let hitRefused = refusedLimit.map { abs(shellThickness) >= $0 - 1e-6 } ?? false
+            let hitCap = capLimit.map { abs(shellThickness) > $0 + 1e-6 } ?? false
+            if hitRefused || hitCap {
+                shellDragPastLimit = true
+                shellPreviewHeld = true
+                clearApproximateShellPreview()
+                shellPreviewJobs.discardAll()
+                shellPreviewSession.clearLatestRequest()
+                shellLatestRequestSkippedValidation = false
+                if let current = currentShellSessionInput {
+                    let msg = shellPreviewRefused?.message.isEmpty == false
+                        ? (shellPreviewRefused?.message ?? "")
+                        : "the wall thickness is out of range for this shape"
+                    shellPreviewRefused = (current, source.meshRevision, msg)
+                }
+                return
+            }
+            if shellDragPastLimit {
+                shellDragPastLimit = false
+                shellPreviewHeld = false
+            }
             // A new side (across zero) needs its own stopgap until its first
             // exact result: the exact shown so far is the other sign's.
             if !(shellLastBuilt.map { ($0.thickness > 0) == (shellThickness > 0) } ?? false) {
@@ -379,7 +499,11 @@ extension EditorViewModel {
             }
             // Slow body: the mesh per tick, exact on pause or release.
             if !buildApproximateShellPreview(source: source, armPauseTimer: shellDragActive) {
-                submitShellPreview(shellInputs(source: source, skipValidation: true))
+                if shellDragActive, usableShellPlan != nil {
+                    armApproxShellPauseTimer(expectedThickness: shellThickness)
+                } else {
+                    submitShellPreview(shellInputs(source: source, skipValidation: true))
+                }
             }
             return
         }
@@ -417,18 +541,96 @@ extension EditorViewModel {
 
     // MARK: Drag
 
+    /// The trustworthy state to restore when a drag is released while red.
+    func captureShellDragRestore() -> ShellDragRestore {
+        let trusted = abs(shellThickness) <= 1e-6 || (shellPreviewJobs.isIdle
+            && (currentShellSessionInput.flatMap { shellLastBuilt?.matches($0) } ?? false)
+            && (shellPreview?.brep.map(OCCTKernel.isKnownValid) ?? true))
+        return ShellDragRestore(
+            thickness: shellThickness,
+            preview: trusted ? shellPreview : nil,
+            lastBuilt: trusted ? shellLastBuilt : nil,
+            sourceRevision: trusted ? shellPreviewSourceRevision : nil)
+    }
+
+    /// Clear the drag's red-arrow and monotonic-refusal bookkeeping.
+    func clearShellDragLimitState() {
+        shellDragPastLimit = false
+        shellDragRefused = [:]
+        shellDragRestore = nil
+    }
+
+    /// Record a final refusal during the live drag; if it covers the current
+    /// thickness on the same side, hold past-limit (red) without re-querying.
+    func noteShellDragRefusal(thickness: Double, message: String, sourceRevision: UInt64) {
+        let sign = thickness > 0
+        shellDragRefused[sign] = min(shellDragRefused[sign] ?? .infinity, abs(thickness))
+        guard isDraggingShellThickness, (shellThickness > 0) == sign,
+              abs(shellThickness) >= abs(thickness) - 1e-6 else { return }
+        shellDragPastLimit = true
+        shellPreviewHeld = true
+        clearApproximateShellPreview()
+        shellPreviewJobs.discardAll()
+        shellPreviewSession.clearLatestRequest()
+        shellLatestRequestSkippedValidation = false
+        if let current = currentShellSessionInput {
+            shellPreviewRefused = (current, sourceRevision, message)
+        }
+    }
+
+    /// Released while red: restore the thickness and preview that this drag
+    /// started with (matching Chamfer/Fillet). If the start had no validated
+    /// preview captured, rebuild it validated off-main.
+    func restoreShellDragStart() {
+        let restore = shellDragRestore
+        clearShellDragLimitState()
+        shellPreviewHeld = false
+        shellPreviewRefused = nil
+        clearApproximateShellPreview()
+        shellPreviewJobs.discardAll()
+        shellPreviewSession.clearLatestRequest()
+        shellLatestRequestSkippedValidation = false
+        if shellPreviewSession.isComputingCommit { shellPreviewSession.abandonCommit() }
+        shellPreviewSession.endSettlingDrag()
+        isDraggingShellThickness = false
+        guard let restore, case .pickingShellFaces = mode else { return }
+        snapShellThickness(to: restore.thickness)
+        if abs(restore.thickness) <= 1e-6 {
+            shellPreview = nil
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            return
+        }
+        if let preview = restore.preview {
+            shellPreview = preview
+            shellLastBuilt = restore.lastBuilt
+            shellPreviewSourceRevision = restore.sourceRevision
+            return
+        }
+        shellPreview = nil
+        if let source = shellSourceBody {
+            submitShellPreview(shellInputs(source: source, skipValidation: false))
+            if !shellPreviewJobs.isIdle { shellPreviewSession.beginSettlingDrag() }
+        }
+    }
+
     /// Begin dragging Shell's arrow (`beginBlendDrag`'s shape). Refused
     /// during a commit, or when there is no arrow to grab.
     func beginShellDrag() -> Bool {
         guard case .pickingShellFaces = mode, shellBodyID != nil,
               shellArrowState != nil, !isComputingShellCommit else { return false }
         shellPreviewSession.endSettlingDrag()
+        clearShellDragLimitState()
+        shellDragRestore = captureShellDragRestore()
         shellDragStartThickness = shellThickness
         isDraggingShellThickness = true
         // A zero budget means no exact preview per tick at all.
         shellDragExactTooSlow = Self.exactShellDragBudget <= 0
         shellDragShownExact = false
-        if let source = shellSourceBody { requestShellPlan(source: source) }
+        if let source = shellSourceBody {
+            requestShellPlan(source: source)
+            requestShellInwardCap(source: source)
+        }
         return true
     }
 
@@ -445,6 +647,10 @@ extension EditorViewModel {
         cancelApproxShellPauseTimer()
         shellDragStartThickness = nil
         guard isDraggingShellThickness else { return }
+        if shellDragPastLimit || shellPreviewHeld {
+            restoreShellDragStart()
+            return
+        }
         let behind = shellPreviewJobs.isBehind
         if case .pickingShellFaces = mode, let source = shellSourceBody,
            abs(shellThickness) > 1e-6, let current = currentShellSessionInput {
@@ -475,66 +681,14 @@ extension EditorViewModel {
 
     func finishShellDragSettle() {
         clearApproximateShellPreview()
-        // Let go past the limit: back to the last thickness that built, which
-        // is already held in `shellPreview` (validated off-main if it skipped).
-        if shellPreviewHeld, let last = shellLastBuilt, let preview = shellPreview,
-           let brep = preview.brep, !OCCTKernel.isKnownValid(brep) {
-            shellPreviewSession.beginSettlingDrag()
-            let ticket = PreviewKernelGate.ticket()
-            Task { [weak self] in
-                let validated = await Task.detached(priority: .userInitiated) {
-                    PreviewKernelGate.run(ticket) { OCCTKernel.ensureValid(brep) }
-                }.value
-                guard let self, self.shellPreviewSession.isSettlingDrag else { return }
-                guard self.shellPreview?.brep === brep else {
-                    if self.shellPreviewJobs.isIdle { self.finishShellDragSettle() }
-                    return
-                }
-                self.finishHeldShellPromotion(validated, original: preview, last: last)
-            }
+        // Let go past the limit: restore the thickness the drag started with.
+        if shellDragPastLimit || shellPreviewHeld {
+            restoreShellDragStart()
             return
         }
         shellPreviewSession.endSettlingDrag()
         isDraggingShellThickness = false
-        if shellPreviewHeld, let last = shellLastBuilt {
-            shellPreviewHeld = false
-            snapShellThickness(to: last.thickness)
-        }
-    }
-
-    func finishHeldShellPromotion(_ validated: Result<BRepHandle, OCCTOpError>?,
-                                  original: Body, last: ShellSessionInput) {
-        shellPreviewHeld = false
-        snapShellThickness(to: last.thickness)
-        shellPreviewSession.endSettlingDrag()
-        isDraggingShellThickness = false
-        switch validated {
-        case let .success(validBrep)?:
-            if validBrep !== original.brep {
-                var adopted = original
-                guard adopted.adoptBRep(validBrep) else {
-                    resubmitValidatedShellPreviewForSettle()
-                    return
-                }
-                shellPreviewRevision &+= 1
-                adopted.meshRevision = (1 << 61) | shellPreviewRevision
-                shellPreview = adopted
-                shellPreviewSourceRevision = shellSourceBody?.meshRevision
-            }
-        case .failure?:
-            resubmitValidatedShellPreviewForSettle()
-        case nil:
-            break
-        }
-    }
-
-    /// The held preview could not be promoted: rebuild it validated (a sharp
-    /// result that fails validation falls back to round there) and stay
-    /// settling only while that job runs.
-    func resubmitValidatedShellPreviewForSettle() {
-        guard case .pickingShellFaces = mode, let source = shellSourceBody else { return }
-        submitShellPreview(shellInputs(source: source, skipValidation: false))
-        if !shellPreviewJobs.isIdle { shellPreviewSession.beginSettlingDrag() }
+        clearShellDragLimitState()
     }
 
     /// Set the thickness without the didSet rebuilding the preview.
