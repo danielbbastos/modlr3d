@@ -887,51 +887,6 @@ extension EditorViewModel {
         return fresh
     }
 
-    /// Half-span long enough for temporary tool reference axes to run across
-    /// the viewport on both sides.
-    private func referenceAxisHalfSpan(in scene: ViewportScene) -> Double {
-        let sceneDiag: Double = if let bounds = scene.worldBounds {
-            Double(simd_length(bounds.max - bounds.min))
-        } else {
-            0
-        }
-        return max(Self.defaultAxisLength(for: session.document) * 5.0, sceneDiag * 10.0, 2000.0)
-    }
-
-    /// Appends thin continuous 3D reference axes for tools that use a temporary
-    /// axis (Revolve, Circular Pattern, Plane Through Edge at Angle).
-    func appendToolReferenceAxes(into scene: inout ViewportScene) {
-        let halfSpan = referenceAxisHalfSpan(in: scene)
-        if let handle = revolveHandleState {
-            let dir = simd_length(handle.axis) > 1e-9 ? simd_normalize(handle.axis) : nil
-            if let dir {
-                let mid = (handle.axisStart + handle.axisEnd) * 0.5
-                scene.axes.append(AxisDrawable.reference(
-                    start: SIMD3<Float>(mid - dir * halfSpan),
-                    end: SIMD3<Float>(mid + dir * halfSpan)
-                ))
-            }
-        }
-        if isCircularPatternOpen,
-           let state = circularPattern,
-           (state.showsActiveRing || patternState?.circularRingDrag != nil),
-           simd_length(state.axis) > 1e-9 {
-            let dir = simd_normalize(state.axis)
-            scene.axes.append(AxisDrawable.reference(
-                start: SIMD3<Float>(state.center - dir * halfSpan),
-                end: SIMD3<Float>(state.center + dir * halfSpan)
-            ))
-        }
-        if let handle = planeAngleHandleState,
-           simd_length(handle.axis) > 1e-9 {
-            let dir = simd_normalize(handle.axis)
-            scene.axes.append(AxisDrawable.reference(
-                start: SIMD3<Float>(handle.center - dir * halfSpan),
-                end: SIMD3<Float>(handle.center + dir * halfSpan)
-            ))
-        }
-    }
-
     func appendRotateAroundAxisDrawables(into scene: inout ViewportScene) {
         guard let state = rotateAroundAxisState else { return }
 

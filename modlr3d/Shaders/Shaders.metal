@@ -652,8 +652,45 @@ vertex AxisOut vertex_axisLine(
     float3 mid = 0.5 * (worldA + worldB);
     float halfLen = 0.5 * axisLen;
 
+    float4 clipA = frame.viewProjectionMatrix * float4(worldA, 1.0);
+    float4 clipB = frame.viewProjectionMatrix * float4(worldB, 1.0);
+    float4 clipMid = frame.viewProjectionMatrix * float4(mid, 1.0);
+
+    AxisOut out;
+    if (clipA.w <= 1e-4 && clipB.w <= 1e-4) {
+        // Wholly behind the camera: emit a degenerate clip-space vertex.
+        out.position = float4(0.0, 0.0, -1.0, 1.0);
+        out.worldPosition = mid;
+        out.alongWorld = 0.0;
+        out.acrossWorld = 0.0;
+        out.axisDir = axisDir;
+        out.sideDir = float3(1.0, 0.0, 0.0);
+        out.frontDir = float3(0.0, 0.0, 1.0);
+        out.halfLen = halfLen;
+        out.worldPeriod = 1.0;
+        out.dashHalfLen = 0.24;
+        out.dashRadius = 0.0;
+        out.dotRadius = 0.0;
+        return out;
+    }
+
+    // Choose a sample point strictly in front of the camera so `worldPerPt`
+    // never flips or explodes when the axis midpoint orbits behind the eye.
+    float3 samplePt = mid;
+    float4 clipSample = clipMid;
+    if (clipMid.w <= 1e-4) {
+        bool aInFront = clipA.w > clipB.w;
+        float3 frontPt = aInFront ? worldA : worldB;
+        float3 behindPt = aInFront ? worldB : worldA;
+        float frontW = aInFront ? clipA.w : clipB.w;
+        float behindW = aInFront ? clipB.w : clipA.w;
+        float t = max(saturate((0.5 - behindW) / max(frontW - behindW, 1e-5)), 0.5);
+        samplePt = mix(behindPt, frontPt, t);
+        clipSample = frame.viewProjectionMatrix * float4(samplePt, 1.0);
+    }
+
     // 3D billboard basis facing the camera while staying aligned to `axisDir`.
-    float3 toEye = frame.cameraPosition.xyz - mid;
+    float3 toEye = frame.cameraPosition.xyz - samplePt;
     float toEyeLen = length(toEye);
     float3 viewDir = toEyeLen > 1e-6 ? toEye / toEyeLen : float3(0.0, 0.0, 1.0);
     float3 sideRaw = cross(viewDir, axisDir);
@@ -673,12 +710,11 @@ vertex AxisOut vertex_axisLine(
 
     // Compute world units per screen point for a crisp minimum radius floor.
     // Works for both perspective and orthographic projections.
-    float4 clipMid = frame.viewProjectionMatrix * float4(mid, 1.0);
-    float4 clipSide = frame.viewProjectionMatrix * float4(mid + sideDir, 1.0);
+    float4 clipSampleSide = frame.viewProjectionMatrix * float4(samplePt + sideDir, 1.0);
     float2 vpSize = max(float2(frame.viewportWidth, frame.viewportHeight), float2(1.0));
-    float2 ndcMid = clipMid.xy / max(abs(clipMid.w), 1e-6);
-    float2 ndcSide = clipSide.xy / max(abs(clipSide.w), 1e-6);
-    float pxPerUnit = max(length((ndcSide - ndcMid) * vpSize * 0.5), 1e-4);
+    float2 ndcSample = clipSample.xy / max(clipSample.w, 1e-4);
+    float2 ndcSampleSide = clipSampleSide.xy / max(clipSampleSide.w, 1e-4);
+    float pxPerUnit = max(length((ndcSampleSide - ndcSample) * vpSize * 0.5), 1e-4);
     float ptScale = max(body.lineHalfWidthPx, 0.5);
     float worldPerPt = ptScale / pxPerUnit;
 
@@ -707,7 +743,6 @@ vertex AxisOut vertex_axisLine(
     // As `vertex_thickLine`: an axis along an edge lies cleanly on the solid.
     clip.z -= frame.edgeDepthBiasNDC * 12.0 * clip.w;
 
-    AxisOut out;
     out.position = clip;
     out.worldPosition = worldPos;
     out.alongWorld = alongWorld;

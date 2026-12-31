@@ -515,18 +515,8 @@ nonisolated enum RotateAroundAxisBuild {
             case .success(let deformed):
                 return .exact(deformed)
             case .failure(let error):
-                let message = error.message
-                if case .invalidResult = error {
-                    return .failure(message.contains("pass through itself") || message.contains("turned inside out") || message.contains("failed validity checking")
-                        ? selfIntersectionMessage : message)
-                }
-                if message.contains("pass through itself")
-                    || message.contains("turned inside out")
-                    || message.contains("failed validity checking") {
-                    return .failure(selfIntersectionMessage)
-                }
-                if message.contains("shrink to nothing") {
-                    return .failure(message)
+                if let refusal = vertexTransformRefusalMessage(for: error) {
+                    return .failure(refusal)
                 }
                 if let fallback = meshRotateVertices(
                     mesh: body.euclidMesh(),
@@ -539,7 +529,7 @@ nonisolated enum RotateAroundAxisBuild {
                 ) {
                     return .mesh(fallback, warning: BooleanToolText.meshWarning)
                 }
-                return .failure(message)
+                return .failure(error.message)
             }
         }
 
@@ -733,18 +723,8 @@ nonisolated enum RotateAroundAxisBuild {
             case .success(let deformed):
                 return .exact(deformed, warning: warning)
             case .failure(let error):
-                let message = error.message
-                if case .invalidResult = error {
-                    return .failure(message.contains("pass through itself") || message.contains("turned inside out") || message.contains("failed validity checking")
-                        ? selfIntersectionMessage : message)
-                }
-                if message.contains("pass through itself")
-                    || message.contains("turned inside out")
-                    || message.contains("failed validity checking") {
-                    return .failure(selfIntersectionMessage)
-                }
-                if message.contains("shrink to nothing") {
-                    return .failure(message)
+                if let refusal = vertexTransformRefusalMessage(for: error) {
+                    return .failure(refusal)
                 }
                 if let fallback = meshRotateVertices(
                     mesh: workingBody.euclidMesh(),
@@ -757,7 +737,7 @@ nonisolated enum RotateAroundAxisBuild {
                 ) {
                     return .mesh(fallback, warning: BooleanToolText.meshWarning)
                 }
-                return .failure(message)
+                return .failure(error.message)
             }
         }
 
@@ -848,6 +828,26 @@ nonisolated enum RotateAroundAxisBuild {
     }
 
     // MARK: - Private Composition & Mesh Helpers
+
+    /// Returns a refusal message when `error` must not fall back to a mesh
+    /// (self-intersection, inversion, validity failure, or degenerate edge),
+    /// or `nil` when mesh fallback may be attempted.
+    private static func vertexTransformRefusalMessage(for error: OCCTOpError) -> String? {
+        let message = error.message
+        let isSelfIntersection = message.contains("pass through itself")
+            || message.contains("turned inside out")
+            || message.contains("failed validity checking")
+        if case .invalidResult = error {
+            return isSelfIntersection ? selfIntersectionMessage : message
+        }
+        if isSelfIntersection {
+            return selfIntersectionMessage
+        }
+        if message.contains("shrink to nothing") {
+            return message
+        }
+        return nil
+    }
 
     private static func points(of edgeItem: MixedPick.EdgeItem) -> [SIMD3<Double>] {
         edgeItem.edges.flatMap { [SIMD3<Double>($0.start), SIMD3<Double>($0.end)] }

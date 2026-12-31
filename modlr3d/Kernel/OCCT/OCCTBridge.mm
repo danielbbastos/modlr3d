@@ -6004,7 +6004,7 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                             // (e.g. an edge rotated past the opposite side of a box). Only run
                             // after `flat` is confirmed so twisted non-planar walls still fall
                             // through to `rebuildRuledFace`.
-                            if (beforeDir.Dot(afterDir) < -0.5) {
+                            if (beforeDir.Dot(afterDir) < -0.95) {
                                 why = @"The shape would pass through itself at this angle.";
                                 return TopoDS_Face();
                             }
