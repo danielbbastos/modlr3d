@@ -448,6 +448,7 @@ extension EditorViewModel {
             // now, so it gets its own validated build.
             shellPreviewSession.endSettlingDrag()
             isDraggingShellThickness = false
+            clearShellDragLimitState()
         }
         // Zero: nothing to do, the plain source shows.
         guard abs(shellThickness) > 1e-6 else {
@@ -456,6 +457,7 @@ extension EditorViewModel {
             shellPreview = nil
             shellPreviewRefused = nil
             shellPreviewHeld = false
+            shellDragPastLimit = false
             return
         }
         let analytic = shellIsAnalytic(source)
@@ -710,41 +712,6 @@ extension EditorViewModel {
         shellPreviewSession.endSettlingDrag()
         isDraggingShellThickness = false
         clearShellDragLimitState()
-    }
-
-    func finishHeldShellPromotion(_ validated: Result<BRepHandle, OCCTOpError>?,
-                                  original: Body, last: ShellSessionInput) {
-        shellPreviewHeld = false
-        snapShellThickness(to: last.thickness)
-        shellPreviewSession.endSettlingDrag()
-        isDraggingShellThickness = false
-        switch validated {
-        case let .success(validBrep)?:
-            if validBrep !== original.brep {
-                var adopted = original
-                guard adopted.adoptBRep(validBrep) else {
-                    resubmitValidatedShellPreviewForSettle()
-                    return
-                }
-                shellPreviewRevision &+= 1
-                adopted.meshRevision = (1 << 61) | shellPreviewRevision
-                shellPreview = adopted
-                shellPreviewSourceRevision = shellSourceBody?.meshRevision
-            }
-        case .failure?:
-            resubmitValidatedShellPreviewForSettle()
-        case nil:
-            break
-        }
-    }
-
-    /// The held preview could not be promoted: rebuild it validated (a sharp
-    /// result that fails validation falls back to round there) and stay
-    /// settling only while that job runs.
-    func resubmitValidatedShellPreviewForSettle() {
-        guard case .pickingShellFaces = mode, let source = shellSourceBody else { return }
-        submitShellPreview(shellInputs(source: source, skipValidation: false))
-        if !shellPreviewJobs.isIdle { shellPreviewSession.beginSettlingDrag() }
     }
 
     /// Set the thickness without the didSet rebuilding the preview.

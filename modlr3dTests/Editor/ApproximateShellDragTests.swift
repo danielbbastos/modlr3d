@@ -267,6 +267,28 @@ final class ApproximateShellDragTests: XCTestCase {
         XCTAssertEqual(vm.pullArrowState?.isValid, true)
     }
 
+    /// Dragging past the refusal limit and then back to 0 clears
+    /// `shellDragPastLimit`, turns the arrow valid again, and releasing settles
+    /// at 0 instead of snapping back to where the drag started.
+    func testDraggingPastRefusalThenBackToZeroClearsPastLimitAndSettlesAtZero() throws {
+        EditorViewModel.exactShellDragBudget = 60
+        EditorViewModel.approxPauseDelay = 10
+        let (vm, _) = try armedBox()
+        XCTAssertTrue(vm.beginShellDrag())
+        vm.shellThickness = 50
+        waitUntil("refusal held") { vm.shellPreviewJobs.isIdle && vm.shellDragPastLimit }
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+
+        vm.shellThickness = 0
+        XCTAssertFalse(vm.shellDragPastLimit, "returning to 0 clears past-limit state")
+        XCTAssertEqual(vm.pullArrowState?.isValid, true, "arrow is valid at 0")
+
+        vm.endShellDrag()
+        waitUntil("settled at zero") { self.settled(vm) && !vm.shellDragPastLimit }
+        XCTAssertEqual(vm.shellThickness, 0, accuracy: 1e-9)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+    }
+
     func testCrossingZeroDoesNotBlockAndASignChangeGetsItsOwnStopgap() throws {
         EditorViewModel.exactShellDragBudget = 60
         EditorViewModel.approxPauseDelay = 10
