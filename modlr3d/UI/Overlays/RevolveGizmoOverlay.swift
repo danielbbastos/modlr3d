@@ -118,7 +118,6 @@ struct RevolveGizmoOverlay: View {
         var center: CGPoint
         var start: CGPoint?
         var end: CGPoint?
-        var axis: (CGPoint, CGPoint)?
         var handle: CGPoint
         var faces: [MoveGizmoOverlay.ProjectedFace]?
         var eye: SIMD3<Float>?
@@ -183,12 +182,10 @@ struct RevolveGizmoOverlay: View {
             let len = hypot(dx, dy)
             if len > 1e-3 { liftDirection = CGVector(dx: dx / len, dy: dy / len) }
         }
-        var axis: (CGPoint, CGPoint)?
-        if let a = project(state.axisStart), let b = project(state.axisEnd) { axis = (a, b) }
         return Drawn(state: state, ring: ring, center: center,
                      start: project(state.point(atDegrees: 0)),
                      end: state.isFullTurn ? nil : handle,
-                     axis: axis, handle: handle, faces: faces, eye: eye,
+                     handle: handle, faces: faces, eye: eye,
                      lift: lift, liftFaces: liftFaces, liftDirection: liftDirection)
     }
 
@@ -264,12 +261,6 @@ struct RevolveGizmoOverlay: View {
         if let end = d.end {
             Path { $0.move(to: d.center); $0.addLine(to: end) }
                 .stroke(color.opacity(0.8), style: dash)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        if let axis = d.axis {
-            Path { $0.move(to: axis.0); $0.addLine(to: axis.1) }
-                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

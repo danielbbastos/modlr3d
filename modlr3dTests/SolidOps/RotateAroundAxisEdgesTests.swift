@@ -233,6 +233,41 @@ final class RotateAroundAxisEdgesTests: XCTestCase {
         XCTAssertEqual(bodyMessage, RotateAroundAxisBuild.selfIntersectionMessage)
     }
 
+    func testParallelTopEdgeCrossingAt160DegreesPositiveAndNegativeIsRefusedWithoutMeshFallback() throws {
+        let box = try makeBox20()
+        let edgePoints: [SIMD3<Double>] = [SIMD3(20, 0, 20), SIMD3(20, 20, 20)]
+        let edgeItem = makeEdgeItem(body: box, start: SIMD3(20, 0, 20), end: SIMD3(20, 20, 20))
+        let axisPoint = SIMD3<Double>(0, 0, 20)
+        let axisDirection = SIMD3<Double>(0, -1, 0)
+
+        for angle in [160.0, -160.0] {
+            let edgeResult = RotateAroundAxisBuild.rotateEdge(
+                body: box,
+                edgePoints: edgePoints,
+                axisPoint: axisPoint,
+                axisDirection: axisDirection,
+                angleDegrees: angle
+            )
+            guard case .failure(let message) = edgeResult else {
+                return XCTFail("Expected self-intersection refusal at \(angle)°; got \(edgeResult)")
+            }
+            XCTAssertEqual(message, RotateAroundAxisBuild.selfIntersectionMessage, "at \(angle)°")
+
+            let bodyResult = RotateAroundAxisBuild.applyToBody(
+                body: box,
+                faces: [],
+                edges: [edgeItem],
+                axisPoint: axisPoint,
+                axisDirection: axisDirection,
+                angleDegrees: angle
+            )
+            guard case .failure(let bodyMessage) = bodyResult else {
+                return XCTFail("Expected applyToBody self-intersection refusal at \(angle)°; got \(bodyResult)")
+            }
+            XCTAssertEqual(bodyMessage, RotateAroundAxisBuild.selfIntersectionMessage, "at \(angle)°")
+        }
+    }
+
     // MARK: - §7 Mesh Last Resort
 
     func testHoledWallTwistProducesValidClosedMeshFallbackOrCleanRefusal() throws {

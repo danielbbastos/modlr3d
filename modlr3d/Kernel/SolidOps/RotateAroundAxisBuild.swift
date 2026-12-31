@@ -516,8 +516,17 @@ nonisolated enum RotateAroundAxisBuild {
                 return .exact(deformed)
             case .failure(let error):
                 let message = error.message
-                if message.contains("pass through itself") {
+                if case .invalidResult = error {
+                    return .failure(message.contains("pass through itself") || message.contains("turned inside out") || message.contains("failed validity checking")
+                        ? selfIntersectionMessage : message)
+                }
+                if message.contains("pass through itself")
+                    || message.contains("turned inside out")
+                    || message.contains("failed validity checking") {
                     return .failure(selfIntersectionMessage)
+                }
+                if message.contains("shrink to nothing") {
+                    return .failure(message)
                 }
                 if let fallback = meshRotateVertices(
                     mesh: body.euclidMesh(),
@@ -725,8 +734,17 @@ nonisolated enum RotateAroundAxisBuild {
                 return .exact(deformed, warning: warning)
             case .failure(let error):
                 let message = error.message
-                if message.contains("pass through itself") {
+                if case .invalidResult = error {
+                    return .failure(message.contains("pass through itself") || message.contains("turned inside out") || message.contains("failed validity checking")
+                        ? selfIntersectionMessage : message)
+                }
+                if message.contains("pass through itself")
+                    || message.contains("turned inside out")
+                    || message.contains("failed validity checking") {
                     return .failure(selfIntersectionMessage)
+                }
+                if message.contains("shrink to nothing") {
+                    return .failure(message)
                 }
                 if let fallback = meshRotateVertices(
                     mesh: workingBody.euclidMesh(),

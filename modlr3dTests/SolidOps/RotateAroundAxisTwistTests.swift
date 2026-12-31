@@ -199,4 +199,154 @@ final class RotateAroundAxisTwistTests: XCTestCase {
             accuracy: 1e-3
         )
     }
+
+    // MARK: - All Corners, Positive & Negative Angles, Float-Precision Edge Axes
+
+    private func topFaceItem(of body: Body) throws -> MixedPick.FaceItem {
+        let face = try topFace(of: body)
+        return MixedPick.FaceItem(
+            bodyID: body.id,
+            meshRevision: body.meshRevision,
+            triangles: face.triangles
+        )
+    }
+
+    func testBoxTopTwistedAboutAllVerticalEdgesPositiveAndNegative() throws {
+        let defaultBoxBrep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 4, depth: 4, height: 4),
+            placement: .identity
+        ))
+        let defaultBox = try XCTUnwrap(STEPKit.body(from: defaultBoxBrep, name: "Box4", revision: 1))
+
+        let rectBoxBrep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 10, height: 10),
+            placement: .identity
+        ))
+        let rectBox = try XCTUnwrap(STEPKit.body(from: rectBoxBrep, name: "RectBox", revision: 1))
+
+        let extrudedBrep = try XCTUnwrap(OCCTKernel.extrudeShape(
+            outerLoop: [
+                SIMD2(-10, -5),
+                SIMD2(10, -5),
+                SIMD2(10, 5),
+                SIMD2(-10, 5),
+            ],
+            holes: [],
+            zMin: 0,
+            zMax: 10,
+            origin: .zero,
+            xAxis: SIMD3(1, 0, 0),
+            yAxis: SIMD3(0, 1, 0),
+            normal: SIMD3(0, 0, 1)
+        ))
+        let extrudedBox = try XCTUnwrap(STEPKit.body(from: extrudedBrep, name: "ExtrudedBox", revision: 1))
+
+        let bodies: [(name: String, body: Body, corners: [(Double, Double)], v0: Double)] = [
+            ("Box4", defaultBox, [(-2, -2), (2, -2), (2, 2), (-2, 2)], 64.0),
+            ("RectBox", rectBox, [(-10, -5), (10, -5), (10, 5), (-10, 5)], 2000.0),
+            ("ExtrudedBox", extrudedBox, [(-10, -5), (10, -5), (10, 5), (-10, 5)], 2000.0),
+        ]
+        let angles: [Double] = [-170, -120, -80, -45, -10, 10, 45, 80, 120, 170]
+
+        for entry in bodies {
+            let faceItem = try topFaceItem(of: entry.body)
+            let originalFaceCount = OCCTKernel.faceInfo(try XCTUnwrap(entry.body.brep)).count
+            for (cx, cy) in entry.corners {
+                // Match Float-precision edge endpoints from SelectableEdge picking.
+                let startF = SIMD3<Float>(Float(cx), Float(cy), 0)
+                let axisPoint = SIMD3<Double>(startF)
+                let axisDirection = SIMD3<Double>(0, 0, 1)
+                for angle in angles {
+                    let result = RotateAroundAxisBuild.applyToBody(
+                        body: entry.body,
+                        faces: [faceItem],
+                        edges: [],
+                        axisPoint: axisPoint,
+                        axisDirection: axisDirection,
+                        angleDegrees: angle
+                    )
+                    switch result {
+                    case .exact(let handle, let warning):
+                        XCTAssertNil(warning, "\(entry.name) (\(cx),\(cy)) \(angle)° had warning: \(warning ?? "")")
+                        let health = OCCTKernel.healthReport(for: handle)
+                        XCTAssertTrue(
+                            health.isValid,
+                            "\(entry.name) (\(cx),\(cy)) \(angle)° invalid: \(health.findingsSummary)"
+                        )
+                        XCTAssertEqual(
+                            OCCTKernel.faceInfo(handle).count,
+                            originalFaceCount,
+                            "\(entry.name) (\(cx),\(cy)) \(angle)° face count mismatch"
+                        )
+                        XCTAssertEqual(
+                            OCCTKernel.volume(handle),
+                            expectedTwistedVolume(entry.v0, degrees: angle),
+                            accuracy: 1.0,
+                            "\(entry.name) (\(cx),\(cy)) \(angle)° volume mismatch"
+                        )
+                    case .mesh(_, let warning):
+                        XCTFail("\(entry.name) (\(cx),\(cy)) \(angle)° fell back to mesh (warning: \(warning ?? "nil"))")
+                    case .failure(let message):
+                        XCTFail("\(entry.name) (\(cx),\(cy)) \(angle)° failed: \(message)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testTransformedNonIntegerBoxTwistWithFloatWorldEdge() throws {
+        let w = 13.7, d = 8.3, h = 9.2
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: w, depth: d, height: h),
+            placement: .identity
+        ))
+        var body = try XCTUnwrap(STEPKit.body(from: brep, name: "NonIntBox", revision: 1))
+        body.transform = Transform3D(
+            translation: SIMD3(13.4, -7.2, 3.1),
+            rotation: simd_quatd(angle: 23.0 * .pi / 180.0, axis: SIMD3(0, 0, 1)),
+            scale: 1.0
+        )
+
+        let faceItem = try topFaceItem(of: body)
+        let originalFaceCount = OCCTKernel.faceInfo(try XCTUnwrap(body.brep)).count
+        let v0 = w * d * h
+
+        // Match handleRotateAroundAxisEdgeTap: transform Float local edge endpoints by matrixFloat.
+        let m = body.transform.matrixFloat
+        let localStart = SIMD3<Float>(Float(-w * 0.5), Float(-d * 0.5), 0)
+        let localEnd = SIMD3<Float>(Float(-w * 0.5), Float(-d * 0.5), Float(h))
+        let wStart4 = m * SIMD4<Float>(localStart, 1)
+        let wEnd4 = m * SIMD4<Float>(localEnd, 1)
+        let axisPoint = SIMD3<Double>(Double(wStart4.x), Double(wStart4.y), Double(wStart4.z))
+        let axisEnd = SIMD3<Double>(Double(wEnd4.x), Double(wEnd4.y), Double(wEnd4.z))
+        let axisDirection = axisEnd - axisPoint
+
+        for angle in [-80.0, -45.0, -10.0, 10.0, 45.0, 80.0] {
+            let result = RotateAroundAxisBuild.applyToBody(
+                body: body,
+                faces: [faceItem],
+                edges: [],
+                axisPoint: axisPoint,
+                axisDirection: axisDirection,
+                angleDegrees: angle
+            )
+            switch result {
+            case .exact(let handle, let warning):
+                XCTAssertNil(warning, "NonIntBox \(angle)° had warning: \(warning ?? "")")
+                let health = OCCTKernel.healthReport(for: handle)
+                XCTAssertTrue(health.isValid, "NonIntBox \(angle)° invalid: \(health.findingsSummary)")
+                XCTAssertEqual(OCCTKernel.faceInfo(handle).count, originalFaceCount, "NonIntBox \(angle)° face count mismatch")
+                XCTAssertEqual(
+                    OCCTKernel.volume(handle),
+                    expectedTwistedVolume(v0, degrees: angle),
+                    accuracy: 1.0,
+                    "NonIntBox \(angle)° volume mismatch"
+                )
+            case .mesh(_, let warning):
+                XCTFail("NonIntBox \(angle)° fell back to mesh (warning: \(warning ?? "nil"))")
+            case .failure(let message):
+                XCTFail("NonIntBox \(angle)° failed: \(message)")
+            }
+        }
+    }
 }

@@ -264,12 +264,10 @@ extension EditorViewModel {
             let id: String
             switch item.target {
             case .body(let bodyID):
+                anchor = item.anchor
                 if let body = rotateAroundAxisBody(with: bodyID) {
-                    let c = Self.worldBounds(of: body).center
-                    anchor = SIMD3<Double>(c.x, c.y, c.z)
                     label = body.name
                 } else {
-                    anchor = item.anchor
                     label = L("Body")
                 }
                 id = "item-\(index)-body-\(bodyID.raw)"
@@ -304,7 +302,18 @@ extension EditorViewModel {
                 ))
             }
         }
-        let placed = BooleanBadgeLayout.layout(raw.map(\.1))
+        var avoiding: [CGPoint] = []
+        if state.axis != nil,
+           !state.items.isEmpty,
+           let center = rotateAroundAxisCenter() {
+            let unit = Double(camera.gizmoWorldScale(at: SIMD3<Float>(center)))
+            if unit > 0,
+               let handle = rotateAroundAxisHandle(unit: unit, eye: camera.cameraEyePosition),
+               let startPt = camera.worldToScreenPoint(handle.point(atDegrees: 0)) {
+                avoiding.append(startPt)
+            }
+        }
+        let placed = BooleanBadgeLayout.layout(raw.map(\.1), avoiding: avoiding)
         return zip(raw, placed).map { item, pt in
             RotateAroundAxisBadge(id: item.0.id, kind: item.0.kind, center: pt, label: item.0.label)
         }
@@ -536,11 +545,12 @@ extension EditorViewModel {
         if let hit = HitTester.pickBody(ray: ray, in: rotateAroundAxisPickScene()),
            let body = rotateAroundAxisBody(with: hit.bodyID),
            !body.isHidden {
-            let center = Self.worldBounds(of: body).center
-            state.doubleTapBody(
-                body.id,
-                anchor: SIMD3<Double>(center.x, center.y, center.z)
+            let hitPoint = SIMD3<Double>(
+                Double(hit.worldPoint.x),
+                Double(hit.worldPoint.y),
+                Double(hit.worldPoint.z)
             )
+            state.doubleTapBody(body.id, anchor: hitPoint)
             rotateAroundAxisState = state
             return
         }
@@ -877,6 +887,51 @@ extension EditorViewModel {
         return fresh
     }
 
+    /// Half-span long enough for temporary tool reference axes to run across
+    /// the viewport on both sides.
+    private func referenceAxisHalfSpan(in scene: ViewportScene) -> Double {
+        let sceneDiag: Double = if let bounds = scene.worldBounds {
+            Double(simd_length(bounds.max - bounds.min))
+        } else {
+            0
+        }
+        return max(Self.defaultAxisLength(for: session.document) * 5.0, sceneDiag * 10.0, 2000.0)
+    }
+
+    /// Appends thin continuous 3D reference axes for tools that use a temporary
+    /// axis (Revolve, Circular Pattern, Plane Through Edge at Angle).
+    func appendToolReferenceAxes(into scene: inout ViewportScene) {
+        let halfSpan = referenceAxisHalfSpan(in: scene)
+        if let handle = revolveHandleState {
+            let dir = simd_length(handle.axis) > 1e-9 ? simd_normalize(handle.axis) : nil
+            if let dir {
+                let mid = (handle.axisStart + handle.axisEnd) * 0.5
+                scene.axes.append(AxisDrawable.reference(
+                    start: SIMD3<Float>(mid - dir * halfSpan),
+                    end: SIMD3<Float>(mid + dir * halfSpan)
+                ))
+            }
+        }
+        if isCircularPatternOpen,
+           let state = circularPattern,
+           (state.showsActiveRing || patternState?.circularRingDrag != nil),
+           simd_length(state.axis) > 1e-9 {
+            let dir = simd_normalize(state.axis)
+            scene.axes.append(AxisDrawable.reference(
+                start: SIMD3<Float>(state.center - dir * halfSpan),
+                end: SIMD3<Float>(state.center + dir * halfSpan)
+            ))
+        }
+        if let handle = planeAngleHandleState,
+           simd_length(handle.axis) > 1e-9 {
+            let dir = simd_normalize(handle.axis)
+            scene.axes.append(AxisDrawable.reference(
+                start: SIMD3<Float>(handle.center - dir * halfSpan),
+                end: SIMD3<Float>(handle.center + dir * halfSpan)
+            ))
+        }
+    }
+
     func appendRotateAroundAxisDrawables(into scene: inout ViewportScene) {
         guard let state = rotateAroundAxisState else { return }
 
@@ -885,26 +940,15 @@ extension EditorViewModel {
             if simd_length(dir) > 1e-12 {
                 let center = rotateAroundAxisCenter() ?? axis.anchor
                 let proj = axis.point + dir * simd_dot(center - axis.point, dir)
-                let sceneDiag: Double = if let bounds = scene.worldBounds {
-                    Double(simd_length(bounds.max - bounds.min))
-                } else {
-                    0
-                }
-                let span = max(
-                    Self.defaultAxisLength(for: session.document),
-                    sceneDiag * 1.5,
-                    40.0
-                )
-                let half = span * 0.5
+                let half = referenceAxisHalfSpan(in: scene)
                 let isWorldAxis: Bool = {
                     if case .worldAxis = axis.source { return true }
                     return false
                 }()
-                scene.axes.append(AxisDrawable(
+                scene.axes.append(AxisDrawable.reference(
                     start: SIMD3<Float>(proj - dir * half),
                     end: SIMD3<Float>(proj + dir * half),
-                    color: SIMD4<Float>(0.62, 0.25, 0.90, 1.0),
-                    lineWidthScale: isWorldAxis ? 2.5 : 1.5
+                    lineWidthScale: isWorldAxis ? 1.4 : 1.0
                 ))
             }
         }

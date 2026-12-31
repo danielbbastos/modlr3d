@@ -128,14 +128,15 @@ nonisolated enum BooleanBadgeLayout {
     /// The smallest distance between two badge centres.
     static let spacing: CGFloat = 36
 
-    /// `anchors` in order; a badge that would sit on an earlier one moves
-    /// down (then right) until it is clear of all of them.
-    static func layout(_ anchors: [CGPoint], spacing: CGFloat = spacing) -> [CGPoint] {
+    /// `anchors` in order; a badge that would sit on an earlier one or on any
+    /// point in `avoiding` moves down (then right) until it is clear of all of them.
+    static func layout(_ anchors: [CGPoint], avoiding: [CGPoint] = [], spacing: CGFloat = spacing) -> [CGPoint] {
         var placed: [CGPoint] = []
         for anchor in anchors {
             var point = anchor
             var tries = 0
-            while tries < 64, placed.contains(where: { hypot($0.x - point.x, $0.y - point.y) < spacing - 1e-6 }) {
+            while tries < 64,
+                  (avoiding + placed).contains(where: { hypot($0.x - point.x, $0.y - point.y) < spacing - 1e-6 }) {
                 tries += 1
                 // Down first, then the next column to the right.
                 let column = CGFloat(tries / 8)

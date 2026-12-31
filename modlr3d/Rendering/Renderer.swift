@@ -539,6 +539,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 body.baseColor = axis.color
                 body.baseColor.w = axis.color.w * opacity
                 body.lineHalfWidthPx = baseLineWidthPx * max(axis.lineWidthScale, 0.1)
+                body.pattern = axis.style == .reference ? 1 : 0
                 encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
                                        index: Int(BufferIndexBodyUniforms.rawValue))
                 encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,

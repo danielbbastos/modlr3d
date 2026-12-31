@@ -505,4 +505,25 @@ final class RotateAroundAxisStateTests: XCTestCase {
         state.removeFaces()
         XCTAssertTrue(state.items.isEmpty)
     }
+
+    // MARK: - Badge Overlap Avoidance & Body Anchor
+
+    func testBadgeLayoutAvoidsReservedPoint() {
+        let reserved = CGPoint(x: 100, y: 100)
+        let placed = BooleanBadgeLayout.layout([reserved], avoiding: [reserved])
+        XCTAssertEqual(placed.count, 1)
+        let dist = hypot(placed[0].x - reserved.x, placed[0].y - reserved.y)
+        XCTAssertGreaterThanOrEqual(dist, BooleanBadgeLayout.spacing - 1e-6)
+    }
+
+    func testDoubleTapBodyStoresSurfaceAnchor() {
+        let b1 = BodyID()
+        let tapAnchor = SIMD3<Double>(12.5, -3.0, 8.25)
+        var state = RotateAroundAxisState()
+
+        state.doubleTapBody(b1, anchor: tapAnchor)
+        XCTAssertEqual(state.items.count, 1)
+        XCTAssertEqual(state.items[0].target, .body(b1))
+        XCTAssertEqual(state.items[0].anchor, tapAnchor)
+    }
 }

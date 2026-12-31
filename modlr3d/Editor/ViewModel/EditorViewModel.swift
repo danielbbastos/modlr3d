@@ -1584,6 +1584,7 @@ final class EditorViewModel {
         scene.axes = (session.document.axes.filter { !$0.isHidden } + [pendingAxisPreview].compactMap { $0 })
             .map(AxisDrawable.init)
         appendRotateAroundAxisDrawables(into: &scene)
+        appendToolReferenceAxes(into: &scene)
 
         // Construct ▸ Plane preview, green so it reads apart from its picks
         // (highlighted in blue below).
