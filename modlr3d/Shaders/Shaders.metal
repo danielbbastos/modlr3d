@@ -608,25 +608,28 @@ vertex UnlitOut vertex_thickEdge(
 
 // MARK: - Construction axes
 
-// Dot, dash, dot, dash: sizes in screen points, so they are the same at any
-// zoom. Round ends, close together.
-constant float axisDashHalfLength = 4.0;   // without its round ends
-constant float axisDashRadius = 1.3;
-constant float axisDotRadius = 1.5;
-constant float axisGap = 1.8;
-constant float axisPeriod = 2.0 * (axisDashHalfLength + axisDashRadius + axisGap + axisDotRadius);
-constant float axisFade = 26.0;
-
+// World-anchored 3D dash-dot axis: dashes render as tiny shaded cylinders
+// (with rounded caps) and dots as tiny shaded spheres, bolted to fixed 3D
+// positions along the axis so they never swim while orbiting.
 struct AxisOut {
     float4 position [[position]];
     float3 worldPosition;
-    // Along the axis from its middle, and across it, in screen points.
-    float2 place [[center_no_perspective]];
-    // Where along it the two ends are; far away for one behind the camera.
-    float2 ends [[flat]];
+    // Perspective-correct coordinates along and across the axis in world units.
+    float alongWorld;
+    float acrossWorld;
+    // Flat billboard frame and primitive dimensions in world units.
+    float3 axisDir [[flat]];
+    float3 sideDir [[flat]];
+    float3 frontDir [[flat]];
+    float halfLen [[flat]];
+    float worldPeriod [[flat]];
+    float dashHalfLen [[flat]];
+    float dashRadius [[flat]];
+    float dotRadius [[flat]];
 };
 
-/// One quad per axis, wide enough for its dots. `lineHalfWidthPx` holds the
+/// One world-space billboard quad per axis spanning its full 3D length plus
+/// a small margin for anti-aliased silhouettes. `lineHalfWidthPx` holds the
 /// pixels in a screen point.
 vertex AxisOut vertex_axisLine(
     uint vid [[vertex_id]],
@@ -643,55 +646,115 @@ vertex AxisOut vertex_axisLine(
 
     float3 worldA = positions[segment * 2u];
     float3 worldB = positions[segment * 2u + 1u];
+    float3 axisVec = worldB - worldA;
+    float axisLen = length(axisVec);
+    float3 axisDir = axisLen > 1e-6 ? axisVec / axisLen : float3(0.0, 0.0, 1.0);
+    float3 mid = 0.5 * (worldA + worldB);
+    float halfLen = 0.5 * axisLen;
+
     float4 clipA = frame.viewProjectionMatrix * float4(worldA, 1.0);
     float4 clipB = frame.viewProjectionMatrix * float4(worldB, 1.0);
-    float4 clipMiddle = frame.viewProjectionMatrix * float4((worldA + worldB) * 0.5, 1.0);
+    float4 clipMid = frame.viewProjectionMatrix * float4(mid, 1.0);
 
     AxisOut out;
-    if (clipA.z < 0.0 && clipB.z < 0.0) {
-        // Wholly behind the near plane: emit a vertex the clipper drops.
+    if (clipA.w <= 1e-4 && clipB.w <= 1e-4) {
+        // Wholly behind the camera: emit a degenerate clip-space vertex.
         out.position = float4(0.0, 0.0, -1.0, 1.0);
-        out.worldPosition = worldA;
-        out.place = float2(0.0);
-        out.ends = float2(0.0);
+        out.worldPosition = mid;
+        out.alongWorld = 0.0;
+        out.acrossWorld = 0.0;
+        out.axisDir = axisDir;
+        out.sideDir = float3(1.0, 0.0, 0.0);
+        out.frontDir = float3(0.0, 0.0, 1.0);
+        out.halfLen = halfLen;
+        out.worldPeriod = 1.0;
+        out.dashHalfLen = 0.24;
+        out.dashRadius = 0.0;
+        out.dotRadius = 0.0;
         return out;
     }
-    bool cutA = clipA.z < 0.0, cutB = clipB.z < 0.0;
-    if (cutA) {
-        float t = clipA.z / (clipA.z - clipB.z);
-        clipA = mix(clipA, clipB, t);
-        worldA = mix(worldA, worldB, t);
-    } else if (cutB) {
-        float t = clipB.z / (clipB.z - clipA.z);
-        clipB = mix(clipB, clipA, t);
-        worldB = mix(worldB, worldA, t);
+
+    // Choose a sample point strictly in front of the camera so `worldPerPt`
+    // never flips or explodes when the axis midpoint orbits behind the eye.
+    float3 samplePt = mid;
+    float4 clipSample = clipMid;
+    if (clipMid.w <= 1e-4) {
+        bool aInFront = clipA.w > clipB.w;
+        float3 frontPt = aInFront ? worldA : worldB;
+        float3 behindPt = aInFront ? worldB : worldA;
+        float frontW = aInFront ? clipA.w : clipB.w;
+        float behindW = aInFront ? clipB.w : clipA.w;
+        float t = max(saturate((0.5 - behindW) / max(frontW - behindW, 1e-5)), 0.5);
+        samplePt = mix(behindPt, frontPt, t);
+        clipSample = frame.viewProjectionMatrix * float4(samplePt, 1.0);
     }
-    if (clipMiddle.z < 0.0) { clipMiddle = cutA ? clipA : clipB; }
 
-    float2 pointsPerClip = max(float2(frame.viewportWidth, frame.viewportHeight), float2(1.0))
-        * 0.5 / max(body.lineHalfWidthPx, 0.5);
-    float2 screenA = clipA.xy / max(clipA.w, 1e-6) * pointsPerClip;
-    float2 screenB = clipB.xy / max(clipB.w, 1e-6) * pointsPerClip;
-    float2 middle = clipMiddle.xy / max(clipMiddle.w, 1e-6) * pointsPerClip;
-    float2 delta = screenB - screenA;
-    float len = length(delta);
-    float2 dir = len > 1e-4 ? delta / len : float2(1.0, 0.0);
-    float2 normal = float2(-dir.y, dir.x);
-    float fromA = dot(screenA - middle, dir), fromB = dot(screenB - middle, dir);
+    // 3D billboard basis facing the camera while staying aligned to `axisDir`.
+    float3 toEye = frame.cameraPosition.xyz - samplePt;
+    float toEyeLen = length(toEye);
+    float3 viewDir = toEyeLen > 1e-6 ? toEye / toEyeLen : float3(0.0, 0.0, 1.0);
+    float3 sideRaw = cross(viewDir, axisDir);
+    float sideLen = length(sideRaw);
+    float3 sideDir;
+    if (sideLen > 1e-4) {
+        sideDir = sideRaw / sideLen;
+    } else {
+        float3 fallback = abs(axisDir.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+        sideDir = normalize(cross(fallback, axisDir));
+    }
+    float3 frontDir = normalize(cross(axisDir, sideDir));
 
-    // A little wider and longer than the dots, for their soft rims.
+    // Camera-independent period in world units so dashes and dots stay fixed in 3D space.
+    float worldPeriod = max(0.5, axisLen / 28.0);
+    float dashHalfLen = worldPeriod * 0.24;
+
+    // Compute world units per screen point for a crisp minimum radius floor.
+    // Works for both perspective and orthographic projections.
+    float4 clipSampleSide = frame.viewProjectionMatrix * float4(samplePt + sideDir, 1.0);
+    float2 vpSize = max(float2(frame.viewportWidth, frame.viewportHeight), float2(1.0));
+    float2 ndcSample = clipSample.xy / max(clipSample.w, 1e-4);
+    float2 ndcSampleSide = clipSampleSide.xy / max(clipSampleSide.w, 1e-4);
+    float pxPerUnit = max(length((ndcSampleSide - ndcSample) * vpSize * 0.5), 1e-4);
+    float ptScale = max(body.lineHalfWidthPx, 0.5);
+    float worldPerPt = ptScale / pxPerUnit;
+
+    bool isReference = body.pattern >= 0.5;
+    float dashRadius;
+    float dotRadius;
+    float margin;
+    if (isReference) {
+        // Thin continuous reference line (~1.4 pt total width, scaled by lineWidthScale).
+        float lineRadius = 0.7 * worldPerPt;
+        dashRadius = lineRadius;
+        dotRadius = lineRadius;
+        margin = lineRadius * 2.2;
+    } else {
+        dashRadius = max(worldPeriod * 0.055, 1.3 * worldPerPt);
+        dotRadius = max(worldPeriod * 0.068, 1.6 * worldPerPt);
+        margin = max(dashRadius, dotRadius) * 1.6;
+    }
+
     bool useB = pick.x > 0.5;
-    float margin = axisDotRadius + 1.0;
-    float2 offset = normal * pick.y * margin + dir * (useB ? margin : -margin);
-    float4 clip = useB ? clipB : clipA;
-    clip.xy += offset / pointsPerClip * clip.w;
-    // As `vertex_thickLine`: an axis along an edge lies on the solid.
+    float alongWorld = useB ? (halfLen + margin) : -(halfLen + margin);
+    float acrossWorld = pick.y * margin;
+    float3 worldPos = mid + axisDir * alongWorld + sideDir * acrossWorld;
+
+    float4 clip = frame.viewProjectionMatrix * float4(worldPos, 1.0);
+    // As `vertex_thickLine`: an axis along an edge lies cleanly on the solid.
     clip.z -= frame.edgeDepthBiasNDC * 12.0 * clip.w;
 
     out.position = clip;
-    out.worldPosition = useB ? worldB : worldA;
-    out.place = float2((useB ? fromB + margin : fromA - margin), pick.y * margin);
-    out.ends = float2(cutA ? -1e9 : fromA, cutB ? 1e9 : fromB);
+    out.worldPosition = worldPos;
+    out.alongWorld = alongWorld;
+    out.acrossWorld = acrossWorld;
+    out.axisDir = axisDir;
+    out.sideDir = sideDir;
+    out.frontDir = frontDir;
+    out.halfLen = halfLen;
+    out.worldPeriod = worldPeriod;
+    out.dashHalfLen = dashHalfLen;
+    out.dashRadius = dashRadius;
+    out.dotRadius = dotRadius;
     return out;
 }
 
@@ -703,25 +766,69 @@ fragment float4 fragment_axisLine(
     if (sectionClipped(in.worldPosition, frame)) {
         discard_fragment();
     }
-    float len = in.ends.y - in.ends.x;
-    float distance;
-    float fade = 1.0;
-    if (len < 2.0 * axisDotRadius) {
-        // Looking along it: one dot.
-        distance = length(in.place - float2((in.ends.x + in.ends.y) * 0.5, 0.0)) - axisDotRadius;
-    } else {
-        // A dash in the middle, dots halfway between dashes.
-        float along = abs(in.place.x - axisPeriod * round(in.place.x / axisPeriod));
-        float dash = length(float2(max(along - axisDashHalfLength, 0.0), in.place.y)) - axisDashRadius;
-        float dot = length(float2(along - axisPeriod * 0.5, in.place.y)) - axisDotRadius;
-        distance = min(dash, dot);
-        float toEnd = min(in.place.x - in.ends.x, in.ends.y - in.place.x);
-        // Short on a short axis, so what runs past its points still shows.
-        fade = saturate(toEnd / min(axisFade, len * 0.08));
+
+    if (body.pattern >= 0.5) {
+        // Temporary tool reference axis: thin continuous line running to both
+        // viewport edges without fading at its ends.
+        float dist = abs(in.acrossWorld) - in.dashRadius;
+        float aa = max(fwidth(dist), 1e-5);
+        float coverage = saturate(0.5 - dist / aa);
+        if (coverage <= 0.0) { discard_fragment(); }
+        float alpha = body.baseColor.a * coverage;
+        if (alpha <= 0.0) { discard_fragment(); }
+        return float4(body.baseColor.rgb, alpha);
     }
-    float alpha = body.baseColor.a * fade * saturate(0.5 - distance * body.lineHalfWidthPx);
+
+    float p = max(in.worldPeriod, 1e-4);
+    // Nearest dash (3D cylinder with rounded caps) centered at multiples of `p`.
+    float dashCenter = p * round(in.alongWorld / p);
+    float dashLocalX = in.alongWorld - dashCenter;
+    float dashCapX = max(abs(dashLocalX) - in.dashHalfLen, 0.0);
+    float dashDist = length(float2(dashCapX, in.acrossWorld)) - in.dashRadius;
+
+    // Nearest dot (3D sphere) centered halfway between dashes.
+    float dotCenter = p * (floor(in.alongWorld / p) + 0.5);
+    float dotLocalX = in.alongWorld - dotCenter;
+    float dotDist = length(float2(dotLocalX, in.acrossWorld)) - in.dotRadius;
+
+    bool isDot = dotDist < dashDist;
+    float dist = isDot ? dotDist : dashDist;
+    float aa = max(fwidth(dist), 1e-5);
+    float coverage = saturate(0.5 - dist / aa);
+    if (coverage <= 0.0) { discard_fragment(); }
+
+    // Smooth fade at both ends of the axis.
+    float fadeSpan = max(in.halfLen * 0.16, p);
+    float fade = saturate((in.halfLen - abs(in.alongWorld)) / fadeSpan);
+    float alpha = body.baseColor.a * fade * coverage;
     if (alpha <= 0.0) { discard_fragment(); }
-    return float4(body.baseColor.rgb, alpha);
+
+    // Analytical 3D normal in billboard (sideDir, axisDir, frontDir) space.
+    float localSide;
+    float localAlong;
+    float radius;
+    if (isDot) {
+        localSide = in.acrossWorld;
+        localAlong = dotLocalX;
+        radius = max(in.dotRadius, 1e-5);
+    } else {
+        localSide = in.acrossWorld;
+        localAlong = dashLocalX - clamp(dashLocalX, -in.dashHalfLen, in.dashHalfLen);
+        radius = max(in.dashRadius, 1e-5);
+    }
+    float nx = clamp(localSide / radius, -1.0, 1.0);
+    float ny = clamp(localAlong / radius, -1.0, 1.0);
+    float nz = sqrt(max(0.0, 1.0 - min(1.0, nx * nx + ny * ny)));
+    float3 N = normalize(in.sideDir * nx + in.axisDir * ny + in.frontDir * nz);
+
+    float3 L = normalize(frame.keyLightDirection.xyz);
+    float3 V = in.frontDir;
+    float3 H = normalize(L + V);
+    float ndl = saturate(dot(N, L) * 0.65 + 0.35);
+    float spec = pow(saturate(dot(N, H)), 24.0) * 0.45;
+    float3 litColor = body.baseColor.rgb * (0.42 + 0.68 * ndl) + float3(spec);
+
+    return float4(litColor, alpha);
 }
 
 // MARK: - Sketch-plane / ground grid (procedural, anti-aliased)

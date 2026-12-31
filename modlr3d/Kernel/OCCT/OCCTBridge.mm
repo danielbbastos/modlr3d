@@ -5998,6 +5998,53 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                             if (!flat) break;
                         }
                         if (flat) {
+                            const gp_XYZ beforeDir = before.Normalized();
+                            const gp_XYZ afterDir = after.Normalized();
+                            // Reject planar faces that inverted or self-intersected in their plane
+                            // (e.g. an edge rotated past the opposite side of a box). Only run
+                            // after `flat` is confirmed so twisted non-planar walls still fall
+                            // through to `rebuildRuledFace`.
+                            if (beforeDir.Dot(afterDir) < -0.95) {
+                                why = @"The shape would pass through itself at this angle.";
+                                return TopoDS_Face();
+                            }
+                            if (newLoop.size() >= 4) {
+                                const gp_XYZ nrm = afterDir;
+                                const gp_XYZ ref = std::abs(nrm.X()) < 0.9 ? gp_XYZ(1, 0, 0) : gp_XYZ(0, 1, 0);
+                                const gp_XYZ u = nrm.Crossed(ref).Normalized();
+                                const gp_XYZ v = nrm.Crossed(u).Normalized();
+                                std::vector<std::pair<double, double>> pts2d;
+                                pts2d.reserve(newLoop.size());
+                                const gp_XYZ origin = newLoop[0].XYZ();
+                                for (const gp_Pnt &p : newLoop) {
+                                    const gp_XYZ d = p.XYZ() - origin;
+                                    pts2d.push_back({d.Dot(u), d.Dot(v)});
+                                }
+                                auto orient2d = [](std::pair<double, double> a,
+                                                   std::pair<double, double> b,
+                                                   std::pair<double, double> c) -> double {
+                                    return (b.first - a.first) * (c.second - a.second)
+                                         - (b.second - a.second) * (c.first - a.first);
+                                };
+                                const size_t nPts = pts2d.size();
+                                for (size_t i = 0; i < nPts; ++i) {
+                                    const auto a1 = pts2d[i];
+                                    const auto a2 = pts2d[(i + 1) % nPts];
+                                    for (size_t j = i + 2; j < nPts; ++j) {
+                                        if (i == 0 && j == nPts - 1) continue;
+                                        const auto b1 = pts2d[j];
+                                        const auto b2 = pts2d[(j + 1) % nPts];
+                                        const double o1 = orient2d(a1, a2, b1);
+                                        const double o2 = orient2d(a1, a2, b2);
+                                        const double o3 = orient2d(b1, b2, a1);
+                                        const double o4 = orient2d(b1, b2, a2);
+                                        if (o1 * o2 < -1e-12 && o3 * o4 < -1e-12) {
+                                            why = @"The shape would pass through itself at this angle.";
+                                            return TopoDS_Face();
+                                        }
+                                    }
+                                }
+                            }
                             for (TopExp_Explorer ex(nf, TopAbs_EDGE); ex.More(); ex.Next()) {
                                 BRepLib::BuildPCurveForEdgeOnPlane(TopoDS::Edge(ex.Current()), nf);
                             }
@@ -6020,7 +6067,9 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
             TopoDS_Face nf;
             M3D_GUARDED(status, "face deform", nf = rebuildFace(TopoDS::Face(faceMap(f))));
             if (nf.IsNull()) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                const BOOL isSelfInter = [why containsString:@"pass through itself"];
+                M3DSetStatus(status,
+                              isSelfInter ? OCCTOpCodeInvalidResult : OCCTOpCodeKernelRefused,
                               why ?: @"face deform: a face could not be rebuilt");
                 return nil;
             }
@@ -6039,10 +6088,16 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                 for (TopoDS_Iterator fi(si.Value(), Standard_False); fi.More(); fi.Next()) {
                     const TopoDS_Shape f = fi.Value();
                     // Copy kept faces before sewing so `input`'s sub-shapes are never mutated.
-                    const TopoDS_Shape img = newFace.IsBound(f)
-                        ? newFace.Find(f).Oriented(f.Orientation())
-                        : BRepBuilderAPI_Copy(f).Shape().Oriented(f.Orientation());
-                    orderedFaces.push_back({img, f.Orientation()});
+                    TopoDS_Shape img;
+                    TopAbs_Orientation composed = f.Orientation();
+                    if (newFace.IsBound(f)) {
+                        const TopoDS_Shape found = newFace.Find(f);
+                        composed = TopAbs::Compose(found.Orientation(), f.Orientation());
+                        img = found.Oriented(composed);
+                    } else {
+                        img = BRepBuilderAPI_Copy(f).Shape().Oriented(composed);
+                    }
+                    orderedFaces.push_back({img, composed});
                     sewing.Add(img);
                 }
             }
@@ -6094,8 +6149,13 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
                 builder.MakeShell(ns);
                 for (TopoDS_Iterator fi(shell, Standard_False); fi.More(); fi.Next()) {
                     const TopoDS_Shape f = fi.Value();
-                    builder.Add(ns, newFace.IsBound(f)
-                                        ? newFace.Find(f).Oriented(f.Orientation()) : f);
+                    if (newFace.IsBound(f)) {
+                        const TopoDS_Shape found = newFace.Find(f);
+                        const TopAbs_Orientation composed = TopAbs::Compose(found.Orientation(), f.Orientation());
+                        builder.Add(ns, found.Oriented(composed));
+                    } else {
+                        builder.Add(ns, f);
+                    }
                 }
                 ns.Closed(shell.Closed());
                 builder.Add(solid, ns.Oriented(shell.Orientation()));
@@ -6131,7 +6191,7 @@ static gp_XYZ M3DNewell(const std::vector<gp_Pnt> &loop) {
         }
         if (M3DVolume(single) <= 1e-9) {
             M3DSetStatus(status, OCCTOpCodeInvalidResult,
-                          @"face deform: the deformed solid turned inside out");
+                          @"The shape would pass through itself at this angle.");
             return nil;
         }
         // Check for self-intersection (both ruled and planar crossings).

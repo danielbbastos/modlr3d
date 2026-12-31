@@ -154,25 +154,46 @@ struct SketchLineBatch {
     var onTop = false
 }
 
-/// A construction axis between its two drawn ends: dots and dashes in turn,
-/// the same size on screen at any zoom, fading out at both ends, and fainter
-/// where something is in front of it (`vertex_axisLine`).
+/// A construction or temporary tool reference axis between its two drawn ends,
+/// fainter where something is in front of it (`vertex_axisLine`). Permanent
+/// construction axes fade out at both ends; temporary reference axes run
+/// continuously across the viewport.
 nonisolated struct AxisDrawable: Equatable {
+    enum Style: Equatable {
+        /// Permanent construction axis (`Create Axis`): world-anchored 3D dash-dot.
+        case construction
+        /// Temporary tool reference axis: thin continuous line extending across
+        /// the viewport without end fade.
+        case reference
+    }
+
     var start: SIMD3<Float>
     var end: SIMD3<Float>
     var color: SIMD4<Float> = AxisDrawable.color
     var lineWidthScale: Float = 1
+    var style: Style = .construction
 
     init(
         start: SIMD3<Float>,
         end: SIMD3<Float>,
         color: SIMD4<Float> = AxisDrawable.color,
-        lineWidthScale: Float = 1
+        lineWidthScale: Float = 1,
+        style: Style = .construction
     ) {
         self.start = start
         self.end = end
         self.color = color
         self.lineWidthScale = lineWidthScale
+        self.style = style
+    }
+
+    static func reference(
+        start: SIMD3<Float>,
+        end: SIMD3<Float>,
+        color: SIMD4<Float> = AxisDrawable.referenceColor,
+        lineWidthScale: Float = 1
+    ) -> AxisDrawable {
+        AxisDrawable(start: start, end: end, color: color, lineWidthScale: lineWidthScale, style: .reference)
     }
 
     init(_ axis: ConstructionAxis) {
@@ -181,10 +202,14 @@ nonisolated struct AxisDrawable: Equatable {
         end = SIMD3<Float>(ends.end)
     }
 
-    /// Every axis, being placed or finished: magenta, which nothing else in
-    /// the view uses, so it never blends with a selected (blue) face, a snap
-    /// face (violet) or either canvas.
+    /// Every permanent construction axis, being placed or finished: magenta,
+    /// which nothing else in the view uses, so it never blends with a selected
+    /// (blue) face, a snap face (violet) or either canvas.
     static let color = SIMD4<Float>(0.86, 0.12, 0.50, 1)
+    /// Every temporary tool reference axis (Rotate Around Axis, Revolve,
+    /// Circular Pattern, Plane Through Edge at Angle): soft violet (`#A357F5`),
+    /// distinct from RGB world axes, blue selections, and magenta permanent axes.
+    static let referenceColor = SIMD4<Float>(0.64, 0.34, 0.96, 1)
     /// What is left of it behind a surface or inside a solid.
     static let hiddenOpacity: Float = 0.6
 }

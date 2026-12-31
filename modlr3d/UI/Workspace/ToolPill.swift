@@ -278,6 +278,9 @@ struct ToolPillContent {
                     content.status = failure
                     content.statusIsFailure = true
                     content.statusID = "RotateAxisFailureHint"
+                } else if vm.rotateAroundAxisPreviewEntries.values.contains(where: { $0.warning != nil }) {
+                    content.note = L("Mesh result")
+                    content.noteID = "RotateAxisMeshHint"
                 }
                 content.showsApply = state.canApply
             } else {
