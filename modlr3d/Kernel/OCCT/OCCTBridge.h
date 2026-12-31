@@ -671,6 +671,24 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                         sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status;
 
+/// Fast (< 2 ms) upper-bound estimate of the maximum inward shell thickness
+/// for `shape` with the given open faces: open-face-aware bounding box span
+/// tightened by the minimum inward principal radius of curvature on major
+/// curved faces (>= 10% of non-open area, so small fillets never falsely cap).
+/// Returns 0 when unknown.
++ (double)estimatedInwardShellCapForShape:(OCCTShape *)shape
+                            atWorldPoints:(NSData *)worldPoints
+                                tolerance:(double)tolerance;
+
+/// Exact maximum inward shell thickness for `shape` via bisection over real
+/// `M3DShellPrepared` builds (including `M3DShellHasFoldedOffset`). Respects
+/// thread cancellation (`OCCTCancelToken`) and a bounded wall-clock budget.
+/// Returns 0 when no positive thickness builds or when unknown.
++ (double)maxInwardShellThicknessForShape:(OCCTShape *)shape
+                            atWorldPoints:(NSData *)worldPoints
+                                tolerance:(double)tolerance
+                             sharpCorners:(BOOL)sharpCorners;
+
 /// The tool solid of a planar-face push/pull, for the caller to fuse or cut
 /// with the existing boolean (`FeatureGraph.evalPushPull`): the picked face's
 /// own prism, `distance` along its outward normal — exact, so a face bounded

@@ -1305,6 +1305,26 @@ nonisolated enum OCCTKernel {
         return .success(BRepHandle(shape))
     }
 
+    /// Fast (< 2 ms) upper-bound estimate of the maximum inward shell thickness
+    /// for `handle` with the given opening points. Returns 0 when unknown.
+    static func estimatedInwardShellCap(_ handle: BRepHandle,
+                                        openingAt points: [SIMD3<Double>],
+                                        tolerance: Double) -> Double {
+        return OCCTBridge.estimatedInwardShellCap(
+            for: handle.shape, atWorldPoints: pack(points), tolerance: tolerance)
+    }
+
+    /// Exact maximum inward shell thickness for `handle` via bisection over real
+    /// builds (respecting `withCancelToken`). Returns 0 when unknown.
+    static func maxInwardShellThickness(_ handle: BRepHandle,
+                                        openingAt points: [SIMD3<Double>],
+                                        tolerance: Double,
+                                        corner: ShellCorner = .round) -> Double {
+        return OCCTBridge.maxInwardShellThickness(
+            for: handle.shape, atWorldPoints: pack(points),
+            tolerance: tolerance, sharpCorners: corner == .sharp)
+    }
+
     /// Exact face draft (`BRepOffsetAPI_DraftAngle`): the faces nearest the
     /// picked points tilt by `degrees` about their intersection with the
     /// neutral plane, pulled along `neutralNormal`. Positive narrows the

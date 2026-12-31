@@ -7076,6 +7076,80 @@ static bool M3DShellBuildSharp(const TopoDS_Shape &input,
     return true;
 }
 
+/// Detect whether any trimmed Geom_OffsetSurface face in `shape` passes
+/// through a center of curvature (swallowtail / self-intersection fold)
+/// where the offset Jacobian vanishes/reverses or both principal factors
+/// flip sign. Classifies points against the face boundary lazily so valid
+/// shells pay almost nothing.
+static bool M3DShellHasFoldedOffset(const TopoDS_Shape &shape) {
+    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+        if (M3DIsThreadCancelled()) return false;
+        const TopoDS_Face face = TopoDS::Face(ex.Current());
+        Handle(Geom_Surface) surf = BRep_Tool::Surface(face);
+        Handle(Geom_OffsetSurface) off = Handle(Geom_OffsetSurface)::DownCast(surf);
+        if (off.IsNull()) continue;
+        const double d = off->Offset();
+        if (std::fabs(d) <= 1.0e-9) continue;
+        Handle(Geom_Surface) basis = off->BasisSurface();
+        if (basis.IsNull()) continue;
+
+        Standard_Real u0, u1, v0, v1;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        if (!std::isfinite(u0) || !std::isfinite(u1) ||
+            !std::isfinite(v0) || !std::isfinite(v1)) continue;
+        if (u1 - u0 <= 1.0e-9 || v1 - v0 <= 1.0e-9) continue;
+
+        constexpr int kGrid = 24;
+        GeomLProp_SLProps props(basis, 2, 1.0e-6);
+        BRepClass_FaceClassifier fclass;
+        for (int iu = 0; iu <= kGrid; ++iu) {
+            if (M3DIsThreadCancelled()) return false;
+            const double u = u0 + (u1 - u0) * (double(iu) / double(kGrid));
+            for (int iv = 0; iv <= kGrid; ++iv) {
+                const double v = v0 + (v1 - v0) * (double(iv) / double(kGrid));
+                gp_Pnt bp, op;
+                gp_Vec bdu, bdv, odu, odv;
+                try {
+                    basis->D1(u, v, bp, bdu, bdv);
+                    off->D1(u, v, op, odu, odv);
+                } catch (...) {
+                    continue;
+                }
+                const gp_Vec bn = bdu.Crossed(bdv);
+                const gp_Vec on = odu.Crossed(odv);
+                const double bnMag = bn.Magnitude();
+                if (bnMag <= 1.0e-12) continue;
+
+                bool folded = (on.Dot(bn) <= 1.0e-9 * bnMag * bnMag);
+                if (!folded) {
+                    try {
+                        props.SetParameters(u, v);
+                        if (props.IsCurvatureDefined()) {
+                            const double k1 = props.MinCurvature();
+                            const double k2 = props.MaxCurvature();
+                            const double detActual = on.Dot(bn) / (bnMag * bnMag);
+                            const double detPlus = (1.0 + d * k1) * (1.0 + d * k2);
+                            const double detMinus = (1.0 - d * k1) * (1.0 - d * k2);
+                            const double s = (std::fabs(detActual - detPlus) <=
+                                              std::fabs(detActual - detMinus)) ? 1.0 : -1.0;
+                            if (1.0 + s * d * k1 <= 1.0e-6 || 1.0 + s * d * k2 <= 1.0e-6) {
+                                folded = true;
+                            }
+                        }
+                    } catch (...) {}
+                }
+                if (folded) {
+                    fclass.Perform(face, gp_Pnt2d(u, v), 1.0e-6);
+                    if (fclass.State() == TopAbs_IN || fclass.State() == TopAbs_ON) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 /// The shared tail of every shell attempt: single solid, heal/validate, the
 /// volume-must-move check, then history. Nil (with `status`) on refusal.
 static OCCTShape *M3DShellFinish(OCCTShape *sourceShape,
@@ -7095,6 +7169,17 @@ static OCCTShape *M3DShellFinish(OCCTShape *sourceShape,
     if (valid.IsNull()) {
         M3DSetStatus(status, OCCTOpCodeInvalidResult,
                       @"the shelled solid failed validity checking");
+        return nil;
+    }
+    const bool hasFoldedOffset = M3DShellHasFoldedOffset(valid);
+    if (M3DIsThreadCancelled()) {
+        M3DSetStatus(status, OCCTOpCodeTimedOut,
+                      @"the operation exceeded the kernel deadline");
+        return nil;
+    }
+    if (hasFoldedOffset) {
+        M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                      @"the wall thickness is out of range for this shape (offset surface self-intersects)");
         return nil;
     }
     // A shell moves material by definition: INWARD removes it, OUTWARD
@@ -7329,6 +7414,262 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
     } catch (...) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
         return nil;
+    }
+}
+
+static double M3DShellOpenAxisBound(OCCTShape *shape,
+                                    const TopTools_ListOfShape &openFaces) {
+    double bmin[3], bmax[3];
+    if (!M3DCachedBounds(shape, bmin, bmax)) return 0.0;
+    const double span[3] = {bmax[0] - bmin[0], bmax[1] - bmin[1], bmax[2] - bmin[2]};
+    const std::vector<M3DOpenPlane> openPlanes = M3DCollectOpenPlanes(openFaces);
+    const gp_Dir axes[3] = {gp_Dir(1, 0, 0), gp_Dir(0, 1, 0), gp_Dir(0, 0, 1)};
+    double bound = std::numeric_limits<double>::infinity();
+    for (int a = 0; a < 3; ++a) {
+        if (span[a] <= 0.0) continue;
+        bool hasPosOpen = false;
+        bool hasNegOpen = false;
+        for (const M3DOpenPlane &op : openPlanes) {
+            const double d = op.normal.Dot(axes[a]);
+            if (d > 0.99) hasPosOpen = true;
+            if (d < -0.99) hasNegOpen = true;
+        }
+        if (hasPosOpen && hasNegOpen) continue;
+        const double axisBound = (hasPosOpen || hasNegOpen) ? span[a] : 0.5 * span[a];
+        if (axisBound < bound) bound = axisBound;
+    }
+    if (!std::isfinite(bound) || bound <= 0.0) {
+        bound = 0.5 * std::sqrt(span[0] * span[0] + span[1] * span[1] + span[2] * span[2]);
+    }
+    return bound > 0.0 ? bound : 0.0;
+}
+
+static double M3DEstimatedInwardShellCap(OCCTShape *shape,
+                                         const TopoDS_Shape &input,
+                                         const TopTools_ListOfShape &openFaces) {
+    const double hiBox = M3DShellOpenAxisBound(shape, openFaces);
+    if (!(hiBox > 0.0)) return 0.0;
+
+    TopTools_MapOfShape openSet;
+    for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
+        openSet.Add(it.Value());
+    }
+
+    double totalArea = 0.0;
+    struct FaceArea { TopoDS_Face face; double area; };
+    std::vector<FaceArea> curvedFaces;
+    for (TopExp_Explorer ex(input, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face face = TopoDS::Face(ex.Current());
+        if (openSet.Contains(face)) continue;
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(face, props);
+        const double area = props.Mass();
+        if (area <= 0.0) continue;
+        totalArea += area;
+        BRepAdaptor_Surface adapt(face, Standard_False);
+        if (adapt.GetType() != GeomAbs_Plane) {
+            curvedFaces.push_back({face, area});
+        }
+    }
+
+    double hiCurv = std::numeric_limits<double>::infinity();
+    if (totalArea > 0.0 && !curvedFaces.empty()) {
+        BRepClass3d_SolidClassifier solidClass(input);
+        for (const FaceArea &fa : curvedFaces) {
+            if (M3DIsThreadCancelled()) break;
+            if (fa.area < 0.10 * totalArea) continue;
+            const TopoDS_Face &face = fa.face;
+            Handle(Geom_Surface) surf = BRep_Tool::Surface(face);
+            if (surf.IsNull()) continue;
+
+            Standard_Real u0, u1, v0, v1;
+            BRepTools::UVBounds(face, u0, u1, v0, v1);
+            if (!std::isfinite(u0) || !std::isfinite(u1) ||
+                !std::isfinite(v0) || !std::isfinite(v1)) continue;
+            if (u1 - u0 <= 1.0e-9 || v1 - v0 <= 1.0e-9) continue;
+
+            BRepClass_FaceClassifier fclass;
+            // Find an interior point to determine which side of `surf` points inward.
+            double inwardSign = 0.0;
+            constexpr int kProbe = 4;
+            for (int iu = 1; iu < kProbe && inwardSign == 0.0; ++iu) {
+                const double u = u0 + (u1 - u0) * (double(iu) / double(kProbe));
+                for (int iv = 1; iv < kProbe && inwardSign == 0.0; ++iv) {
+                    const double v = v0 + (v1 - v0) * (double(iv) / double(kProbe));
+                    fclass.Perform(face, gp_Pnt2d(u, v), 1.0e-6);
+                    if (fclass.State() != TopAbs_IN) continue;
+                    gp_Pnt p; gp_Vec du, dv;
+                    try { surf->D1(u, v, p, du, dv); } catch (...) { continue; }
+                    gp_Vec n = du.Crossed(dv);
+                    const double nMag = n.Magnitude();
+                    if (nMag <= 1.0e-12) continue;
+                    n /= nMag;
+                    const double eps = std::max(1.0e-3, hiBox * 1.0e-4);
+                    try {
+                        solidClass.Perform(p.Translated(n * eps), 1.0e-5);
+                        if (solidClass.State() == TopAbs_IN) inwardSign = 1.0;
+                        else if (solidClass.State() == TopAbs_OUT) inwardSign = -1.0;
+                    } catch (...) {}
+                }
+            }
+            if (inwardSign == 0.0) continue;
+
+            const double dProbe = inwardSign * 1.0e-3;
+            Handle(Geom_OffsetSurface) probeOff;
+            try {
+                probeOff = new Geom_OffsetSurface(surf, dProbe);
+            } catch (...) {
+                continue;
+            }
+
+            constexpr int kGrid = 12;
+            GeomLProp_SLProps slProps(surf, 2, 1.0e-6);
+            for (int iu = 0; iu <= kGrid; ++iu) {
+                if (M3DIsThreadCancelled()) break;
+                const double u = u0 + (u1 - u0) * (double(iu) / double(kGrid));
+                for (int iv = 0; iv <= kGrid; ++iv) {
+                    const double v = v0 + (v1 - v0) * (double(iv) / double(kGrid));
+                    gp_Pnt bp, op;
+                    gp_Vec bdu, bdv, odu, odv;
+                    try {
+                        surf->D1(u, v, bp, bdu, bdv);
+                        probeOff->D1(u, v, op, odu, odv);
+                        slProps.SetParameters(u, v);
+                    } catch (...) {
+                        continue;
+                    }
+                    if (!slProps.IsCurvatureDefined()) continue;
+                    const gp_Vec bn = bdu.Crossed(bdv);
+                    const gp_Vec on = odu.Crossed(odv);
+                    const double bnMag = bn.Magnitude();
+                    if (bnMag <= 1.0e-12) continue;
+                    const double k1 = slProps.MinCurvature();
+                    const double k2 = slProps.MaxCurvature();
+                    const double detActual = on.Dot(bn) / (bnMag * bnMag);
+                    const double detPlus = (1.0 + dProbe * k1) * (1.0 + dProbe * k2);
+                    const double detMinus = (1.0 - dProbe * k1) * (1.0 - dProbe * k2);
+                    const double s = (std::fabs(detActual - detPlus) <=
+                                      std::fabs(detActual - detMinus)) ? 1.0 : -1.0;
+                    double rCand = std::numeric_limits<double>::infinity();
+                    for (double k : {k1, k2}) {
+                        const double prod = s * inwardSign * k;
+                        if (prod < -1.0e-9) {
+                            const double r = -1.0 / prod;
+                            if (r < rCand) rCand = r;
+                        }
+                    }
+                    if (rCand < hiCurv) {
+                        fclass.Perform(face, gp_Pnt2d(u, v), 1.0e-6);
+                        if (fclass.State() == TopAbs_IN || fclass.State() == TopAbs_ON) {
+                            hiCurv = rCand;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    const double result = std::min(hiBox, hiCurv);
+    return (std::isfinite(result) && result > 0.0) ? result : 0.0;
+}
+
++ (double)estimatedInwardShellCapForShape:(OCCTShape *)shape
+                            atWorldPoints:(NSData *)worldPoints
+                                tolerance:(double)tolerance {
+    if (shape == nil || shape->_shape.IsNull()) return 0.0;
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
+    try {
+        if (!M3DCachedFiniteBounds(shape)) return 0.0;
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        TopTools_ListOfShape openFaces;
+        if (count > 0) {
+            const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
+            for (Standard_Integer i : M3DNearestFaces(faceMap, pts, count, tolerance)) {
+                openFaces.Append(TopoDS::Face(faceMap(i)));
+            }
+            if (openFaces.IsEmpty()) return 0.0;
+        }
+        return M3DEstimatedInwardShellCap(shape, input, openFaces);
+    } catch (...) {
+        return 0.0;
+    }
+}
+
++ (double)maxInwardShellThicknessForShape:(OCCTShape *)shape
+                            atWorldPoints:(NSData *)worldPoints
+                                tolerance:(double)tolerance
+                             sharpCorners:(BOOL)sharpCorners {
+    if (shape == nil || shape->_shape.IsNull()) return 0.0;
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
+    try {
+        if (!M3DCachedFiniteBounds(shape)) return 0.0;
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        TopTools_ListOfShape openFaces;
+        if (count > 0) {
+            const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
+            for (Standard_Integer i : M3DNearestFaces(faceMap, pts, count, tolerance)) {
+                openFaces.Append(TopoDS::Face(faceMap(i)));
+            }
+            if (openFaces.IsEmpty()) return 0.0;
+        }
+        const double hiBox = M3DShellOpenAxisBound(shape, openFaces);
+        if (!(hiBox > 0.0)) return 0.0;
+        const double est = M3DEstimatedInwardShellCap(shape, input, openFaces);
+        if (M3DIsThreadCancelled()) return 0.0;
+
+        constexpr double kBudgetSeconds = 12.0;
+        const CFAbsoluteTime budgetEnd = CFAbsoluteTimeGetCurrent() + kBudgetSeconds;
+        auto shellBuilds = [&](double t) -> bool {
+            if (!(t > 0.0) || M3DIsThreadCancelled()) return false;
+            if (CFAbsoluteTimeGetCurrent() >= budgetEnd) return false;
+            M3DSkipValidationScope skipVal;
+            OCCTOpStatus *attempt = [[OCCTOpStatus alloc] init];
+            OCCTShape *built = M3DShellPrepared(shape, input, openFaces, t,
+                                                sharpCorners, attempt, nil);
+            return built != nil;
+        };
+
+        double lo = 0.0;
+        double hi = hiBox;
+        if (est > 0.0 && est < hiBox * 0.99) {
+            if (shellBuilds(est)) {
+                lo = est;
+                double probe = std::min(hiBox, est * 1.15);
+                bool foundUpper = false;
+                while (probe < hiBox - 1.0e-6) {
+                    if (M3DIsThreadCancelled() || CFAbsoluteTimeGetCurrent() >= budgetEnd) {
+                        return lo;
+                    }
+                    if (!shellBuilds(probe)) {
+                        hi = probe;
+                        foundUpper = true;
+                        break;
+                    }
+                    lo = probe;
+                    probe = std::min(hiBox, probe * 1.15);
+                }
+                if (!foundUpper) {
+                    if (shellBuilds(hiBox)) return hiBox;
+                    hi = hiBox;
+                }
+            } else {
+                hi = est;
+            }
+        } else {
+            if (shellBuilds(hiBox)) return hiBox;
+        }
+
+        for (int step = 0; step < 7; ++step) {
+            if (M3DIsThreadCancelled() || CFAbsoluteTimeGetCurrent() >= budgetEnd) break;
+            if (hi - lo <= std::max(0.15, 0.004 * hi)) break;
+            const double mid = 0.5 * (lo + hi);
+            if (shellBuilds(mid)) lo = mid;
+            else hi = mid;
+        }
+        return lo > 0.0 ? lo : 0.0;
+    } catch (...) {
+        return 0.0;
     }
 }
 

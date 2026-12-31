@@ -420,6 +420,24 @@ final class ApproximateShellTests: XCTestCase {
         XCTAssertEqual(plan.maxOutward, .infinity)
     }
 
+    /// A wide cylinder (radius 50, height 20) with its top open only moves the
+    /// bottom wall upward along Z, so the inward limit is the full height (20),
+    /// not half (10); closed, both ends move and the limit stays 10.
+    func testOpenTopCurvedSolidUsesFullOpenAxisSpan() throws {
+        let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 50, height: 20), placement: .identity))
+        let mesh = renderMesh(cyl)
+        let box = mesh.localAABB
+        let top = face(in: mesh, axis: 2, value: box.max.z, normal: [0, 0, 1])
+        let openPlan = try XCTUnwrap(ApproximateShell.plan(
+            mesh: mesh, edges: nil, openFaces: [top], roundOutside: false))
+        XCTAssertEqual(openPlan.maxInward, 20, accuracy: 1e-2)
+        XCTAssertNotNil(ApproximateShell.build(openPlan, thickness: 15))
+        let closedPlan = try XCTUnwrap(ApproximateShell.plan(
+            mesh: mesh, edges: nil, openFaces: [], roundOutside: false))
+        XCTAssertEqual(closedPlan.maxInward, 10, accuracy: 1e-2)
+    }
+
     /// A U section (30 × 20, a 10 wide × 10 deep slot from the top), 10
     /// long: grown outward, the slot's walls close on each other and its
     /// floor narrows as 10 − 2t, folding at 5. Inward the 10 mm prongs and

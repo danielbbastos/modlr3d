@@ -225,4 +225,102 @@ extension KernelShellTests {
             }
         }
     }
+
+    /// A curved lofted bowl whose minimum inward meridional radius of curvature
+    /// is ~71.14 mm: thicknesses below R_min (50, 70 mm) shell cleanly, while
+    /// thicknesses past R_min (72, 75 mm) produce a swallowtail fold on the
+    /// offset surface and must be refused instead of shipping a corrupt wall.
+    func testLoftedBowlRefusesFoldedOffsetSelfIntersection() throws {
+        func circleProfile(_ r: Double) -> Profile {
+            let loop = (0..<64).map { k -> SIMD2<Double> in
+                let a = Double(k) / 64 * 2 * Double.pi
+                return r * SIMD2(cos(a), sin(a))
+            }
+            return Profile(loop: loop, kind: .circle(center: .zero, radius: r), sourceEntityIDs: [])
+        }
+        let s0 = LoftSectionInput(
+            profile: circleProfile(36.70484924316406), holes: [],
+            plane: SketchPlane(origin: SIMD3(0, 0, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, -1)))
+        let s1 = LoftSectionInput(
+            profile: circleProfile(91.85919952392578), holes: [],
+            plane: SketchPlane(origin: SIMD3(0, 85, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, -1)))
+        let d = LoftDesign(
+            sections: [], periodic: false,
+            start: LoftEnd(continuity: .positional, magnitude: Expr(value: 1)),
+            end: LoftEnd(continuity: .normal, magnitude: Expr(value: 1.5)))
+        let bowl: BRepHandle
+        switch LoftSolidKit.build(design: d, sections: [s0, s1]) {
+        case let .exact(solid, _, _): bowl = solid
+        case let .meshFallback(_, warning): return XCTFail("mesh fallback: \(warning)")
+        case let .refused(message): return XCTFail("refused: \(message)")
+        case .cancelled: return XCTFail("cancelled")
+        }
+        let tol = OCCTKernel.matchTolerance(for: bowl)
+        let top = [SIMD3<Double>(0, 85, 0)]
+
+        for t in [50.0, 70.0] {
+            let shelled = try OCCTKernel.shellResult(
+                bowl, openingAt: top, thickness: t, tolerance: tol, corner: .round).get()
+            XCTAssertGreaterThan(OCCTKernel.volume(shelled), 0, "t=\(t)")
+        }
+        for t in [72.0, 75.0] {
+            switch OCCTKernel.shellResult(
+                bowl, openingAt: top, thickness: t, tolerance: tol, corner: .round) {
+            case .success:
+                XCTFail("expected folded offset refusal at t=\(t)")
+            case let .failure(error):
+                XCTAssertTrue(error.message.contains("offset surface self-intersects"),
+                              "unexpected error at t=\(t): \(error.message)")
+            }
+        }
+    }
+
+    func testLoftedBowlHybridShellCapsAndFilletedBoxNotFalselyCapped() throws {
+        func circleProfile(_ r: Double) -> Profile {
+            let loop = (0..<64).map { k -> SIMD2<Double> in
+                let a = Double(k) / 64 * 2 * Double.pi
+                return r * SIMD2(cos(a), sin(a))
+            }
+            return Profile(loop: loop, kind: .circle(center: .zero, radius: r), sourceEntityIDs: [])
+        }
+        let s0 = LoftSectionInput(
+            profile: circleProfile(36.70484924316406), holes: [],
+            plane: SketchPlane(origin: SIMD3(0, 0, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, -1)))
+        let s1 = LoftSectionInput(
+            profile: circleProfile(91.85919952392578), holes: [],
+            plane: SketchPlane(origin: SIMD3(0, 85, 0), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 0, -1)))
+        let d = LoftDesign(
+            sections: [], periodic: false,
+            start: LoftEnd(continuity: .positional, magnitude: Expr(value: 1)),
+            end: LoftEnd(continuity: .normal, magnitude: Expr(value: 1.5)))
+        let bowl: BRepHandle
+        switch LoftSolidKit.build(design: d, sections: [s0, s1]) {
+        case let .exact(solid, _, _): bowl = solid
+        case let .meshFallback(_, warning): return XCTFail("mesh fallback: \(warning)")
+        case let .refused(message): return XCTFail("refused: \(message)")
+        case .cancelled: return XCTFail("cancelled")
+        }
+        let tol = OCCTKernel.matchTolerance(for: bowl)
+        let top = [SIMD3<Double>(0, 85, 0)]
+
+        let est = OCCTKernel.estimatedInwardShellCap(bowl, openingAt: top, tolerance: tol)
+        XCTAssertGreaterThanOrEqual(est, 65.0)
+        XCTAssertLessThanOrEqual(est, 72.5)
+
+        let exact = OCCTKernel.maxInwardShellThickness(
+            bowl, openingAt: top, tolerance: tol, corner: .round)
+        XCTAssertGreaterThanOrEqual(exact, 70.0)
+        XCTAssertLessThanOrEqual(exact, 71.5)
+
+        // Small fillets on a 20×20×20 box must not falsely cap the estimate at R=1.
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 20), placement: .identity))
+        let filleted = try OCCTKernel.filletResult(
+            block,
+            at: [SIMD3(0, 10, 20), SIMD3(0, -10, 20), SIMD3(10, 0, 20), SIMD3(-10, 0, 20)],
+            radius: 1, tolerance: OCCTKernel.matchTolerance(for: block)).get()
+        let boxEst = OCCTKernel.estimatedInwardShellCap(
+            filleted, openingAt: [], tolerance: OCCTKernel.matchTolerance(for: filleted))
+        XCTAssertGreaterThanOrEqual(boxEst, 9.0)
+    }
 }
