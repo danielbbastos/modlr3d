@@ -7130,10 +7130,12 @@ static bool M3DShellHasFoldedOffset(const TopoDS_Shape &shape) {
                             const double detActual = on.Dot(bn) / (bnMag * bnMag);
                             const double detPlus = (1.0 + d * k1) * (1.0 + d * k2);
                             const double detMinus = (1.0 - d * k1) * (1.0 - d * k2);
-                            const double s = (std::fabs(detActual - detPlus) <=
-                                              std::fabs(detActual - detMinus)) ? 1.0 : -1.0;
-                            if (1.0 + s * d * k1 <= 1.0e-6 || 1.0 + s * d * k2 <= 1.0e-6) {
-                                folded = true;
+                            if (std::fabs(detPlus - detMinus) > 1.0e-6) {
+                                const double s = (std::fabs(detActual - detPlus) <=
+                                                  std::fabs(detActual - detMinus)) ? 1.0 : -1.0;
+                                if (1.0 + s * d * k1 <= 1.0e-6 || 1.0 + s * d * k2 <= 1.0e-6) {
+                                    folded = true;
+                                }
                             }
                         }
                     } catch (...) {}
@@ -7679,6 +7681,10 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
         }
         if (aborted()) return 0.0;
         if (hi - lo > std::max(0.15, 0.004 * hi)) return 0.0;
+        // Return the confirmed-failing upper bound `hi` (never `lo`), so the
+        // caller's `thickness > cap` fast-refusal never blocks a buildable
+        // thickness in `(lo, hi]` without consulting OCCT; returning 0.0 on
+        // cancel/budget/non-convergence falls back to normal live OCCT checks.
         return (hi > 0.0) ? hi : 0.0;
     } catch (...) {
         return 0.0;

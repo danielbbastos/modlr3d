@@ -680,10 +680,11 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                             atWorldPoints:(NSData *)worldPoints
                                 tolerance:(double)tolerance;
 
-/// Exact maximum inward shell thickness for `shape` via bisection over real
-/// `M3DShellPrepared` builds (including `M3DShellHasFoldedOffset`). Respects
-/// thread cancellation (`OCCTCancelToken`) and a bounded wall-clock budget.
-/// Returns 0 when no positive thickness builds or when unknown.
+/// Returns a conservative inward shell thickness upper bound (`hi`, confirmed
+/// failing via bisection over real `M3DShellPrepared` builds including
+/// `M3DShellHasFoldedOffset`) so callers never wrongly refuse a buildable
+/// thickness. Respects thread cancellation (`OCCTCancelToken`) and a bounded
+/// wall-clock budget. Returns 0 when unknown, cancelled, or budget-exhausted.
 + (double)maxInwardShellThicknessForShape:(OCCTShape *)shape
                             atWorldPoints:(NSData *)worldPoints
                                 tolerance:(double)tolerance

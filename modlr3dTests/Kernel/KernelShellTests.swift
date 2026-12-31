@@ -335,4 +335,24 @@ extension KernelShellTests {
         }
         XCTAssertEqual(result, 0.0)
     }
+
+    func testValidCurvedFaceShellsDoNotTriggerFoldFalsePositive() throws {
+        let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 20, height: 30), placement: .identity))
+        let cylShelled = try OCCTKernel.shellResult(
+            cyl, openingAt: [SIMD3(0, 0, 30)], thickness: 2.0,
+            tolerance: OCCTKernel.matchTolerance(for: cyl), corner: .round).get()
+        XCTAssertGreaterThan(OCCTKernel.volume(cylShelled), 0)
+
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 20), placement: .identity))
+        let filleted = try OCCTKernel.filletResult(
+            block,
+            at: [SIMD3(0, 10, 20), SIMD3(0, -10, 20), SIMD3(10, 0, 20), SIMD3(-10, 0, 20)],
+            radius: 2.0, tolerance: OCCTKernel.matchTolerance(for: block)).get()
+        let boxShelled = try OCCTKernel.shellResult(
+            filleted, openingAt: [SIMD3(0, 0, 20)], thickness: 1.5,
+            tolerance: OCCTKernel.matchTolerance(for: filleted), corner: .round).get()
+        XCTAssertGreaterThan(OCCTKernel.volume(boxShelled), 0)
+    }
 }
