@@ -565,8 +565,7 @@ extension EditorViewModel {
             shellPreviewHeld = false
             return
         }
-        // A settled change (arming, a face, the stepper, a typed value, the
-        // corner): the mesh at once, then the validated exact build.
+        // Otherwise show the mesh at once, then run the validated exact build.
         if shellCurrentInputRefused {
             clearApproximateShellPreview()
         } else if let current = currentShellSessionInput,

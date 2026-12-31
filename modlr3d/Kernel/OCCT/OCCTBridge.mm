@@ -7173,7 +7173,8 @@ static OCCTShape *M3DShellFinish(OCCTShape *sourceShape,
                       @"the shelled solid failed validity checking");
         return nil;
     }
-    const bool hasFoldedOffset = M3DShellHasFoldedOffset(valid);
+    bool hasFoldedOffset = false;
+    M3D_GUARDED(status, "shell", hasFoldedOffset = M3DShellHasFoldedOffset(valid));
     if (M3DIsThreadCancelled()) {
         M3DSetStatus(status, OCCTOpCodeTimedOut,
                       @"the operation exceeded the kernel deadline");
@@ -7580,7 +7581,9 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
     if (shape == nil || shape->_shape.IsNull()) return 0.0;
     const NSUInteger count = worldPoints.length / (3 * sizeof(double));
     const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
+    M3DSignalScope _signalScope;
     try {
+        OCC_CATCH_SIGNALS
         if (!M3DCachedFiniteBounds(shape)) return 0.0;
         const TopoDS_Shape &input = M3DCachedInputSolid(shape);
         TopTools_ListOfShape openFaces;
@@ -7592,6 +7595,8 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
             if (openFaces.IsEmpty()) return 0.0;
         }
         return M3DEstimatedInwardShellCap(shape, input, openFaces);
+    } catch (Standard_Failure &) {
+        return 0.0;
     } catch (...) {
         return 0.0;
     }
@@ -7604,7 +7609,9 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
     if (shape == nil || shape->_shape.IsNull()) return 0.0;
     const NSUInteger count = worldPoints.length / (3 * sizeof(double));
     const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
+    M3DSignalScope _signalScope;
     try {
+        OCC_CATCH_SIGNALS
         if (!M3DCachedFiniteBounds(shape)) return 0.0;
         const TopoDS_Shape &input = M3DCachedInputSolid(shape);
         TopTools_ListOfShape openFaces;
@@ -7686,6 +7693,8 @@ static double M3DEstimatedInwardShellCap(OCCTShape *shape,
         // thickness in `(lo, hi]` without consulting OCCT; returning 0.0 on
         // cancel/budget/non-convergence falls back to normal live OCCT checks.
         return (hi > 0.0) ? hi : 0.0;
+    } catch (Standard_Failure &) {
+        return 0.0;
     } catch (...) {
         return 0.0;
     }
